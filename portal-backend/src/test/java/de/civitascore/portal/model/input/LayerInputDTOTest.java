@@ -20,7 +20,7 @@ class LayerInputDTOTest {
 
   private LayerInputDTO valid() {
     LayerInputDTO dto = new LayerInputDTO();
-    dto.setDataSinkId(UUID.randomUUID());
+    dto.setTableId(UUID.randomUUID());
     dto.setLayerName("traffic_layer");
     return dto;
   }
@@ -32,15 +32,15 @@ class LayerInputDTOTest {
   }
 
   @Test
-  @DisplayName("Missing dataSinkId should fail validation")
-  void missingDataSinkIdShouldFail() {
+  @DisplayName("Missing tableId should fail validation")
+  void missingTableIdShouldFail() {
     LayerInputDTO dto = valid();
-    dto.setDataSinkId(null);
+    dto.setTableId(null);
 
     Set<ConstraintViolation<LayerInputDTO>> violations = VALIDATOR.validate(dto);
 
     assertThat(violations).hasSize(1);
-    assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("dataSinkId");
+    assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("tableId");
   }
 
   @Test

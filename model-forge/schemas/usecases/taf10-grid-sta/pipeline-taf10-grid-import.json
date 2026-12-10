@@ -71,7 +71,8 @@
       "id": "n-sink-load-shift",
       "kind": "sink",
       "label": "Grid Control Lastverschiebung",
-      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:5a6d451f-a9f4-89d0-8c8b-1af2e11b0336:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:5a6d451f-a9f4-89d0-8c8b-1af2e11b0336:latest",
+      "table": "grid_switching_actions",
       "x-ui-position": { "x": 1280, "y": 580 }
     },
     {
@@ -92,7 +93,8 @@
       "id": "n-sink-feedin-curtail",
       "kind": "sink",
       "label": "Grid Control PV-Abregelung",
-      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:5a6d451f-a9f4-89d0-8c8b-1af2e11b0336:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:5a6d451f-a9f4-89d0-8c8b-1af2e11b0336:latest",
+      "table": "grid_switching_actions",
       "x-ui-position": { "x": 1280, "y": 740 }
     },
     {
@@ -113,28 +115,35 @@
       "id": "n-sink-voltage-notify",
       "kind": "sink",
       "label": "Grid Control Benachrichtigung",
-      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:5a6d451f-a9f4-89d0-8c8b-1af2e11b0336:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:5a6d451f-a9f4-89d0-8c8b-1af2e11b0336:latest",
+      "table": "grid_switching_actions",
       "x-ui-position": { "x": 1280, "y": 900 }
     },
     {
       "id": "n-sink-p-plus",
       "kind": "sink",
       "label": "FROST Bezug",
-      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:b38277e4-52bd-85bc-9403-f96224e25ce1:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:b38277e4-52bd-85bc-9403-f96224e25ce1:latest",
+      "port": "Observations",
+      "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": { "x": 1060, "y": 100 }
     },
     {
       "id": "n-sink-p-minus",
       "kind": "sink",
       "label": "FROST Einspeisung",
-      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:b38277e4-52bd-85bc-9403-f96224e25ce1:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:b38277e4-52bd-85bc-9403-f96224e25ce1:latest",
+      "port": "Observations",
+      "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": { "x": 1060, "y": 260 }
     },
     {
       "id": "n-sink-voltage",
       "kind": "sink",
       "label": "FROST Spannung",
-      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:b38277e4-52bd-85bc-9403-f96224e25ce1:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:taf10-grid:b38277e4-52bd-85bc-9403-f96224e25ce1:latest",
+      "port": "Observations",
+      "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": { "x": 1060, "y": 420 }
     },
     {

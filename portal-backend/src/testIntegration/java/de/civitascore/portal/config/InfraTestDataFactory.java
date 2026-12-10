@@ -4,6 +4,7 @@ import de.civitascore.configadapter.crypto.CredentialEncryptor;
 import de.civitascore.configadapter.crypto.CryptoKeyLoader;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.ConnectorType;
+import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.entity.DataSet;
@@ -11,15 +12,19 @@ import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.repository.DataSinkRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,6 +61,8 @@ public class InfraTestDataFactory {
   }
 
   @Autowired private PortalTestDataFactory portalData;
+  @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private TransactionTemplate transactionTemplate;
 
   private final ObjectMapper objectMapper = new JsonMapper();
 
@@ -129,9 +136,10 @@ public class InfraTestDataFactory {
   }
 
   /**
-   * Creates a mapping pipeline carrying a POSTGIS sink whose data-structure version carries the
-   * given JSON Schema {@code model}. The saga publisher reads this persisted model and ships it on
-   * the sink payload at release.
+   * Creates a mapping pipeline that writes into the POSTGIS storage of the dataset, and adds a
+   * table whose data-structure version carries the given JSON Schema {@code model}. The dataset has
+   * one POSTGIS storage, so geo pipelines of one dataset share it. The saga publisher reads this
+   * persisted model and ships it on the table payload at release.
    */
   public Pipeline createGeoPipeline(
       DataSet dataSet, DataSource dataSource, String tableName, Map<String, Object> model) {
@@ -140,10 +148,29 @@ public class InfraTestDataFactory {
     var version = portalData.dataStructureVersion(dataStructure);
     portalData.attachModel(version, model);
     DataSink sink =
-        portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS));
-    portalData.attachSinkConfiguration(
-        sink, Map.of("tableName", tableName, "element", version.getModelUrn()));
+        postgisStorageOf(dataSet)
+            .orElseGet(() ->
+                portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS)));
+    sink.getPipelines().add(pipeline);
+    portalData.table(sink, tableName, version.getModelUrn());
     return pipeline;
+  }
+
+  /**
+   * The active POSTGIS storage of the dataset with its collections loaded, so that a save of it
+   * keeps its tables and Pipelines.
+   */
+  private Optional<DataSink> postgisStorageOf(DataSet dataSet) {
+    return transactionTemplate.execute(_ ->
+        dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE).stream()
+            .filter(sink -> sink.getDataSinkType() == DataSinkType.POSTGIS)
+            .findFirst()
+            .map(sink -> {
+              Hibernate.initialize(sink.getPipelines());
+              Hibernate.initialize(sink.getTables());
+              Hibernate.initialize(sink.getEntityTypes());
+              return sink;
+            }));
   }
 
   /** Creates a Group, Role (DATA type), and Assignment scoped to the given DataSet. */

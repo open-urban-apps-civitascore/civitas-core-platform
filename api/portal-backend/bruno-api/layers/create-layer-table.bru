@@ -1,0 +1,39 @@
+meta {
+  name: Add the table the Layer shows
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{postgisDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "layer_observations",
+    "element": "{{setupModelUrn}}"
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.id) {
+    bru.setVar('layerTableId', res.body.id);
+  }
+}
+
+tests {
+  test("Status code is 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  Adds the table `layer_observations` to the storage. **Post-condition:** Save `layerTableId`.
+}

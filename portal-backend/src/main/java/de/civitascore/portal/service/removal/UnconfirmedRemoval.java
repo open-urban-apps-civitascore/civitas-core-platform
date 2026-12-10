@@ -25,19 +25,6 @@ public record UnconfirmedRemoval(
 
   public record RemovedApi(UUID id, String slug, String name, ApiStandard standard) {}
 
-  /**
-   * A change that removes no stored data, no Layer and no API, but needs a confirmation: a new
-   * version of an NGSI_LD sink keeps the entities and deletes only subscriptions.
-   */
-  public static UnconfirmedRemoval none() {
-    return new UnconfirmedRemoval(List.of(), List.of(), List.of());
-  }
-
-  /** A change that rebuilds the storage of the Data sink, which stays. */
-  public static UnconfirmedRemoval storedDataOf(DataSink sink) {
-    return new UnconfirmedRemoval(List.of(RemovedDataSink.of(sink)), List.of(), List.of());
-  }
-
   static UnconfirmedRemoval of(DataSinkRemovalPlan plan) {
     return new UnconfirmedRemoval(
         plan.deactivatedDataSinks().stream().map(RemovedDataSink::of).toList(),

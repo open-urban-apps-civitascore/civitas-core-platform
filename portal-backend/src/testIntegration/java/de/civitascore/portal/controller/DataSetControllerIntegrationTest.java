@@ -2426,7 +2426,8 @@ class DataSetControllerIntegrationTest
       DataSink sink =
           portalData.attachSinkConfiguration(
               portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS)),
-              Map.of("tableName", "readings", "element", version.getModelUrn()));
+              Map.of(
+                  "tables", List.of(Map.of("name", "readings", "element", version.getModelUrn()))));
 
       assertThat(assertReleaseRefused(dataSet).getProperties())
           .containsEntry("offendingDataSinkIds", List.of(sink.getId().toString()));
@@ -2492,10 +2493,9 @@ class DataSetControllerIntegrationTest
           portalData.dataSet(b -> b.dataPool(pool).dataSetStatus(DataSetStatus.READY));
       Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
       DataSink sink =
-          portalData.attachSinkConfiguration(
-              portalData.dataSink(
-                  dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS)),
-              Map.of("tableName", "readings", "element", version.getModelUrn()));
+          portalData.dataSink(
+              dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS));
+      portalData.table(sink, "readings", version.getModelUrn());
       portalData.attachPipelineDefinition(
           pipeline,
           Map.of(
@@ -2518,7 +2518,9 @@ class DataSetControllerIntegrationTest
                       "label",
                       "Sink",
                       "sinkRef",
-                      sink.getConfigurationUrn())),
+                      sink.getConfigurationLogicalUrn() + ":latest",
+                      "table",
+                      "readings")),
               "edges",
               List.of(Map.of("id", "edge-1", "source", "src-1", "target", "sink-1"))),
           createSampleStyles());

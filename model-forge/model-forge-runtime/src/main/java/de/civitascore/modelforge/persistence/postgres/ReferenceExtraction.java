@@ -17,12 +17,13 @@ import java.util.Set;
  *       {@code Set} ({@link #schemaRefs}/{@link #xsdImportRefs}/{@link #associationRefs}).</li>
  *   <li><b>Mapping</b> — {@code source} / {@code target} ({@link #mappingRefs}).</li>
  *   <li><b>Pipeline</b> — each node's reference field: {@code sourceRef} / {@code sinkRef} /
- *       {@code mappingRef} / an enrich node's {@code lookupSourceRef} ({@link #pipelineRefs}).</li>
+ *       {@code mappingRef} / an enrich node's {@code lookupSourceRef}, and a sink node's
+ *       {@code element} ({@link #pipelineRefs}).</li>
  *   <li><b>DataStructure</b> — its member {@code $ref}s: a {@code $defs} library of URN-{@code $ref}s,
  *       plus an optional root {@code $ref} (and a legacy {@code elementRefs} array) ({@link #dataStructureRefs}).</li>
  *   <li><b>DataSet</b> — all {@code *Refs} arrays ({@link #dataSetRefs}).</li>
- *   <li><b>DataSource / DataSink</b> — the {@code element} field describing the payload/row format
- *       ({@link #dataSourceRefs}/{@link #dataSinkRefs}).</li>
+ *   <li><b>DataSource / DataSink</b> — the {@code element} fields describing the payload format
+ *       or the rows of each table ({@link #dataSourceRefs}/{@link #dataSinkRefs}).</li>
  * </ul>
  *
  * <p>All references are stored verbatim (a pinned {@code …:version} or the {@code …:latest} token);
@@ -39,6 +40,7 @@ final class ReferenceExtraction {
     static final String MAPPING_TARGET     = "mapping-target";
     static final String DATASOURCE_ELEMENT = "datasource-element";
     static final String DATASINK_ELEMENT   = "datasink-element";
+    static final String SINK_NODE_ELEMENT  = "sink-node-element";
     static final String ASSOCIATION_REF    = "association-ref";
 
     private ReferenceExtraction() {}
@@ -91,10 +93,19 @@ final class ReferenceExtraction {
         return rows;
     }
 
-    /** A DataSink's {@code element} field → the Element describing its output row format. */
+    /**
+     * The {@code element} of each table and each entity type of a DataSink → the Element describing
+     * its rows or entities. The edge carries the table name or the entity type as its name.
+     */
     static List<ReferenceRow> dataSinkRefs(JsonNode s) {
         List<ReferenceRow> rows = new ArrayList<>();
-        addRef(rows, s.path("element").asText(null), DATASINK_ELEMENT, null, 0);
+        int i = 0;
+        for (JsonNode table : s.path("tables")) {
+            addRef(rows, table.path("element").asText(null), DATASINK_ELEMENT, table.path("name").asText(null), i++);
+        }
+        for (JsonNode entityType : s.path("entityTypes")) {
+            addRef(rows, entityType.path("element").asText(null), DATASINK_ELEMENT, entityType.path("entityType").asText(null), i++);
+        }
         return rows;
     }
 
@@ -116,6 +127,11 @@ final class ReferenceExtraction {
                 default         -> null;
             };
             if (refField != null) addRef(rows, node.path(refField).asText(null), "pipeline-node", kind, i++);
+            // A sink node writing into a FROST or NGSI-LD storage names the structure it writes; the
+            // edge keeps that version in use.
+            if ("sink".equals(kind)) {
+                addRef(rows, node.path("element").asText(null), SINK_NODE_ELEMENT, node.path("id").asText(null), i++);
+            }
         }
         return rows;
     }

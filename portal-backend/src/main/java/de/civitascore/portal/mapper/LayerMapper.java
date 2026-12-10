@@ -21,14 +21,14 @@ import org.mapstruct.ReportingPolicy;
 public interface LayerMapper extends DtoMapper<LayerInputDTO, LayerOutputDTO, Layer> {
 
   @Mapping(target = "dataSet", ignore = true)
-  @Mapping(target = "dataSink", ignore = true)
+  @Mapping(target = "table", ignore = true)
   @Mapping(target = "defaultStyle", ignore = true)
   @Mapping(target = "alternativeStyles", ignore = true)
   @Override
   Layer toEntity(LayerInputDTO input);
 
   @Mapping(target = "dataSetId", source = "dataSet.id")
-  @Mapping(target = "dataSinkId", source = "dataSink.id")
+  @Mapping(target = "tableId", source = "table.id")
   @Mapping(target = "namedApiId", source = "namedApi.id")
   @Mapping(target = "defaultStyleId", source = "defaultStyle.id")
   @Mapping(target = "alternativeStyleIds", ignore = true)
@@ -36,7 +36,7 @@ public interface LayerMapper extends DtoMapper<LayerInputDTO, LayerOutputDTO, La
   LayerOutputDTO toOutput(Layer entity);
 
   @Mapping(target = "dataSetId", source = "dataSet.id")
-  @Mapping(target = "dataSinkId", source = "dataSink.id")
+  @Mapping(target = "tableId", source = "table.id")
   @Mapping(target = "defaultStyleId", source = "defaultStyle.id")
   @Mapping(target = "alternativeStyleIds", ignore = true)
   @Override
@@ -44,7 +44,7 @@ public interface LayerMapper extends DtoMapper<LayerInputDTO, LayerOutputDTO, La
 
   @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
   @Mapping(target = "dataSet", ignore = true)
-  @Mapping(target = "dataSink", ignore = true)
+  @Mapping(target = "table", ignore = true)
   @Mapping(target = "defaultStyle", ignore = true)
   @Mapping(target = "alternativeStyles", ignore = true)
   @Override

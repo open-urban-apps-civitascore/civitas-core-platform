@@ -140,6 +140,11 @@ test_path_pattern_6_segment_versions_duplicate if {
 	result == "/v1/datastructures/{id}/versions/{id}/duplicate"
 }
 
+test_path_pattern_7_segment_data_sink_table if {
+	result := portal_backend.path_pattern with input as portal_request("DELETE", "/v1/datasets/ds-1/datasinks/sink-1/tables/table-1")
+	result == "/v1/datasets/{id}/datasinks/{id}/tables/{id}"
+}
+
 test_path_pattern_7_segment_versions_released_meta if {
 	result := portal_backend.path_pattern with input as portal_request("PATCH", "/v1/datastructures/dstr-123/versions/v-456/released/meta")
 	result == "/v1/datastructures/{id}/versions/{id}/released/meta"

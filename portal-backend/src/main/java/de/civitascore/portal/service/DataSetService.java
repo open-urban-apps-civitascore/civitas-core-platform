@@ -14,6 +14,7 @@ import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -34,7 +35,6 @@ import de.civitascore.portal.security.RequestFactPointers;
 import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
-import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
 import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import de.civitascore.portal.util.DataSetNotEditableException;
@@ -110,7 +110,6 @@ public class DataSetService
 
   private final DataSetMutationGuard dataSetMutationGuard;
   private final NgsiLdProperties ngsiLdProperties;
-  private final NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
   private final DataSinkRemovalService dataSinkRemovalService;
   private final DashboardAccessSyncService dashboardAccessSyncService;
   private final DashboardCleanupService dashboardCleanupService;
@@ -134,7 +133,6 @@ public class DataSetService
       DataSetMutationGuard dataSetMutationGuard,
       PipelineClosureValidator pipelineClosureValidator,
       NgsiLdProperties ngsiLdProperties,
-      NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator,
       DataSinkRemovalService dataSinkRemovalService,
       DashboardAccessSyncService dashboardAccessSyncService,
       DashboardCleanupService dashboardCleanupService) {
@@ -156,7 +154,6 @@ public class DataSetService
     this.dataSetMutationGuard = dataSetMutationGuard;
     this.pipelineClosureValidator = pipelineClosureValidator;
     this.ngsiLdProperties = ngsiLdProperties;
-    this.ngsiLdSinkReleaseValidator = ngsiLdSinkReleaseValidator;
     this.dataSinkRemovalService = dataSinkRemovalService;
     this.dashboardAccessSyncService = dashboardAccessSyncService;
     this.dashboardCleanupService = dashboardCleanupService;
@@ -403,6 +400,17 @@ public class DataSetService
     return dataSinkRepository
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
         .stream()
+        .map(DataSink::getDataSinkType)
+        .collect(Collectors.toSet());
+  }
+
+  /** An NGSI_LD storage serves an API only once it has an entity type: the guard needs one. */
+  private Set<DataSinkType> servableDataSinkTypesOf(DataSet dataSet) {
+    return dataSinkRepository
+        .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
+        .stream()
+        .filter(sink ->
+            sink.getDataSinkType() != DataSinkType.NGSI_LD || !sink.getEntityTypes().isEmpty())
         .map(DataSink::getDataSinkType)
         .collect(Collectors.toSet());
   }
@@ -772,7 +780,6 @@ public class DataSetService
     pipelineClosureValidator.validate(
         dataSet.getPipelines(),
         dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE));
-    ngsiLdSinkReleaseValidator.validate(dataSet);
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setPendingSagaType(PendingSagaType.CREATE);
@@ -819,7 +826,7 @@ public class DataSetService
               + " layers.");
     }
 
-    Set<DataSinkType> activeTypes = activeDataSinkTypesOf(dataSet);
+    Set<DataSinkType> activeTypes = servableDataSinkTypesOf(dataSet);
     for (NamedApi api : dataSet.getNamedApis()) {
       if (!NamedApiRules.isBackedBy(api.getStandard(), activeTypes)) {
         throw new InvalidInputException(
@@ -1404,14 +1411,32 @@ public class DataSetService
    * reliable proxy. Never resets it: the flag survives an unrelease and is only dropped when the
    * row is removed on DELETE.
    *
-   * <p>Each active sink is marked as well. A completed saga provisioned every active sink it was
+   * <p>Each active sink, its active tables and its entity types are marked as well; a POSTGIS
+   * storage without an active table is unmarked. A completed saga provisioned everything it was
    * sent, and the mutation guard keeps the sinks of an AVAILABLE dataset from changing in between.
    */
   private void markProvisioned(DataSet dataSet) {
     dataSet.setProvisioned(true);
     for (DataSink sink :
         dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)) {
-      sink.setProvisioned(true);
+      List<DataSinkTable> tables =
+          sink.getTables().stream().filter(DataSinkTable::isActive).toList();
+      // A POSTGIS storage without a table and an NGSI_LD storage without an entity type sent no
+      // entry, so the saga created nothing for them.
+      boolean created =
+          switch (sink.getDataSinkType()) {
+            case POSTGIS -> !tables.isEmpty();
+            case NGSI_LD -> !sink.getEntityTypes().isEmpty();
+            case FROST -> true;
+          };
+      if (created) {
+        sink.setProvisioned(true);
+      } else if (sink.getDataSinkType() == DataSinkType.POSTGIS) {
+        // The saga dropped the schema with the last table.
+        sink.setProvisioned(false);
+      }
+      tables.forEach(table -> table.setProvisioned(true));
+      sink.getEntityTypes().forEach(type -> type.setProvisioned(true));
       dataSinkRepository.save(sink);
     }
   }

@@ -21,9 +21,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * Represents a WFS/WMS layer derived from a {@link DataSink}, belonging to a {@link DataSet}. Each
- * layer has a unique name within its sink and optionally references a default {@link Style} and a
- * set of alternative styles.
+ * Represents a WFS/WMS layer derived from a {@link DataSinkTable}, belonging to a {@link DataSet}.
+ * Each layer has a name unique in its Dataset and optionally references a default {@link Style} and
+ * a set of alternative styles.
  */
 @Entity
 @Table(name = "layers")
@@ -32,8 +32,8 @@ import org.hibernate.type.SqlTypes;
 public class Layer extends DataSetOwnedEntity {
 
   @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "datasink_id", nullable = false)
-  @NotNull private DataSink dataSink;
+  @JoinColumn(name = "data_sink_table_id", nullable = false)
+  @NotNull private DataSinkTable table;
 
   /**
    * The API that publishes this Layer. Null only for a Layer created before Layers were linked to

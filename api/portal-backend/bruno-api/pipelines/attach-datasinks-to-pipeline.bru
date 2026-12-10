@@ -17,7 +17,43 @@ params:path {
 
 body:json {
   {
-    "dataSinkIds": ["{{pipelinesDataSinkId}}"]
+    "dataSinkIds": ["{{pipelinesDataSinkId}}"],
+    "model": {
+      "nodes": [
+        { "id": "11111111-1111-4000-8000-000000000001", "kind": "start", "label": "Start" },
+        {
+          "id": "11111111-1111-4000-8000-000000000002",
+          "kind": "mapping",
+          "label": "Mapping",
+          "mappingRef": "{{pipelinesMappingUrn}}"
+        },
+        {
+          "id": "11111111-1111-4000-8000-000000000004",
+          "kind": "sink",
+          "label": "Geospatial Data Storage",
+          "sinkRef": "{{pipelinesDataSinkConfigurationUrn}}",
+          "table": "pipeline_crud_observations"
+        },
+        { "id": "11111111-1111-4000-8000-000000000003", "kind": "end", "label": "End" }
+      ],
+      "edges": [
+        {
+          "id": "11111111-1111-4000-8000-0000000000e1",
+          "source": "11111111-1111-4000-8000-000000000001",
+          "target": "11111111-1111-4000-8000-000000000002"
+        },
+        {
+          "id": "11111111-1111-4000-8000-0000000000e2",
+          "source": "11111111-1111-4000-8000-000000000002",
+          "target": "11111111-1111-4000-8000-000000000004"
+        },
+        {
+          "id": "11111111-1111-4000-8000-0000000000e3",
+          "source": "11111111-1111-4000-8000-000000000004",
+          "target": "11111111-1111-4000-8000-000000000003"
+        }
+      ]
+    }
   }
 }
 
@@ -28,17 +64,9 @@ script:post-response {
 }
 
 docs {
-  **Precondition:** `dataSetId`, `pipelineId`, and `postgisDataSinkId` are set. Run after `pipelines/create-pipeline.bru` and `datasinks/create-postgis-datasink.bru`.
+  **Precondition:** `dataSetId`, `pipelineId`, `pipelinesDataSinkId` and `pipelinesDataSinkConfigurationUrn` are set.
+
+  The sink nodes of the model and `dataSinkIds` name the same Data storages; otherwise the backend answers `400`. A sink node names its storage by its `:latest` URN and, for a POSTGIS storage, selects a table of it.
 
   **Expected Response:** 200 OK, body reflects the updated `dataSinkIds`. Other Pipeline fields remain unchanged.
-
-  **Note:** This is an additive request — `pipelines/create-pipeline.bru`, `update-pipeline.bru`, and `patch-pipeline.bru` do not include `dataSinkIds` in their bodies, so they continue to work even when no DataSink has been created. Run this request only after you have a DataSink to attach.
-
-  **System Impact:**
-
-  | Layer | Effect |
-  |---|---|
-  | Backend | Pipeline-to-DataSink link recorded; the DataSink lists the Pipeline in `pipelineIds` |
-  | Config Adapter | — (the association affects the saga trigger only when the parent DataSet is released) |
-  | External System | — |
 }

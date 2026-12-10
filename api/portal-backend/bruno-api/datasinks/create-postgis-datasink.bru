@@ -1,5 +1,5 @@
 meta {
-  name: Create POSTGIS DataSink
+  name: Create POSTGIS Data storage
   type: http
   seq: 1
 }
@@ -16,11 +16,7 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "POSTGIS",
-    "configuration": {
-      "tableName": "sensor_observations",
-      "element": "{{setupModelUrn}}"
-    }
+    "dataSinkType": "POSTGIS"
   }
 }
 
@@ -42,14 +38,14 @@ tests {
     }
   });
 
-  test("Configuration round-trips the table name and element URN", function() {
+  test("A new storage has no tables and waits for the release", function() {
     if (res.getStatus() === 201) {
-      expect(res.body.configuration.tableName).to.equal('sensor_observations');
-      expect(res.body.configuration.element).to.be.a('string');
+      expect(res.body.tables).to.eql([]);
+      expect(res.body.status).to.equal('CONFIGURED');
     }
   });
 
-  test("Carries the registry URN a pipeline references as sinkRef", function() {
+  test("Carries the registry URN a sink node references with version latest", function() {
     if (res.getStatus() === 201) {
       expect(res.body.configurationUrn).to.contain('urn:core:');
     }
@@ -57,17 +53,17 @@ tests {
 }
 
 docs {
-  **Precondition:** `dataSetId` and `dataStructureVersionId` are set. The setup folder seeds the DataSet but not a version — run `datastructures/create-version.bru` first (or set `dataStructureVersionId` manually) to populate that variable.
+  **Precondition:** `dataSetId` is set. The Dataset has no POSTGIS Data storage yet: a second one answers 409 `UNIQUE_CONSTRAINT_VIOLATION`, also while the first one is scheduled for deletion.
 
-  **Expected Response:** 201 Created, body contains `id` and the resolved configuration (with an inline DataStructureVersion summary).
+  **Expected Response:** 201 Created, body contains `id`, `status: CONFIGURED`, an empty `tables` list and the `configurationUrn`.
 
-  **Post-condition:** Save `dataSinkId` and `postgisDataSinkId` from `body.id`. `postgisDataSinkId` is the sticky reference used by `layers/create-layer.bru` and `pipelines/attach-datasinks-to-pipeline.bru`.
+  **Post-condition:** Save `dataSinkId` and `postgisDataSinkId` from `body.id`. `create-table.bru` adds the table that `layers/create-layer.bru` uses.
 
   **System Impact:**
 
   | Layer | Effect |
   |---|---|
-  | Backend | DataSink record created in `portal_backend` DB, linked to the DataSet |
-  | Config Adapter | — (the GeoServer workspace/datastore is provisioned when the parent DataSet is released) |
+  | Backend | DataSink record created in `portal_backend` DB, linked to the DataSet; definition stored in Model Forge |
+  | Config Adapter | — (the PostGIS schema and the GeoServer workspace are provisioned when the parent DataSet is released) |
   | External System | — |
 }

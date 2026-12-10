@@ -189,7 +189,7 @@
       "unevaluatedProperties": false
     },
     "SinkNode": {
-      "description": "Writes transformed data to a DataSink (e.g. SQL database).",
+      "description": "Writes transformed data into a Data storage of the Dataset. The node refers to the storage by its ':latest' URN and selects what it writes into.",
       "allOf": [
         { "$ref": "#/$defs/PipelineNodeBase" },
         {
@@ -198,8 +198,29 @@
             "kind": { "type": "string", "const": "sink" },
             "sinkRef": {
               "type": "string",
-              "description": "CORE URN of the referenced DataSink.",
+              "description": "CORE URN of the Data storage (DataSink) the node writes into, in its ':latest' form.",
               "x-core-ref": { "type": "urn:core:type:DataSink" }
+            },
+            "table": {
+              "type": "string",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,62}$",
+              "description": "PostGIS storage: the table of the storage the node writes into. The node writes with the Data structure version of that table."
+            },
+            "port": {
+              "type": "string",
+              "enum": ["Things", "Observations", "Datastream", "ThingTree"],
+              "description": "FROST storage: the write logic of the node: the data model it expects, the write operation it applies and the references it resolves. There is no default; a node without a port is not configured, and the Dataset does not publish."
+            },
+            "element": {
+              "type": "string",
+              "description": "FROST storage: versioned CORE URN of the Thing-shaped target structure (optional). NGSI-LD storage: versioned CORE URN of the DataStructure of the selected entity type; it must equal the version the storage holds for the type, and it adds the type to the storage when the storage does not have it yet.",
+              "pattern": "^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$",
+              "x-core-ref": { "type": "urn:core:type:DataStructure" }
+            },
+            "entityType": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,62}$",
+              "description": "NGSI-LD storage: the entity type of the storage the node writes."
             }
           }
         }

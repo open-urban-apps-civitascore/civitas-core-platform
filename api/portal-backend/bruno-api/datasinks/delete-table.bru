@@ -1,0 +1,29 @@
+meta {
+  name: Delete the table
+  type: http
+  seq: 8
+}
+
+delete {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables/:tableId
+  body: none
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{postgisDataSinkId}}
+  tableId: {{tableId}}
+}
+
+tests {
+  test("Table deleted", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  A table that a sink node selects answers `409 RESOURCE_IN_USE` and nothing changes. Otherwise its Layers are deleted. A table that was never provisioned is deleted at once; a provisioned table is scheduled for deletion and keeps its data until the next release drops it.
+
+  **Expected Response:** 204 No Content.
+}

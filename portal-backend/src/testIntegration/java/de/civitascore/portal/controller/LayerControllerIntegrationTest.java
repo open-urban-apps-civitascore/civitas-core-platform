@@ -5,10 +5,12 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
-import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.input.LayerInputDTO;
 import de.civitascore.portal.model.output.LayerOutputDTO;
@@ -45,7 +47,17 @@ class LayerControllerIntegrationTest
 
   @Override
   protected UUID createEntityIn(DataSet dataSet) {
-    return portalData.layer(dataSet, portalData.dataSink(dataSet)).getId();
+    return portalData.layer(dataSet, postgisTable(dataSet)).getId();
+  }
+
+  private DataSinkTable postgisTable(DataSet dataSet) {
+    DataSink sink =
+        portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    DataStructureVersion version =
+        portalData.attachModel(
+            portalData.dataStructureVersion(portalData.dataStructure()),
+            portalData.dataStructureVersionModel("Road"));
+    return portalData.table(sink, "roads", version.getModelUrn());
   }
 
   @Override
@@ -57,15 +69,14 @@ class LayerControllerIntegrationTest
   @Autowired private DataSetRepository dataSetRepository;
 
   private UUID testDataSetId;
-  private DataSink testDataSink;
+  private DataSinkTable testTable;
 
   private void ensurePrerequisites() {
     if (testDataSetId == null || dataSetRepository.findById(testDataSetId).isEmpty()) {
       DataSet ds = portalData.dataSet();
       testDataSetId = ds.getId();
       portalData.namedApi(ds, ApiStandard.OWS);
-      Pipeline pipeline = portalData.pipeline(ds);
-      testDataSink = portalData.dataSink(ds, pipeline);
+      testTable = postgisTable(ds);
     }
   }
 
@@ -79,14 +90,14 @@ class LayerControllerIntegrationTest
   protected void performAdditionalCleanup() {
     portalData.cleanAll();
     testDataSetId = null;
-    testDataSink = null;
+    testTable = null;
   }
 
   @Override
   protected LayerInputDTO createValidInput() {
     ensurePrerequisites();
     LayerInputDTO input = new LayerInputDTO();
-    input.setDataSinkId(testDataSink.getId());
+    input.setTableId(testTable.getId());
     input.setLayerName("test-layer-" + System.currentTimeMillis());
     return input;
   }
@@ -94,7 +105,7 @@ class LayerControllerIntegrationTest
   @Override
   protected LayerInputDTO createInvalidInput() {
     LayerInputDTO input = new LayerInputDTO();
-    // missing required dataSinkId — triggers @NotNull
+    // missing required tableId — triggers @NotNull
     input.setLayerName("invalid-layer");
     return input;
   }
@@ -103,7 +114,7 @@ class LayerControllerIntegrationTest
   protected LayerInputDTO createUpdateInput() {
     ensurePrerequisites();
     LayerInputDTO input = new LayerInputDTO();
-    input.setDataSinkId(testDataSink.getId());
+    input.setTableId(testTable.getId());
     input.setLayerName("updated-layer-" + System.currentTimeMillis());
     return input;
   }
@@ -129,7 +140,7 @@ class LayerControllerIntegrationTest
 
     @Test
     @DisplayName(
-        "Should persist layerName, dataSinkId and alternativeStyleIds in database after create")
+        "Should persist layerName, tableId and alternativeStyleIds in database after create")
     void shouldPersistEntityInDatabase() {
       ensurePrerequisites();
       DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
@@ -144,7 +155,7 @@ class LayerControllerIntegrationTest
       LayerOutputDTO output = response.getBody();
       assertThat(output).isNotNull();
       assertThat(output.getDataSetId()).isEqualTo(testDataSetId);
-      assertThat(output.getDataSinkId()).isEqualTo(testDataSink.getId());
+      assertThat(output.getTableId()).isEqualTo(testTable.getId());
       assertThat(output.getLayerName()).isEqualTo(input.getLayerName());
       assertThat(output.getAlternativeStyleIds()).containsExactly(altStyle.getId());
 

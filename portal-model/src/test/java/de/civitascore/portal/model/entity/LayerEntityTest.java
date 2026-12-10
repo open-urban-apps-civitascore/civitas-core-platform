@@ -23,15 +23,15 @@ class LayerEntityTest {
       dataSet.setId(UUID.randomUUID());
       dataSet.setName("ds");
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(UUID.randomUUID());
+      DataSinkTable table = new DataSinkTable();
+      table.setId(UUID.randomUUID());
 
       Style defaultStyle = new Style();
       defaultStyle.setId(UUID.randomUUID());
 
       Layer layer = new Layer();
       layer.setDataSet(dataSet);
-      layer.setDataSink(dataSink);
+      layer.setTable(table);
       layer.setLayerName("traffic_layer");
       layer.setTitle("Traffic Layer");
       layer.setDescription("Displays traffic data");
@@ -44,7 +44,7 @@ class LayerEntityTest {
       layer.setLatLonBoundingBox(Map.of("minx", -180, "miny", -90, "maxx", 180, "maxy", 90));
 
       assertThat(layer.getDataSet()).isSameAs(dataSet);
-      assertThat(layer.getDataSink()).isSameAs(dataSink);
+      assertThat(layer.getTable()).isSameAs(table);
       assertThat(layer.getLayerName()).isEqualTo("traffic_layer");
       assertThat(layer.getAttribute()).containsExactly("speed", "count");
       assertThat(layer.getDefaultStyle()).isSameAs(defaultStyle);

@@ -9,6 +9,7 @@ import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Layer;
@@ -16,6 +17,7 @@ import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.security.AllowedScopesFilter;
@@ -37,7 +39,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import tools.jackson.databind.JsonNode;
 
-@DisplayName("Removing Data sinks with their Layers and APIs")
+@DisplayName("Removing Data sinks with their tables, Layers and APIs")
 class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
 
   private static final String CONFIRMED = "?confirmDataLoss=true";
@@ -46,6 +48,7 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
 
   @Autowired private PortalTestDataFactory portalData;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DataSinkTableRepository dataSinkTableRepository;
   @Autowired private LayerRepository layerRepository;
   @Autowired private PipelineRepository pipelineRepository;
   @Autowired private ModelRegistryGateway modelRegistryGateway;
@@ -64,8 +67,8 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
     portalData.cleanAll();
   }
 
-  /** A PostGIS sink, published by an OWS API through one Layer. */
-  private record MapSurface(DataSink sink, NamedApi ows, Layer layer) {}
+  /** A PostGIS sink with one table, published by an OWS API through one Layer. */
+  private record MapSurface(DataSink sink, DataSinkTable table, NamedApi ows, Layer layer) {}
 
   private MapSurface mapSurface(boolean provisioned) {
     return mapSurface(pipeline, provisioned);
@@ -73,9 +76,24 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
 
   private MapSurface mapSurface(Pipeline linkedTo, boolean provisioned) {
     DataSink sink = postgisSink(linkedTo, provisioned);
+    DataSinkTable table = table(sink, "roads", provisioned);
     NamedApi ows = addApi(ApiStandard.OWS);
-    Layer layer = portalData.layer(dataSet, sink, ows);
-    return new MapSurface(sink, ows, layer);
+    Layer layer = portalData.layer(dataSet, table, ows);
+    return new MapSurface(sink, table, ows, layer);
+  }
+
+  private DataSinkTable table(DataSink sink, String name, boolean provisioned) {
+    DataSinkTable table = portalData.table(sink, name, element(name));
+    table.setProvisioned(provisioned);
+    return dataSinkTableRepository.save(table);
+  }
+
+  private String element(String title) {
+    return portalData
+        .attachModel(
+            portalData.dataStructureVersion(portalData.dataStructure()),
+            portalData.dataStructureVersionModel(title))
+        .getModelUrn();
   }
 
   private DataSink postgisSink(Pipeline linkedTo, boolean provisioned) {
@@ -98,7 +116,7 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
         null,
         sink -> {
           sink.setProvisioned(true);
-          sink.markPendingUnprovision(null);
+          sink.markPendingUnprovision();
         });
   }
 
@@ -126,8 +144,8 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
     return "/datasets/" + dataSet.getId() + "/datasinks/" + sink.getId();
   }
 
-  private Map<String, Object> pipelineBody(UUID... dataSinkIds) {
-    return Map.of("name", pipeline.getName(), "dataSinkIds", List.of(dataSinkIds));
+  private Map<String, Object> pipelineBody() {
+    return Map.of("name", pipeline.getName(), "dataSinkIds", List.of());
   }
 
   private List<String> apiStandards() {
@@ -139,6 +157,10 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
 
   private DataSinkState stateOf(DataSink sink) {
     return dataSinkRepository.findById(sink.getId()).orElseThrow().getState();
+  }
+
+  private String statusOf(DataSink sink) {
+    return exchange(HttpMethod.GET, sinkPath(sink), null).getBody().get("status").asString();
   }
 
   private static List<String> ids(JsonNode node, String field) {
@@ -204,11 +226,7 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.PENDING_UNPROVISION);
       assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
       assertThat(apiStandards()).isEmpty();
-      assertThat(exchange(HttpMethod.GET, sinkPath(surface.sink()), null).getStatusCode())
-          .isEqualTo(HttpStatus.NOT_FOUND);
-      JsonNode list =
-          exchange(HttpMethod.GET, "/datasets/" + dataSet.getId() + "/datasinks", null).getBody();
-      assertThat(list.get("totalElements").asLong()).isZero();
+      assertThat(statusOf(surface.sink())).isEqualTo("SCHEDULED_FOR_DELETION");
     }
 
     @Test
@@ -244,13 +262,8 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
             + " Layer and API")
     void confirmed_deletesUnprovisionedSinkTheDefinitionReferences() {
       MapSurface surface = mapSurface(false);
-      DataStructureVersion road =
-          portalData.attachModel(
-              portalData.dataStructureVersion(portalData.dataStructure()),
-              portalData.dataStructureVersionModel("Road"));
-      DataSink sink =
-          portalData.attachSinkConfiguration(
-              surface.sink(), Map.of("tableName", "roads", "element", road.getModelUrn()));
+      DataSink sink = surface.sink();
+      String configurationUrn = sink.getConfigurationUrn();
       pipeline =
           portalData.attachPipelineDefinition(
               pipeline,
@@ -265,7 +278,9 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
                           "label",
                           "Sink",
                           "sinkRef",
-                          sink.getConfigurationUrn())),
+                          sink.getConfigurationLogicalUrn() + ":latest",
+                          "table",
+                          "roads")),
                   "edges",
                   List.of()),
               null);
@@ -276,27 +291,29 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
       assertThat(pipelineRepository.existsById(pipeline.getId())).isFalse();
       assertThat(dataSinkRepository.existsById(sink.getId())).isFalse();
+      assertThat(dataSinkTableRepository.existsById(surface.table().getId())).isFalse();
       assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
       assertThat(apiStandards()).isEmpty();
       assertThat(modelRegistryGateway.fetchPayload(pipeline.getModelUrn())).isEmpty();
-      assertThat(modelRegistryGateway.fetchPayload(sink.getConfigurationUrn())).isEmpty();
+      assertThat(modelRegistryGateway.fetchPayload(configurationUrn)).isEmpty();
     }
 
     @Test
     @DisplayName(
-        "with confirmation a provisioned sink keeps only its table, so its Data structure can be"
-            + " deleted")
+        "with confirmation a provisioned sink keeps only its table rows, so its Data structure can"
+            + " be deleted")
     void confirmed_provisionedSinkFreesItsDataStructure() {
-      MapSurface surface = mapSurface(true);
+      DataSink sink = postgisSink(pipeline, true);
       DataStructure structure = portalData.dataStructure();
       DataStructureVersion road =
           portalData.attachModel(
               portalData.dataStructureVersion(structure),
               portalData.dataStructureVersionModel("Road"));
-      DataSink sink =
-          portalData.attachSinkConfiguration(
-              surface.sink(), Map.of("tableName", "roads", "element", road.getModelUrn()));
-      String configurationUrn = sink.getConfigurationUrn();
+      DataSinkTable table = portalData.table(sink, "roads", road.getModelUrn());
+      table.setProvisioned(true);
+      dataSinkTableRepository.save(table);
+      String configurationUrn =
+          dataSinkRepository.findById(sink.getId()).orElseThrow().getConfigurationUrn();
 
       ResponseEntity<JsonNode> response =
           exchange(HttpMethod.DELETE, pipelinePath() + CONFIRMED, null);
@@ -304,8 +321,11 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
       DataSink pending = dataSinkRepository.findById(sink.getId()).orElseThrow();
       assertThat(pending.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(pending.getUnprovisionTableName()).isEqualTo("roads");
       assertThat(pending.getConfigurationUrn()).isNull();
+      assertThat(dataSinkTableRepository.findById(table.getId()))
+          .get()
+          .satisfies(
+              row -> assertThat(row.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION));
       assertThat(modelRegistryGateway.fetchPayload(configurationUrn)).isEmpty();
       assertThat(
               exchange(HttpMethod.DELETE, "/datastructures/" + structure.getId(), null)
@@ -440,21 +460,25 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
-    @DisplayName("replacing the sink in one request keeps the API and drops the old Layer")
-    void replacement_keepsTheApi() {
+    @DisplayName(
+        "PUT removing a link that another Pipeline shares keeps the sink, its Layer and the API")
+    void sharedSink_staysWithItsLayerAndApi() {
+      Pipeline other = portalData.pipeline(dataSet);
       MapSurface surface = mapSurface(true);
-      DataSink replacement = postgisSink(null, false);
+      // The fixture's instance holds the table, so the save keeps it.
+      surface.sink().getPipelines().add(other);
+      dataSinkRepository.save(surface.sink());
 
-      ResponseEntity<JsonNode> response =
-          exchange(HttpMethod.PUT, pipelinePath() + CONFIRMED, pipelineBody(replacement.getId()));
+      ResponseEntity<JsonNode> response = exchange(HttpMethod.PUT, pipelinePath(), pipelineBody());
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(apiStandards()).containsExactly("OWS");
-      assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
-      assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.PENDING_UNPROVISION);
-      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId()))
+      assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.ACTIVE);
+      assertThat(dataSinkRepository.findByPipelinesId(other.getId()))
           .extracting(DataSink::getId)
-          .containsExactly(replacement.getId());
+          .containsExactly(surface.sink().getId());
+      assertThat(dataSinkRepository.findByPipelinesId(pipeline.getId())).isEmpty();
+      assertThat(layerRepository.existsById(surface.layer().getId())).isTrue();
+      assertThat(apiStandards()).containsExactly("OWS");
     }
   }
 
@@ -496,55 +520,58 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
-    @DisplayName("with confirmation pends a provisioned sink")
+    @DisplayName(
+        "with confirmation pends a provisioned sink with its provisioned tables and drops the"
+            + " others")
     void confirmed_pendsProvisionedSink() {
       MapSurface surface = mapSurface(null, true);
+      DataSinkTable unprovisioned = table(surface.sink(), "bridges", false);
 
       ResponseEntity<JsonNode> response =
           exchange(HttpMethod.DELETE, sinkPath(surface.sink()) + CONFIRMED, null);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
       assertThat(stateOf(surface.sink())).isEqualTo(DataSinkState.PENDING_UNPROVISION);
+      assertThat(dataSinkTableRepository.findById(surface.table().getId()))
+          .get()
+          .satisfies(
+              row -> assertThat(row.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION));
+      assertThat(dataSinkTableRepository.existsById(unprovisioned.getId())).isFalse();
       assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
       assertThat(apiStandards()).isEmpty();
+      assertThat(statusOf(surface.sink())).isEqualTo("SCHEDULED_FOR_DELETION");
     }
 
     @Test
     @DisplayName(
-        "without confirmation deletes an unprovisioned sink with its Layer; another sink keeps the"
-            + " API")
+        "without confirmation deletes an unprovisioned sink with its tables, its Layer and the"
+            + " OWS API")
     void unconfirmedUnprovisionedSink_isDeleted() {
       MapSurface surface = mapSurface(null, false);
-      postgisSink(null, false);
+      frostSink(null, false);
+      addApi(ApiStandard.STA);
 
       ResponseEntity<JsonNode> response =
           exchange(HttpMethod.DELETE, sinkPath(surface.sink()), null);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
       assertThat(dataSinkRepository.existsById(surface.sink().getId())).isFalse();
+      assertThat(dataSinkTableRepository.existsById(surface.table().getId())).isFalse();
       assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
-      assertThat(apiStandards()).containsExactly("OWS");
+      assertThat(apiStandards()).containsExactly("STA");
     }
 
     @Test
-    @DisplayName("a pending sink is not found")
-    void pendingSink_isNotFound() {
+    @DisplayName("of a pending sink answers 409 and keeps it")
+    void pendingSink_answers409() {
       DataSink sink = pendingSink();
 
-      assertThat(exchange(HttpMethod.DELETE, sinkPath(sink), null).getStatusCode())
-          .isEqualTo(HttpStatus.NOT_FOUND);
-    }
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.DELETE, sinkPath(sink) + CONFIRMED, null);
 
-    @Test
-    @DisplayName("the list of a Dataset leaves out a pending sink")
-    void pendingSink_isNotListed() {
-      DataSink active = frostSink(null, false);
-      pendingSink();
-
-      JsonNode list =
-          exchange(HttpMethod.GET, "/datasets/" + dataSet.getId() + "/datasinks", null).getBody();
-
-      assertThat(ids(list, "content")).containsExactly(active.getId().toString());
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getBody().get("type").asString()).isEqualTo(RESOURCE_IN_USE);
+      assertThat(stateOf(sink)).isEqualTo(DataSinkState.PENDING_UNPROVISION);
     }
   }
 
@@ -567,8 +594,13 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
 
       assertThat(patchApis(List.of(api("sta", ApiStandard.STA))).getStatusCode())
           .isEqualTo(HttpStatus.BAD_REQUEST);
+    }
 
+    @Test
+    @DisplayName("an STA API is accepted with an active FROST sink")
+    void staWithActiveFrostSink_isAccepted() {
       frostSink(null, false);
+
       assertThat(patchApis(List.of(api("sta", ApiStandard.STA))).getStatusCode())
           .isEqualTo(HttpStatus.OK);
     }
@@ -622,20 +654,20 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
   @DisplayName("Layer and API link")
   class LayerApiLink {
 
-    private ResponseEntity<JsonNode> createLayer(DataSink sink) {
+    private ResponseEntity<JsonNode> createLayer(DataSinkTable table) {
       return exchange(
           HttpMethod.POST,
           "/datasets/" + dataSet.getId() + "/layers",
-          Map.of("dataSinkId", sink.getId(), "layerName", "roads"));
+          Map.of("tableId", table.getId(), "layerName", "roads"));
     }
 
     @Test
     @DisplayName("a new Layer is linked to the OWS API and goes with it")
     void layerIsLinkedToTheOwsApi() {
-      DataSink sink = postgisSink(pipeline, false);
+      DataSinkTable table = table(postgisSink(pipeline, false), "roads", false);
       NamedApi ows = addApi(ApiStandard.OWS);
 
-      ResponseEntity<JsonNode> created = createLayer(sink);
+      ResponseEntity<JsonNode> created = createLayer(table);
       assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       UUID layerId = UUID.fromString(created.getBody().get("id").asString());
       assertThat(layerRepository.findByDataSetId(dataSet.getId()))
@@ -655,9 +687,9 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
     @Test
     @DisplayName("a Layer without an OWS API is rejected")
     void layerWithoutOwsApi_isRejected() {
-      DataSink sink = postgisSink(pipeline, false);
+      DataSinkTable table = table(postgisSink(pipeline, false), "roads", false);
 
-      assertThat(createLayer(sink).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(createLayer(table).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
   }
 }

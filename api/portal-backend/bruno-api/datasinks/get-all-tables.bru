@@ -1,0 +1,32 @@
+meta {
+  name: Get the tables of the POSTGIS Data storage
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables
+  body: none
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{postgisDataSinkId}}
+}
+
+tests {
+  test("Status code is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Lists the added table", function() {
+    if (res.getStatus() === 200) {
+      expect(res.body.map(t => t.id)).to.include(bru.getVar('tableId'));
+    }
+  });
+}
+
+docs {
+  **Expected Response:** 200 OK, all tables of the storage sorted by name, each with its `status`; a table scheduled for deletion is listed with `status: SCHEDULED_FOR_DELETION`.
+}

@@ -108,8 +108,22 @@
     },
     "/v1/datasets/{id}/datasinks/{id}": {
       "GET": "DATASET_READ",
+      "DELETE": "DATASET_UPDATE"
+    },
+    "/v1/datasets/{id}/datasinks/{id}/entity-types": {
+      "GET": "DATASET_READ",
+      "POST": "DATASET_UPDATE"
+    },
+    "/v1/datasets/{id}/datasinks/{id}/entity-types/{id}": {
+      "GET": "DATASET_READ"
+    },
+    "/v1/datasets/{id}/datasinks/{id}/tables": {
+      "GET": "DATASET_READ",
+      "POST": "DATASET_UPDATE"
+    },
+    "/v1/datasets/{id}/datasinks/{id}/tables/{id}": {
+      "GET": "DATASET_READ",
       "PUT": "DATASET_UPDATE",
-      "PATCH": "DATASET_UPDATE",
       "DELETE": "DATASET_UPDATE"
     },
     "/v1/datasets/{id}/layers": {

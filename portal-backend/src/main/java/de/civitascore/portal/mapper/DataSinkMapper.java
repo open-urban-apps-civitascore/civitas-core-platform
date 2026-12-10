@@ -26,12 +26,16 @@ public interface DataSinkMapper extends DtoMapper<DataSinkInputDTO, DataSinkOutp
 
   @Mapping(target = "dataSet", ignore = true)
   @Mapping(target = "pipelines", ignore = true)
+  @Mapping(target = "tables", ignore = true)
+  @Mapping(target = "entityTypes", ignore = true)
   @Override
   DataSink toEntity(DataSinkInputDTO input);
 
   @Mapping(target = "dataSetId", source = "dataSet.id")
   @Mapping(target = "pipelineIds", source = "pipelines")
-  @Mapping(target = "configuration", ignore = true)
+  @Mapping(target = "tables", ignore = true)
+  @Mapping(target = "entityTypes", ignore = true)
+  @Mapping(target = "status", ignore = true)
   @Override
   DataSinkOutputDTO toOutput(DataSink entity);
 
@@ -42,6 +46,8 @@ public interface DataSinkMapper extends DtoMapper<DataSinkInputDTO, DataSinkOutp
   @BeanMapping(nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.SET_TO_NULL)
   @Mapping(target = "dataSet", ignore = true)
   @Mapping(target = "pipelines", ignore = true)
+  @Mapping(target = "tables", ignore = true)
+  @Mapping(target = "entityTypes", ignore = true)
   @Override
   void updateEntity(@MappingTarget DataSink entity, DataSinkInputDTO input);
 

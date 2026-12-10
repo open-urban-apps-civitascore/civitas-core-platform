@@ -4,6 +4,7 @@ import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -69,7 +70,7 @@ record DataSinkRemovalPlan(
     List<Layer> removedLayers =
         layers.stream()
             .filter(layer ->
-                deactivatedIds.contains(layer.getDataSink().getId())
+                deactivatedIds.contains(layer.getTable().getDataSink().getId())
                     || (layer.getNamedApi() != null
                         && removedApiIds.contains(layer.getNamedApi().getId())))
             .toList();
@@ -104,6 +105,9 @@ record DataSinkRemovalPlan(
   }
 
   boolean deletesStoredData() {
-    return deactivatedDataSinks.stream().anyMatch(DataSink::isProvisioned);
+    return deactivatedDataSinks.stream()
+        .anyMatch(sink ->
+            sink.isProvisioned()
+                || sink.getTables().stream().anyMatch(DataSinkTable::isProvisioned));
   }
 }

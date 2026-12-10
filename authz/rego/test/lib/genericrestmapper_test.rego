@@ -24,6 +24,7 @@ mock_endpoints := {
 	"/v1/datastructures/{id}/versions/{id}/release": {"POST": "DATASTRUCTURE_RELEASE"},
 	"/v1/datastructures/{id}/versions/{id}/unrelease": {"POST": "DATASTRUCTURE_UPDATE"},
 	"/v1/datastructures/{id}/versions/{id}/released/meta": {"PATCH": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]},
+	"/v1/datasets/{id}/datasinks/{id}/tables/{id}": {"GET": "DATASET_READ"},
 }
 
 # =============================================================================
@@ -322,6 +323,18 @@ test_match_pattern_7_segment_literal_tail_uuids if {
 # No match - 7-segment unknown action
 test_match_pattern_7_segment_unknown_action if {
 	result := restmapper.match_pattern("/v1/datastructures/dstr-123/versions/v-456/released/unknown", mock_endpoints)
+	result == ""
+}
+
+# Pattern match - 7-segment sub-resource with three IDs (/v1/datasets/{id}/datasinks/{id}/tables/{id})
+test_match_pattern_7_segment_three_ids if {
+	result := restmapper.match_pattern("/v1/datasets/ds-1/datasinks/sink-1/tables/table-1", mock_endpoints)
+	result == "/v1/datasets/{id}/datasinks/{id}/tables/{id}"
+}
+
+# No match - 7-segment with three IDs and a reserved last ID
+test_match_pattern_7_segment_three_ids_reserved_id if {
+	result := restmapper.match_pattern("/v1/datasets/ds-1/datasinks/sink-1/tables/me", mock_endpoints)
 	result == ""
 }
 

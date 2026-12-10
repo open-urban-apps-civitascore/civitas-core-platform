@@ -1,5 +1,5 @@
 meta {
-  name: 6. Create POSTGIS DataSink
+  name: 6. Create POSTGIS Data storage
   type: http
   seq: 13
 }
@@ -16,11 +16,7 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "POSTGIS",
-    "configuration": {
-      "tableName": "saga_geo_observations",
-      "element": "{{pgTargetModelUrn}}"
-    }
+    "dataSinkType": "POSTGIS"
   }
 }
 
@@ -30,7 +26,8 @@ script:post-response {
   }
 
   if (res.body && res.body.configurationUrn) {
-    bru.setVar('pgDataSinkConfigurationUrn', res.body.configurationUrn);
+    // A sink node names the storage by its current definition.
+    bru.setVar('pgDataSinkConfigurationUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
   }
 }
 
@@ -54,7 +51,7 @@ docs {
 
   Creates a POSTGIS DataSink nested under the dataset. The sink is associated with the dataset via the path `dataSetId` (the input DTO's `dataSetId` is `@JsonIgnore`/path-derived, never sent in the body). It is **not** linked via a pipeline id — the pipeline (step 7) declares this sink in its `dataSinkIds`, which is an optional convenience link; the saga discovers sinks by dataset id regardless.
 
-  The `configuration` map carries the two POSTGIS-required fields validated by the backend: `tableName` (non-blank) and `element` (the CORE URN of an existing model in the registry). The adapter derives the sink table's columns — including `geo` as `GEOMETRY(POINT,4326)` — from that version's JSON Schema.
+  The storage has no configuration of its own; step 6a adds its table with the Data structure version. The adapter derives the table's columns — including `geo` as `GEOMETRY(POINT,4326)` — from that version's JSON Schema.
 
   **Expected Response:** 201 Created, body contains `id` and `dataSinkType: "POSTGIS"`. 409 if a previous run already created it.
 

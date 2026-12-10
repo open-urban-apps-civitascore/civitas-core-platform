@@ -508,7 +508,7 @@ class DeletionPolicyDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     private JsonNode dataSinkFor(String elementPin) {
-        return mapper.readTree("{\"title\":\"Reading store\",\"element\":\"%s\"}".formatted(elementPin));
+        return mapper.readTree("{\"title\":\"Reading store\",\"tables\":[{\"name\":\"readings\",\"element\":\"%s\"}]}".formatted(elementPin));
     }
 
     private JsonNode dataSetOfPipelines(String... pipelinePins) {

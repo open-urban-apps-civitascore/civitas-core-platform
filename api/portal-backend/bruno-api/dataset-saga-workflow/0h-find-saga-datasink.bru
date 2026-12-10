@@ -36,7 +36,7 @@ tests {
 }
 
 docs {
-  **Purpose:** Idempotency guard — checks whether the dataset's DataSinks already exist. If found, `sagaDataSinkId` (FROST) and `sagaPostgisDataSinkId` (POSTGIS) are populated so steps 4c/4d can be skipped (a repeated POST would create a duplicate sink) and cleanup steps 12b/12c target the correct records.
+  **Purpose:** Idempotency guard — checks whether the dataset's Data storages already exist. If found, `sagaDataSinkId` (FROST) and `sagaPostgisDataSinkId` (POSTGIS) are populated so steps 4c/4d can be skipped (a repeated POST would create a duplicate sink) and cleanup steps 12b/12c target the correct records.
 
   **Expected Response:** 200 OK with paginated list, or 400/404 if the dataset does not exist yet (first run).
 

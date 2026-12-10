@@ -1,7 +1,7 @@
 meta {
-  name: Delete DataSink
+  name: Delete Data storage
   type: http
-  seq: 7
+  seq: 9
 }
 
 delete {
@@ -30,24 +30,22 @@ tests {
 docs {
   **Precondition:** `dataSetId` and `dataSinkId` are set. The DataSet is in `DRAFT`.
 
-  A direct delete applies only to a DataSink that no Pipeline links. For a linked DataSink the backend answers `409` with type `urn:civitas:error:RESOURCE_IN_USE` and changes nothing: remove the DataSink from its Pipelines first (Pipeline `PUT`/`PATCH` without it in `dataSinkIds`, or the Pipeline delete).
+  A Data storage that a sink node refers to answers `409` with type `urn:civitas:error:RESOURCE_IN_USE` and nothing changes: remove it from its Pipelines first.
 
-  The delete makes the DataSink inactive. In the same transaction:
+  In the same transaction:
 
-  - A DataSink that was never provisioned is deleted together with its Layers. A provisioned one is marked `PENDING_UNPROVISION`: its Layers are deleted, the record stays until the next release removes its storage, and it is no longer returned by the DataSink endpoints (`404`).
-  - An API of the DataSet goes, together with its Layers, when no active DataSink of a kind that backs it remains: PostGIS for OWS, FROST for STA.
+  - A storage that was never provisioned is deleted with its tables and Layers. A provisioned one is scheduled for deletion (`status: SCHEDULED_FOR_DELETION`): its Layers are deleted, its provisioned tables keep their data, and the next release removes it. Until then a new storage of the same type answers `409`.
+  - An API of the DataSet goes, together with its Layers, when no active storage of a kind that backs it remains: PostGIS for OWS, FROST for STA.
 
-  **Confirmation:** When the delete removes a provisioned DataSink, the request must set `confirmDataLoss=true`: the next release deletes its stored data. Without it the backend answers `409` with type `urn:civitas:error:REMOVAL_NOT_CONFIRMED` and changes nothing. The property `removal` lists what the request would remove: `dataSinks` (`id`, `dataSinkType`, `provisioned`), `layers` (`id`, `layerName`, `title`) and `apis` (`id`, `slug`, `name`, `standard`). The Layers and APIs the delete takes along need no confirmation. The DataSink of this collection is not provisioned, so it goes without confirmation.
+  **Confirmation:** When the delete removes stored data, the request must set `confirmDataLoss=true`. Without it the backend answers `409` with type `urn:civitas:error:REMOVAL_NOT_CONFIRMED` and changes nothing; the property `removal` lists what the request would remove. The storage of this collection is not provisioned, so it goes without confirmation.
 
-  **Expected Response:** 204 No Content. 409 `RESOURCE_IN_USE` if a Pipeline still links the DataSink. 409 `REMOVAL_NOT_CONFIRMED` if the delete removes stored data and `confirmDataLoss` is not `true`.
-
-  **Verification:** Issue `get-datasink-by-id` for the same `dataSinkId` and confirm 404.
+  **Expected Response:** 204 No Content. 409 `RESOURCE_IN_USE` if a Pipeline still writes into the storage or it is already scheduled for deletion. 409 `REMOVAL_NOT_CONFIRMED` if the delete removes stored data and `confirmDataLoss` is not `true`.
 
   **System Impact:**
 
   | Layer | Effect |
   |---|---|
-  | Backend | DataSink deleted or marked `PENDING_UNPROVISION`; its Layers deleted; APIs without an active backing DataSink deleted |
-  | Config Adapter | the next release removes the storage of a `PENDING_UNPROVISION` DataSink |
+  | Backend | Storage deleted or scheduled for deletion; its Layers deleted; APIs without an active backing storage deleted |
+  | Config Adapter | the next release removes the storage and tables scheduled for deletion |
   | External System | — |
 }

@@ -1,5 +1,5 @@
 meta {
-  name: 5a. Reject a Data storage of another ParkingSpot version
+  name: 5a. Reject a second NGSI-LD Data storage
   type: http
   seq: 7
 }
@@ -12,17 +12,13 @@ post {
 
 body:json {
   {
-    "dataSinkType": "NGSI_LD",
-    "configuration": {
-      "element": "{{ngsildParking11Urn}}",
-      "entityType": "ParkingSpot"
-    }
+    "dataSinkType": "NGSI_LD"
   }
 }
 
 tests {
-  test("Another version of an entity type of P is rejected (AC-49)", function() {
+  test("A Dataset has one NGSI-LD Data storage", function() {
     expect(res.getStatus()).to.equal(409);
-    expect(JSON.stringify(res.body)).to.include('same data structure version');
+    expect(JSON.stringify(res.body)).to.include('already has a NGSI_LD Data storage');
   });
 }

@@ -78,7 +78,9 @@
       "id": "n-sink-no2",
       "kind": "sink",
       "label": "FROST NO2",
-      "sinkRef": "urn:core:platform:civitas:datasink:luftqualitaet:81e33fe1-6c74-853f-9814-c08469ca17f8:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:luftqualitaet:81e33fe1-6c74-853f-9814-c08469ca17f8:latest",
+      "port": "Observations",
+      "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": {
         "x": 980,
         "y": 140
@@ -88,7 +90,9 @@
       "id": "n-sink-pm25",
       "kind": "sink",
       "label": "FROST PM2.5",
-      "sinkRef": "urn:core:platform:civitas:datasink:luftqualitaet:81e33fe1-6c74-853f-9814-c08469ca17f8:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:luftqualitaet:81e33fe1-6c74-853f-9814-c08469ca17f8:latest",
+      "port": "Observations",
+      "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": {
         "x": 980,
         "y": 300
@@ -98,7 +102,9 @@
       "id": "n-sink-co",
       "kind": "sink",
       "label": "FROST CO",
-      "sinkRef": "urn:core:platform:civitas:datasink:luftqualitaet:81e33fe1-6c74-853f-9814-c08469ca17f8:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:luftqualitaet:81e33fe1-6c74-853f-9814-c08469ca17f8:latest",
+      "port": "Observations",
+      "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": {
         "x": 980,
         "y": 460

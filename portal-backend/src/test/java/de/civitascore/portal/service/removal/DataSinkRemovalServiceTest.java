@@ -15,24 +15,24 @@ import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
-import de.civitascore.portal.service.DataSinkTableNames;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -55,12 +55,7 @@ class DataSinkRemovalServiceTest {
 
   @BeforeEach
   void dataSetWithPipeline() {
-    service =
-        new DataSinkRemovalService(
-            dataSinkRepository,
-            layerRepository,
-            modelRegistryGateway,
-            new DataSinkTableNames(modelRegistryGateway));
+    service = new DataSinkRemovalService(dataSinkRepository, layerRepository, modelRegistryGateway);
     dataSet = new DataSet();
     dataSet.setId(UUID.randomUUID());
     pipeline = new Pipeline();
@@ -122,13 +117,33 @@ class DataSinkRemovalServiceTest {
     Layer layer = new Layer();
     layer.setId(UUID.randomUUID());
     layer.setDataSet(dataSet);
-    layer.setDataSink(sink);
+    layer.setTable(table(sink, "readings", false));
     when(layerRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(layer));
 
     PreparedDataSinkChange prepared =
         service.prepare(DataSinkChange.deletePipeline(pipeline), false);
 
     assertThat(prepared.plan().layers()).containsExactly(layer);
+  }
+
+  @Test
+  void prepare_unprovisionedSinkWithProvisionedTableWithoutConfirmDataLoss_isRefused() {
+    DataSink sink = activeSink(DataSinkType.POSTGIS, false);
+    table(sink, "readings", true);
+
+    assertThatThrownBy(() -> service.prepare(DataSinkChange.deletePipeline(pipeline), false))
+        .isInstanceOf(RemovalNotConfirmedException.class);
+  }
+
+  @Test
+  void prepare_unprovisionedSinkWithUnprovisionedTableWithoutConfirmDataLoss_returnsThePlan() {
+    DataSink sink = activeSink(DataSinkType.POSTGIS, false);
+    table(sink, "readings", false);
+
+    PreparedDataSinkChange prepared =
+        service.prepare(DataSinkChange.deletePipeline(pipeline), false);
+
+    assertThat(prepared.plan().deactivatedDataSinks()).containsExactly(sink);
   }
 
   @Test
@@ -196,7 +211,7 @@ class DataSinkRemovalServiceTest {
   @Test
   void prepare_linkPipeline_pendingDataSink_isRejected() {
     DataSink pending = unlinkedSink(dataSet);
-    pending.markPendingUnprovision(null);
+    pending.markPendingUnprovision();
     when(dataSinkRepository.findAllById(Set.of(pending.getId()))).thenReturn(List.of(pending));
 
     assertThatThrownBy(() ->
@@ -218,26 +233,13 @@ class DataSinkRemovalServiceTest {
         .hasMessageContaining("different DataSet");
   }
 
-  @Test
-  void prepare_linkPipeline_dataSinkOfAnotherPipeline_isRejected() {
-    Pipeline otherPipeline = new Pipeline();
-    otherPipeline.setId(UUID.randomUUID());
-    DataSink occupied = unlinkedSink(dataSet);
-    occupied.getPipelines().add(otherPipeline);
-    when(dataSinkRepository.findAllById(Set.of(occupied.getId()))).thenReturn(List.of(occupied));
-
-    assertThatThrownBy(() ->
-            service.prepare(DataSinkChange.linkPipeline(pipeline, Set.of(occupied.getId())), false))
-        .isInstanceOf(InvalidInputException.class)
-        .hasMessageContaining("already attached to another Pipeline");
-  }
-
-  @Test
-  void prepare_linkPipeline_ngsiLdSinkOfAnotherPipeline_isLinked() {
+  @ParameterizedTest
+  @EnumSource(DataSinkType.class)
+  void prepare_linkPipeline_dataSinkOfAnotherPipeline_isLinked(DataSinkType type) {
     Pipeline otherPipeline = new Pipeline();
     otherPipeline.setId(UUID.randomUUID());
     DataSink shared = unlinkedSink(dataSet);
-    shared.setDataSinkType(DataSinkType.NGSI_LD);
+    shared.setDataSinkType(type);
     shared.getPipelines().add(otherPipeline);
     when(dataSinkRepository.findAllById(Set.of(shared.getId()))).thenReturn(List.of(shared));
 
@@ -249,10 +251,10 @@ class DataSinkRemovalServiceTest {
   }
 
   @Test
-  void prepare_deletePipeline_ngsiLdSinkOfAnotherPipeline_staysActive() {
+  void prepare_deletePipeline_sinkOfAnotherPipeline_staysActive() {
     Pipeline otherPipeline = new Pipeline();
     otherPipeline.setId(UUID.randomUUID());
-    DataSink shared = activeSink(DataSinkType.NGSI_LD, true);
+    DataSink shared = activeSink(DataSinkType.POSTGIS, true);
     shared.getPipelines().add(otherPipeline);
 
     PreparedDataSinkChange prepared =
@@ -307,15 +309,13 @@ class DataSinkRemovalServiceTest {
   }
 
   @Test
-  void apply_provisionedSink_staysPendingWithItsTableAndWithoutItsConfiguration() {
-    // A configuration kept until the release would keep the sink's Data structure in use.
+  void apply_provisionedSink_staysPendingWithItsProvisionedTablesAndWithoutItsConfiguration() {
+    // A configuration kept until the release would keep the tables' Data structures in use.
     DataSink sink = activeSink(DataSinkType.POSTGIS, true);
     sink.setConfigurationLogicalUrn(CONFIGURATION_URN);
     sink.setConfigurationUrn(CONFIGURATION_URN + ":1.0.0");
-    when(modelRegistryGateway.fetchPayload(CONFIGURATION_URN + ":1.0.0"))
-        .thenReturn(
-            Optional.of(
-                new ModelRegistryGateway.RegistryDocument(Map.of("tableName", "readings"), null)));
+    DataSinkTable provisioned = table(sink, "readings", true);
+    table(sink, "drafts", false);
 
     service.apply(
         PreparedDataSinkChange.removalOnly(
@@ -324,7 +324,8 @@ class DataSinkRemovalServiceTest {
 
     assertThat(sink.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
     assertThat(sink.getPipelines()).isEmpty();
-    assertThat(sink.getUnprovisionTableName()).isEqualTo("readings");
+    assertThat(sink.getTables()).containsExactly(provisioned);
+    assertThat(provisioned.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
     assertThat(sink.getConfigurationUrn()).isNull();
     assertThat(sink.getConfigurationLogicalUrn()).isNull();
     verify(dataSinkRepository).save(sink);
@@ -338,20 +339,53 @@ class DataSinkRemovalServiceTest {
     NamedApi ows = api(ApiStandard.OWS);
     Layer layer = new Layer();
     layer.setId(UUID.randomUUID());
+    DataSinkTable table = table(sink, "readings", true);
     layer.setDataSet(dataSet);
-    layer.setDataSink(sink);
+    layer.setTable(table);
     layer.setNamedApi(ows);
-    sink.getLayers().add(layer);
+    table.getLayers().add(layer);
     dataSet.getLayers().add(layer);
 
     service.apply(
         PreparedDataSinkChange.removalOnly(
             new DataSinkRemovalPlan(dataSet, List.of(sink), List.of(layer), List.of(ows))));
 
-    assertThat(sink.getLayers()).isEmpty();
+    assertThat(table.getLayers()).isEmpty();
     assertThat(dataSet.getLayers()).isEmpty();
     assertThat(dataSet.getNamedApis()).isEmpty();
     verify(layerRepository).delete(layer);
+  }
+
+  @Test
+  void deleteUnprovisioned_deletesPendingSinksAndPendingTablesOfActiveSinks() {
+    DataSink pending = unlinkedSink(dataSet);
+    pending.setProvisioned(true);
+    pending.markPendingUnprovision();
+    DataSink active = unlinkedSink(dataSet);
+    DataSinkTable kept = table(active, "readings", true);
+    table(active, "dropped", true).markPendingUnprovision();
+    when(dataSinkRepository.findByDataSetIdAndState(
+            dataSet.getId(), DataSinkState.PENDING_UNPROVISION))
+        .thenReturn(List.of(pending));
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+        .thenReturn(List.of(active));
+
+    service.deleteUnprovisioned(dataSet);
+
+    verify(dataSinkRepository).delete(pending);
+    verify(dataSinkRepository, never()).delete(active);
+    assertThat(active.getTables()).containsExactly(kept);
+  }
+
+  private static DataSinkTable table(DataSink sink, String name, boolean provisioned) {
+    DataSinkTable table = new DataSinkTable();
+    table.setId(UUID.randomUUID());
+    table.setDataSet(sink.getDataSet());
+    table.setDataSink(sink);
+    table.setName(name);
+    table.setProvisioned(provisioned);
+    sink.getTables().add(table);
+    return table;
   }
 
   private static DataSink unlinkedSink(DataSet owner) {

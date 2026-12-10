@@ -12,6 +12,8 @@ import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -29,7 +31,9 @@ import de.civitascore.portal.modelregistry.VersionBump;
 import de.civitascore.portal.repository.AssignmentRepository;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSetRepository;
+import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
@@ -40,9 +44,11 @@ import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.repository.RoleRepository;
 import de.civitascore.portal.repository.StyleRepository;
 import de.civitascore.portal.repository.UserRepository;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -75,6 +81,8 @@ public class PortalTestDataFactory {
   @Autowired private AssignmentRepository assignmentRepository;
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DataSinkTableRepository dataSinkTableRepository;
+  @Autowired private DataSinkEntityTypeRepository dataSinkEntityTypeRepository;
   @Autowired private DataSourceRepository dataSourceRepository;
   @Autowired private DataStructureRepository dataStructureRepository;
   @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
@@ -154,7 +162,7 @@ public class PortalTestDataFactory {
 
   /**
    * Stores the sink configuration in the registry and mirrors the assigned pin onto the persisted
-   * shell.
+   * shell. For a POSTGIS storage the configuration lists its {@code tables}; see {@link #table}.
    */
   public DataSink attachSinkConfiguration(DataSink sink, Map<String, Object> configuration) {
     // Mirror DataSinkService: the stored CORE payload carries connectionType (derived from the sink
@@ -168,7 +176,7 @@ public class PortalTestDataFactory {
             PayloadKind.DATA_SINK,
             Optional.ofNullable(sink.getConfigurationLogicalUrn()),
             sink.getId(),
-            payload.get("tableName") instanceof String tableName ? tableName : "datasink",
+            "datasink",
             payload,
             null);
     if (sink.getConfigurationLogicalUrn() == null) {
@@ -461,6 +469,71 @@ public class PortalTestDataFactory {
   }
 
   // ---------------------------------------------------------------------------
+  // DataSinkTable (required parent: a POSTGIS DataSink)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Adds a table to a POSTGIS storage: the row, and the entry in the storage definition in the
+   * registry that names its Data structure version.
+   */
+  public DataSinkTable table(DataSink sink, String name, String element) {
+    DataSinkTable table = new DataSinkTable();
+    table.setDataSet(sink.getDataSet());
+    table.setDataSink(sink);
+    table.setName(name);
+    DataSinkTable saved = dataSinkTableRepository.save(table);
+    // A save of the storage merges its table collection; without the new row it would orphan it.
+    sink.getTables().add(saved);
+    List<Map<String, Object>> tables = new ArrayList<>();
+    if (sink.getConfigurationUrn() != null) {
+      modelRegistryGateway
+          .fetchPayload(sink.getConfigurationUrn())
+          .map(ModelRegistryGateway.RegistryDocument::content)
+          .map(content -> content.get("tables"))
+          .filter(List.class::isInstance)
+          .ifPresent(existing ->
+              ((List<?>) existing)
+                  .forEach(entry -> tables.add(Map.copyOf((Map<String, Object>) entry))));
+    }
+    tables.add(Map.of("name", name, "element", element));
+    attachSinkConfiguration(sink, Map.of("tables", tables));
+    return saved;
+  }
+
+  // ---------------------------------------------------------------------------
+  // DataSinkEntityType (required parent: an NGSI_LD DataSink)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Adds an entity type to an NGSI_LD storage: the row, and the entry in the storage definition in
+   * the registry that names its Data structure version.
+   */
+  public DataSinkEntityType entityType(DataSink sink, String entityType, String element) {
+    DataSinkEntityType type = new DataSinkEntityType();
+    type.setDataSet(sink.getDataSet());
+    type.setDataSink(sink);
+    type.setEntityType(entityType);
+    DataSinkEntityType saved = dataSinkEntityTypeRepository.save(type);
+    // A save of the storage merges its entity type collection; without the new row it would
+    // orphan it.
+    sink.getEntityTypes().add(saved);
+    List<Map<String, Object>> entityTypes = new ArrayList<>();
+    if (sink.getConfigurationUrn() != null) {
+      modelRegistryGateway
+          .fetchPayload(sink.getConfigurationUrn())
+          .map(ModelRegistryGateway.RegistryDocument::content)
+          .map(content -> content.get("entityTypes"))
+          .filter(List.class::isInstance)
+          .ifPresent(existing ->
+              ((List<?>) existing)
+                  .forEach(entry -> entityTypes.add(Map.copyOf((Map<String, Object>) entry))));
+    }
+    entityTypes.add(Map.of("entityType", entityType, "element", element));
+    attachSinkConfiguration(sink, Map.of("entityTypes", entityTypes));
+    return saved;
+  }
+
+  // ---------------------------------------------------------------------------
   // Style (required parent: DataSet)
   // ---------------------------------------------------------------------------
 
@@ -474,18 +547,18 @@ public class PortalTestDataFactory {
   }
 
   // ---------------------------------------------------------------------------
-  // Layer (required parents: DataSet, DataSink)
+  // Layer (required parents: DataSet, DataSinkTable)
   // ---------------------------------------------------------------------------
 
-  public Layer layer(DataSet dataSet, DataSink dataSink) {
-    return layer(dataSet, dataSink, null);
+  public Layer layer(DataSet dataSet, DataSinkTable table) {
+    return layer(dataSet, table, null);
   }
 
-  public Layer layer(DataSet dataSet, DataSink dataSink, NamedApi namedApi) {
+  public Layer layer(DataSet dataSet, DataSinkTable table, NamedApi namedApi) {
     long seq = nextSeq();
     Layer layer = new Layer();
     layer.setDataSet(dataSet);
-    layer.setDataSink(dataSink);
+    layer.setTable(table);
     layer.setNamedApi(namedApi);
     layer.setLayerName("layer-" + seq);
     return layerRepository.save(layer);

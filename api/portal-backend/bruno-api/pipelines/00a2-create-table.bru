@@ -1,0 +1,33 @@
+meta {
+  name: Add the table the Pipeline writes into
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{pipelinesDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "pipeline_crud_observations",
+    "element": "{{setupModelUrn}}"
+  }
+}
+
+tests {
+  test("Status code is 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  Adds the table `pipeline_crud_observations` that the sink node of `attach-datasinks-to-pipeline` selects.
+}

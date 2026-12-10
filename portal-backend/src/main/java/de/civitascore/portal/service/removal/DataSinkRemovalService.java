@@ -9,7 +9,6 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
-import de.civitascore.portal.service.DataSinkTableNames;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
@@ -40,15 +39,14 @@ public class DataSinkRemovalService {
   private final DataSinkRepository dataSinkRepository;
   private final LayerRepository layerRepository;
   private final ModelRegistryGateway modelRegistryGateway;
-  private final DataSinkTableNames dataSinkTableNames;
 
   /**
    * Checks the change and computes what it takes with it on the state after the change. Writes
    * nothing.
    *
    * @param confirmDataLoss whether the caller accepts that stored data goes
-   * @throws InvalidInputException if a requested Data sink id is unknown, not active, of another
-   *     Dataset, or linked to another Pipeline and of a type that Pipelines do not share
+   * @throws InvalidInputException if a requested Data sink id is unknown, not active or of another
+   *     Dataset
    * @throws ResourceInUseException if a Pipeline still links a Data sink the change deletes
    * @throws RemovalNotConfirmedException if the change removes a provisioned Data sink without
    *     {@code confirmDataLoss}
@@ -100,13 +98,17 @@ public class DataSinkRemovalService {
   }
 
   /**
-   * Deletes the PENDING_UNPROVISION Data sinks of the Dataset once a release removed their storage.
+   * Deletes the PENDING_UNPROVISION Data sinks and tables of the Dataset once a release removed
+   * their storage.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void deleteUnprovisioned(DataSet dataSet) {
     dataSinkRepository
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.PENDING_UNPROVISION)
         .forEach(dataSinkRepository::delete);
+    dataSinkRepository
+        .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
+        .forEach(sink -> sink.getTables().removeIf(table -> !table.isActive()));
   }
 
   private PreparedDataSinkChange prepareLinks(
@@ -146,13 +148,6 @@ public class DataSinkRemovalService {
             "Pipeline",
             "dataSinkIds",
             "DataSink " + sink.getId() + " belongs to a different DataSet");
-      }
-      if (sink.getPipelines().stream().anyMatch(other -> !other.getId().equals(pipeline.getId()))
-          && !sink.getDataSinkType().isSharedByPipelines()) {
-        throw new InvalidInputException(
-            "Pipeline",
-            "dataSinkIds",
-            "DataSink " + sink.getId() + " is already attached to another Pipeline");
       }
     }
     return requested;
@@ -230,7 +225,7 @@ public class DataSinkRemovalService {
    * persist it again on flush.
    */
   private void deleteLayer(Layer layer) {
-    layer.getDataSink().getLayers().remove(layer);
+    layer.getTable().getLayers().remove(layer);
     layer.getDataSet().getLayers().remove(layer);
     layerRepository.delete(layer);
   }
@@ -238,7 +233,7 @@ public class DataSinkRemovalService {
   private void deactivate(DataSink sink) {
     String configurationLogicalUrn = sink.getConfigurationLogicalUrn();
     if (sink.isProvisioned()) {
-      sink.markPendingUnprovision(dataSinkTableNames.of(sink));
+      sink.markPendingUnprovision();
       dataSinkRepository.save(sink);
     } else {
       sink.getPipelines().clear();

@@ -12,13 +12,17 @@ import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.PipelineInputDTO;
 import de.civitascore.portal.model.output.PipelineOutputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
+import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
+import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.util.RestPage;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -56,6 +60,8 @@ class PipelineControllerIntegrationTest
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSourceRepository dataSourceRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DataSinkEntityTypeRepository dataSinkEntityTypeRepository;
+  @Autowired private DataSinkDefinitions dataSinkDefinitions;
 
   private UUID testDataSetId;
 
@@ -1281,6 +1287,11 @@ class PipelineControllerIntegrationTest
   @DisplayName("DataSink linkage via dataSinkIds")
   class DataSinkLinkageTests {
 
+    private DataSet testDataSet() {
+      getEndpointPath();
+      return dataSetRepository.findById(testDataSetId).orElseThrow();
+    }
+
     private DataSink saveFreeSink(DataSet dataSet) {
       DataSink sink = new DataSink();
       sink.setDataSet(dataSet);
@@ -1288,17 +1299,74 @@ class PipelineControllerIntegrationTest
       return dataSinkRepository.save(sink);
     }
 
-    @Test
-    @DisplayName("Creating a pipeline with dataSinkIds attaches existing DataSinks")
-    void shouldAttachDataSinksOnCreate() {
-      getEndpointPath();
-      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
-      DataSink sink = saveFreeSink(dataSet);
+    /** A storage with a Model Forge definition, so that sink nodes can name it. */
+    private DataSink storage(DataSet dataSet, DataSinkType type) {
+      return portalData.attachSinkConfiguration(
+          portalData.dataSink(dataSet, null, sink -> sink.setDataSinkType(type)), Map.of());
+    }
 
+    private DataSink postgisStorage(DataSet dataSet, String... tableNames) {
+      DataSink sink =
+          portalData.dataSink(
+              dataSet, null, storage -> storage.setDataSinkType(DataSinkType.POSTGIS));
+      for (String tableName : tableNames) {
+        portalData.table(sink, tableName, element());
+      }
+      return sink;
+    }
+
+    private String element() {
+      return portalData
+          .attachModel(
+              portalData.dataStructureVersion(portalData.dataStructure()),
+              portalData.dataStructureVersionModel("Road"))
+          .getModelUrn();
+    }
+
+    private static Map<String, Object> sinkNode(
+        String id, String sinkRef, Map<String, String> selection) {
+      Map<String, Object> node = new HashMap<>(selection);
+      node.put("id", id);
+      node.put("kind", "sink");
+      node.put("sinkRef", sinkRef);
+      return node;
+    }
+
+    private static Map<String, Object> sinkNode(
+        String id, DataSink storage, Map<String, String> selection) {
+      return sinkNode(id, storage.getConfigurationLogicalUrn() + ":latest", selection);
+    }
+
+    @SafeVarargs
+    private static Map<String, Object> modelWith(Map<String, Object>... sinkNodes) {
+      List<Map<String, Object>> nodes = new ArrayList<>();
+      nodes.add(Map.of("id", "start-1", "kind", "start", "label", "Start"));
+      nodes.addAll(List.of(sinkNodes));
+      Map<String, Object> model = new HashMap<>();
+      model.put("nodes", nodes);
+      model.put("edges", List.of());
+      return model;
+    }
+
+    private PipelineInputDTO inputWriting(DataSink storage, Map<String, Object> model) {
       PipelineInputDTO input = createValidInput();
-      input.setDataSinkIds(Set.of(sink.getId()));
+      input.setModel(model);
+      input.setDataSinkIds(Set.of(storage.getId()));
+      return input;
+    }
 
-      ResponseEntity<PipelineOutputDTO> response = performCreate(input);
+    private ResponseEntity<ProblemDetail> createForProblem(PipelineInputDTO input) {
+      return exchangeForProblem(getEndpointPath(), HttpMethod.POST, createAuthHeaders(), input);
+    }
+
+    @Test
+    @DisplayName("Creating a pipeline with dataSinkIds attaches the storages its sink nodes name")
+    void shouldAttachDataSinksOnCreate() {
+      DataSink sink = storage(testDataSet(), DataSinkType.FROST);
+
+      ResponseEntity<PipelineOutputDTO> response =
+          performCreate(
+              inputWriting(sink, modelWith(sinkNode("sink-1", sink, Map.of("port", "Things")))));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       assertThat(response.getBody()).isNotNull();
@@ -1364,42 +1432,86 @@ class PipelineControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should reject create when a DataSink belongs to a different dataset")
+    @DisplayName("Should reject create when a sink node names a storage of a different dataset")
     void shouldRejectCrossDatasetDataSink() {
-      getEndpointPath();
+      testDataSet();
       DataSet otherDataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.DRAFT));
-      DataSink crossSink = saveFreeSink(otherDataSet);
+      DataSink crossSink = storage(otherDataSet, DataSinkType.FROST);
 
-      PipelineInputDTO input = createValidInput();
-      input.setDataSinkIds(Set.of(crossSink.getId()));
-
-      ResponseEntity<PipelineOutputDTO> response = performCreate(input);
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(
+              inputWriting(
+                  crossSink, modelWith(sinkNode("sink-1", crossSink, Map.of("port", "Things")))));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains("belongs to a different DataSet");
     }
 
     @Test
-    @DisplayName("Should reject update when a DataSink is already attached to another pipeline")
-    void shouldRejectDataSinkAttachedElsewhere() {
-      UUID pipelineId = createTestEntity();
-      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
+    @DisplayName("Two pipelines link the same POSTGIS storage and write the same table")
+    void twoPipelinesWriteTheSameTable() {
+      DataSink sink = postgisStorage(testDataSet(), "roads");
+      Map<String, Object> model = modelWith(sinkNode("sink-1", sink, Map.of("table", "roads")));
 
-      Pipeline otherPipeline =
-          pipelineRepository.save(
-              Pipeline.builder()
-                  .name("other-pipeline-" + UUID.randomUUID())
-                  .dataSet(dataSet)
-                  .build());
-      DataSink sink = saveFreeSink(dataSet);
-      sink.getPipelines().add(otherPipeline);
+      ResponseEntity<PipelineOutputDTO> first = performCreate(inputWriting(sink, model));
+      ResponseEntity<PipelineOutputDTO> second = performCreate(inputWriting(sink, model));
+
+      assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(dataSinkRepository.findByPipelinesId(first.getBody().getId()))
+          .extracting(DataSink::getId)
+          .containsExactly(sink.getId());
+      assertThat(dataSinkRepository.findByPipelinesId(second.getBody().getId()))
+          .extracting(DataSink::getId)
+          .containsExactly(sink.getId());
+    }
+
+    @Test
+    @DisplayName("Should reject a sink node that names a storage scheduled for deletion")
+    void shouldRejectPendingStorage() {
+      DataSink sink = storage(testDataSet(), DataSinkType.FROST);
+      String sinkRef = sink.getConfigurationLogicalUrn() + ":latest";
+      sink.setProvisioned(true);
+      sink.markPendingUnprovision();
       dataSinkRepository.save(sink);
 
-      PipelineInputDTO updateInput = createUpdateInput();
-      updateInput.setDataSinkIds(Set.of(sink.getId()));
-
-      ResponseEntity<PipelineOutputDTO> response = performUpdate(pipelineId, updateInput);
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(
+              inputWriting(sink, modelWith(sinkNode("sink-1", sinkRef, Map.of("port", "Things")))));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(
+              dataSinkRepository.findByIdWithRelations(sink.getId()).orElseThrow().getPipelines())
+          .isEmpty();
+    }
+
+    @Test
+    @DisplayName("Adding a table to the storage leaves the saved pipeline model unchanged")
+    void addingATableLeavesThePipelineModelUnchanged() {
+      DataSet dataSet = testDataSet();
+      DataSink sink = postgisStorage(dataSet, "roads");
+      ResponseEntity<PipelineOutputDTO> created =
+          performCreate(
+              inputWriting(sink, modelWith(sinkNode("sink-1", sink, Map.of("table", "roads")))));
+      assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      UUID pipelineId = created.getBody().getId();
+      String modelUrn = pipelineRepository.findById(pipelineId).orElseThrow().getModelUrn();
+      Map<String, Object> model = performGetById(pipelineId).getBody().getModel();
+
+      DataSinkTableInputDTO table = new DataSinkTableInputDTO();
+      table.setName("bridges");
+      table.setElement(element());
+      ResponseEntity<String> added =
+          send(
+              "/datasets/" + dataSet.getId() + "/datasinks/" + sink.getId() + "/tables",
+              HttpMethod.POST,
+              new HttpEntity<>(table, createAuthHeaders()),
+              String.class);
+
+      assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+      assertThat(pipelineRepository.findById(pipelineId).orElseThrow().getModelUrn())
+          .isEqualTo(modelUrn);
+      assertThat(performGetById(pipelineId).getBody().getModel()).isEqualTo(model);
     }
 
     @Test
@@ -1420,37 +1532,17 @@ class PipelineControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should reject update when a POSTGIS DataSink is attached to another pipeline")
-    void shouldRejectPostgisDataSinkAttachedElsewhere() {
-      UUID pipelineId = createTestEntity();
-      DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
-      Pipeline otherPipeline = saveOtherPipeline(dataSet);
-      DataSink sink = saveFreeSink(dataSet);
-      sink.setDataSinkType(DataSinkType.POSTGIS);
-      sink.getPipelines().add(otherPipeline);
-      dataSinkRepository.save(sink);
-
-      PipelineInputDTO updateInput = createUpdateInput();
-      updateInput.setDataSinkIds(Set.of(sink.getId()));
-
-      ResponseEntity<PipelineOutputDTO> response = performUpdate(pipelineId, updateInput);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Two pipelines can write into the same NGSI_LD DataSink (E10)")
+    @DisplayName("Two pipelines can write into the same NGSI_LD DataSink")
     void shouldAttachNgsiLdDataSinkToSecondPipeline() {
       UUID pipelineId = createTestEntity();
       DataSet dataSet = dataSetRepository.findById(testDataSetId).orElseThrow();
       Pipeline otherPipeline = saveOtherPipeline(dataSet);
-      DataSink sink = saveFreeSink(dataSet);
-      sink.setDataSinkType(DataSinkType.NGSI_LD);
+      DataSink sink = storage(dataSet, DataSinkType.NGSI_LD);
       sink.getPipelines().add(otherPipeline);
       dataSinkRepository.save(sink);
 
       PipelineInputDTO updateInput = createUpdateInput();
+      updateInput.setModel(modelWith(sinkNode("sink-1", sink, Map.of())));
       updateInput.setDataSinkIds(Set.of(sink.getId()));
 
       ResponseEntity<PipelineOutputDTO> response = performUpdate(pipelineId, updateInput);

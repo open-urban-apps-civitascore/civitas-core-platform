@@ -5,7 +5,6 @@ import de.civitascore.configadapter.model.dataset.DataPipeline;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.configuration.SagaProperties;
-import de.civitascore.portal.model.datasink.PostgisConfiguration;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.PermissionName;
@@ -13,6 +12,7 @@ import de.civitascore.portal.model.embedded.PipelineAction;
 import de.civitascore.portal.model.embedded.PipelineRuntimeState;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -27,11 +27,13 @@ import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.service.DashboardModelStore;
 import de.civitascore.portal.service.DataSetStaticNames;
+import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.util.InvalidInputException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -85,6 +87,7 @@ public class DataSetSagaPublisher {
   private final PipelineClosureValidationProperties closureProperties;
   private final NgsiLdContextService ngsiLdContextService;
   private final DataSetStaticNames dataSetStaticNames;
+  private final DataSinkDefinitions dataSinkDefinitions;
 
   public DataSetSagaPublisher(
       KafkaTemplate<String, String> eventKafkaTemplate,
@@ -97,7 +100,8 @@ public class DataSetSagaPublisher {
       DashboardModelStore dashboardModelStore,
       PipelineClosureValidationProperties closureProperties,
       NgsiLdContextService ngsiLdContextService,
-      DataSetStaticNames dataSetStaticNames) {
+      DataSetStaticNames dataSetStaticNames,
+      DataSinkDefinitions dataSinkDefinitions) {
     this.eventKafkaTemplate = eventKafkaTemplate;
     this.objectMapper = objectMapper;
     this.sagaProperties = sagaProperties;
@@ -109,6 +113,7 @@ public class DataSetSagaPublisher {
     this.closureProperties = closureProperties;
     this.ngsiLdContextService = ngsiLdContextService;
     this.dataSetStaticNames = dataSetStaticNames;
+    this.dataSinkDefinitions = dataSinkDefinitions;
   }
 
   /**
@@ -335,56 +340,136 @@ public class DataSetSagaPublisher {
   }
 
   /**
-   * The datasinks of the dataset in the given states, regardless of pipeline attachment.
+   * The Data storages of the dataset in the given states, as the config-adapter reads them: one
+   * entry per POSTGIS table, one FROST entry, and one NGSI_LD entry per entity type of the storage,
+   * each keyed by the storage's configuration URN. With PENDING_UNPROVISION, the storages and
+   * tables that wait for their removal are listed as well, without an id.
    *
-   * @param withContext whether each {@code NGSI_LD} sink carries its JSON-LD {@code @context}
+   * @param withContext whether each {@code NGSI_LD} entry carries its JSON-LD {@code @context}
    *     document (C13): true for the triggers that provision the Dataset
    */
   private List<DataSinkPayload> buildDatasinks(
       DataSet dataset, boolean withContext, DataSinkState... states) {
     Set<DataSinkState> wanted = Set.of(states);
-    return dataSinkRepository.findByDataSetId(dataset.getId()).stream()
-        .filter(sink -> wanted.contains(sink.getState()))
-        .map(sink -> toDataSinkPayload(sink, withContext))
-        .toList();
-  }
-
-  /** Returns {@code null} when nothing is pending, so the JSON field is omitted. */
-  private List<DataSinkPayload> buildPendingUnprovisionDatasinks(DataSet dataset) {
-    List<DataSinkPayload> pending =
-        buildDatasinks(dataset, false, DataSinkState.PENDING_UNPROVISION);
-    return pending.isEmpty() ? null : pending;
-  }
-
-  private DataSinkPayload toDataSinkPayload(DataSink sink, boolean withContext) {
-    if (!sink.isActive()) {
-      return toPendingUnprovisionPayload(sink);
+    List<DataSinkPayload> payloads = new ArrayList<>();
+    for (DataSink sink : dataSinkRepository.findByDataSetId(dataset.getId())) {
+      if (!wanted.contains(sink.getState())) {
+        continue;
+      }
+      if (!sink.isActive()) {
+        payloads.addAll(pendingEntriesOf(sink));
+        continue;
+      }
+      if (wanted.contains(DataSinkState.PENDING_UNPROVISION)) {
+        payloads.addAll(pendingEntriesOf(sink));
+      }
+      switch (sink.getDataSinkType()) {
+        case POSTGIS -> payloads.addAll(tablesOf(sink));
+        case FROST ->
+            payloads.add(
+                new DataSinkPayload(
+                    sink.getConfigurationUrn(),
+                    sink.getDataSinkType().name(),
+                    configurationOf(sink),
+                    null,
+                    null));
+        case NGSI_LD -> payloads.addAll(entityTypesOf(sink, withContext));
+      }
     }
-    Map<String, Object> configuration =
-        fetchConfiguration(sink.getConfigurationUrn(), "DataSink", sink.getId());
-    // Keyed by the DataSink's configuration CORE URN, the same URN the pipelines' dataSinkIds list.
-    return new DataSinkPayload(
-        sink.getConfigurationUrn(),
-        sink.getDataSinkType() != null ? sink.getDataSinkType().name() : null,
-        configuration,
-        resolveDataStructure(sink, configuration),
-        withContext ? resolveContext(sink, configuration) : null);
+    return payloads;
   }
 
   /**
-   * The JSON-LD {@code @context} document of an {@code NGSI_LD} sink's entity type, ID {@code
-   * <configuration.element>:<configuration.entityType>}, from the same builder that the named API
-   * links point to (D12). {@code null} for every other sink type. Throws {@link
-   * InvalidInputException} when the document cannot be built (invalid ID, Data structure version
-   * not AVAILABLE, no model), so that the publish fails and no NGSI_LD sink ships without its
-   * context.
+   * Returns {@code null} when nothing is pending, so the JSON field is omitted. A pending table of
+   * an active storage waits for its drop as well as every table of a pending storage.
+   */
+  private List<DataSinkPayload> buildPendingUnprovisionDatasinks(DataSet dataset) {
+    List<DataSinkPayload> pending = new ArrayList<>();
+    for (DataSink sink : dataSinkRepository.findByDataSetId(dataset.getId())) {
+      pending.addAll(pendingEntriesOf(sink));
+    }
+    return pending.isEmpty() ? null : pending;
+  }
+
+  private Map<String, Object> configurationOf(DataSink sink) {
+    return fetchConfiguration(sink.getConfigurationUrn(), "DataSink", sink.getId());
+  }
+
+  private List<DataSinkPayload> tablesOf(DataSink sink) {
+    Map<String, String> elementByName = dataSinkDefinitions.elementsByName(sink);
+    return sink.getTables().stream()
+        .filter(DataSinkTable::isActive)
+        .sorted(Comparator.comparing(DataSinkTable::getName))
+        .map(table -> {
+          String element = elementByName.get(table.getName());
+          if (element == null) {
+            throw new InvalidInputException(
+                "DataSinkTable",
+                table.getId(),
+                "Table " + table.getName() + " is missing from its Data storage definition");
+          }
+          return new DataSinkPayload(
+              sink.getConfigurationUrn(),
+              DataSinkType.POSTGIS.name(),
+              Map.of("connectionType", "postgis", "tableName", table.getName(), "element", element),
+              fetchInlinedSchema(element, "DataSinkTable", "element"),
+              null);
+        })
+        .toList();
+  }
+
+  /**
+   * What of the storage waits for its removal: the pending tables of a POSTGIS storage, or a
+   * pending FROST or NGSI_LD storage as one entry, whose teardown removes all its data.
+   */
+  private static List<DataSinkPayload> pendingEntriesOf(DataSink sink) {
+    String type = sink.getDataSinkType().name();
+    return switch (sink.getDataSinkType()) {
+      case POSTGIS ->
+          sink.getTables().stream()
+              .filter(table -> !table.isActive() || !sink.isActive())
+              .sorted(Comparator.comparing(DataSinkTable::getName))
+              .map(table ->
+                  new DataSinkPayload(null, type, Map.of("tableName", table.getName()), null, null))
+              .toList();
+      case FROST, NGSI_LD ->
+          sink.isActive() ? List.of() : List.of(new DataSinkPayload(null, type, null, null, null));
+    };
+  }
+
+  /** One entry per entity type of the storage, with the Data structure version of that type. */
+  private List<DataSinkPayload> entityTypesOf(DataSink sink, boolean withContext) {
+    Map<String, String> elementByEntityType = new TreeMap<>();
+    dataSinkDefinitions
+        .entityTypesOf(sink)
+        .forEach(type -> elementByEntityType.put(type.entityType(), type.element()));
+    return elementByEntityType.entrySet().stream()
+        .map(entry -> {
+          Map<String, Object> configuration =
+              Map.of(
+                  "connectionType", "ngsi_ld",
+                  "element", entry.getValue(),
+                  "entityType", entry.getKey());
+          return new DataSinkPayload(
+              sink.getConfigurationUrn(),
+              DataSinkType.NGSI_LD.name(),
+              configuration,
+              fetchInlinedSchema(entry.getValue(), "DataSink", "element"),
+              withContext ? resolveContext(sink, configuration) : null);
+        })
+        .toList();
+  }
+
+  /**
+   * The JSON-LD {@code @context} document of an {@code NGSI_LD} entity type, ID {@code
+   * <element>:<entityType>}, from the same builder that the named API links point to (D12). Throws
+   * {@link InvalidInputException} when the document cannot be built (invalid ID, Data structure
+   * version not AVAILABLE, no model), so that the publish fails and no entity type ships without
+   * its context.
    */
   private Map<String, Object> resolveContext(DataSink sink, Map<String, Object> sinkConfig) {
-    if (sink.getDataSinkType() != DataSinkType.NGSI_LD) {
-      return null;
-    }
-    Object element = sinkConfig != null ? sinkConfig.get("element") : null;
-    Object entityType = sinkConfig != null ? sinkConfig.get("entityType") : null;
+    Object element = sinkConfig.get("element");
+    Object entityType = sinkConfig.get("entityType");
     String contextId;
     try {
       contextId =
@@ -395,7 +480,7 @@ public class DataSetSagaPublisher {
       throw new InvalidInputException(
           "DataSink",
           sink.getId(),
-          "NGSI_LD sink has no valid element URN and entity type for its JSON-LD @context");
+          "NGSI_LD sink node has no valid element URN and entity type for its JSON-LD @context");
     }
     return ngsiLdContextService
         .context(contextId)
@@ -406,16 +491,6 @@ public class DataSetSagaPublisher {
                 "No JSON-LD @context for "
                     + contextId
                     + ": the Data structure version is not AVAILABLE or has no model"));
-  }
-
-  private static DataSinkPayload toPendingUnprovisionPayload(DataSink sink) {
-    String tableName = sink.getUnprovisionTableName();
-    return new DataSinkPayload(
-        null,
-        sink.getDataSinkType().name(),
-        tableName != null ? Map.of("tableName", tableName) : null,
-        null,
-        null);
   }
 
   /**
@@ -511,46 +586,9 @@ public class DataSetSagaPublisher {
     }
   }
 
-  /**
-   * Resolves the PostGIS table name for a layer attached to a POSTGIS sink. Returns {@code null}
-   * for layers on non-POSTGIS sinks; the adapter then falls back to the sole POSTGIS table on the
-   * dataset or to the layer name.
-   */
-  private String resolveNativeName(Layer layer) {
-    DataSink sink = layer.getDataSink();
-    if (sink == null || sink.getDataSinkType() != DataSinkType.POSTGIS) {
-      return null;
-    }
-    Map<String, Object> configuration =
-        fetchConfiguration(sink.getConfigurationUrn(), "DataSink", sink.getId());
-    if (configuration == null) {
-      return null;
-    }
-    return objectMapper.convertValue(configuration, PostgisConfiguration.class).getTableName();
-  }
-
-  /**
-   * Resolves the sink's referenced data-structure model (JSON Schema) from the Model Forge registry
-   * directly via the configuration's {@code element} CORE URN. The inlined view (every CORE-URN
-   * {@code $ref} inlined, {@code x-ui-styles} stripped) keeps the CloudEvent contract a pure schema
-   * document — the config-adapter keeps reading {@code x-core-primaryKey} from {@code
-   * datasinks[].dataStructure} unchanged. {@code null} when no element is referenced (e.g. FROST
-   * passthrough); throws {@link InvalidInputException} if the referenced element is missing or
-   * carries no model, failing the publish. The URN is already validated at sink save time.
-   */
-  private Map<String, Object> resolveDataStructure(DataSink sink, Map<String, Object> sinkConfig) {
-    if (sinkConfig == null) {
-      return null;
-    }
-    String element = elementOf(sinkConfig);
-    if (element == null) {
-      return null; // e.g. FROST passthrough sink — no referenced element
-    }
-    return fetchInlinedSchema(element, "DataSink", "configuration.element");
-  }
-
-  private String elementOf(Map<String, Object> sinkConfig) {
-    return objectMapper.convertValue(sinkConfig, PostgisConfiguration.class).getElement();
+  /** The table the layer shows; GeoServer publishes it under this native name. */
+  private static String resolveNativeName(Layer layer) {
+    return layer.getTable().getName();
   }
 
   private Map<String, Object> fetchInlinedSchema(

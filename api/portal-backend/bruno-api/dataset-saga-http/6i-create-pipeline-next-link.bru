@@ -17,9 +17,9 @@ params:path {
 body:json {
   {
     "name": "HTTP Saga Pipeline next-link",
-    "description": "Reads the API call next-link into the FROST Data sink",
+    "description": "Reads the API call next-link into the FROST Data storage",
     "dataSourceIds": ["{{httpSagaDataSourceId}}"],
-    "dataSinkIds": ["{{httpSagaNextLinkSinkId}}"],
+    "dataSinkIds": ["{{httpSagaFrostSinkId}}"],
     "model": {
       "nodes": [
         { "id": "start", "kind": "start", "label": "Start" },
@@ -35,7 +35,8 @@ body:json {
           "id": "sink",
           "kind": "sink",
           "label": "Sensor Data Storage",
-          "sinkRef": "{{httpSagaNextLinkSinkConfigurationUrn}}"
+          "sinkRef": "{{httpSagaFrostSinkLatestUrn}}",
+          "port": "ThingTree"
         },
         { "id": "end", "kind": "end", "label": "End" }
       ],

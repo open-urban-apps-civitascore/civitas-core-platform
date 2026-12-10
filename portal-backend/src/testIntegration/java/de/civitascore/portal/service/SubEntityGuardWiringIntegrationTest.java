@@ -12,13 +12,18 @@ import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.entity.base.DataSetOwnedEntity;
 import de.civitascore.portal.model.input.DataSetOwnedInputDTO;
+import de.civitascore.portal.model.input.DataSinkEntityTypeInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.LayerInputDTO;
 import de.civitascore.portal.model.input.PipelineInputDTO;
 import de.civitascore.portal.model.input.StyleInputDTO;
@@ -28,6 +33,7 @@ import de.civitascore.portal.util.SagaInFlightException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -61,6 +67,8 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private ApplicationContext applicationContext;
   @Autowired private PortalTestDataFactory portalData;
   @Autowired private DataSetRepository dataSetRepository;
+  @Autowired private DataSinkTableService dataSinkTableService;
+  @Autowired private DataSinkEntityTypeService dataSinkEntityTypeService;
 
   private record Fixture(UUID id, DataSetOwnedInputDTO input) {}
 
@@ -87,7 +95,6 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
           DataSink sink = data.dataSink(dataSet);
           DataSinkInputDTO input = new DataSinkInputDTO();
           input.setDataSinkType(DataSinkType.FROST);
-          input.setConfiguration(Map.of());
           return new Fixture(sink.getId(), input);
         });
 
@@ -105,15 +112,47 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
         Layer.class,
         (data, dataSet) -> {
           NamedApi ows = data.namedApi(dataSet, ApiStandard.OWS);
-          Layer layer = data.layer(dataSet, data.dataSink(dataSet), ows);
+          Layer layer = data.layer(dataSet, postgisTable(data, dataSet), ows);
           LayerInputDTO input = new LayerInputDTO();
           input.setLayerName(layer.getLayerName());
-          input.setDataSinkId(layer.getDataSink().getId());
+          input.setTableId(layer.getTable().getId());
           return new Fixture(layer.getId(), input);
         });
 
     return registry;
   }
+
+  private static DataSinkTable postgisTable(PortalTestDataFactory data, DataSet dataSet) {
+    DataSink sink = data.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    DataStructureVersion version =
+        data.attachModel(
+            data.dataStructureVersion(data.dataStructure()),
+            data.dataStructureVersionModel("Road"));
+    return data.table(sink, "roads", version.getModelUrn());
+  }
+
+  /** A table is edited through {@link DataSinkTableService}, which is no DataSetOwnedService. */
+  private record TableFixture(UUID dataSinkId, UUID tableId, DataSinkTableInputDTO input) {}
+
+  /** A rename keeps the version, so the update reaches the guard without a structure check. */
+  private TableFixture tableFixture(DataSet dataSet) {
+    DataSink sink =
+        portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    String element =
+        portalData
+            .attachModel(
+                portalData.dataStructureVersion(portalData.dataStructure()),
+                portalData.dataStructureVersionModel("Road"))
+            .getModelUrn();
+    DataSinkTable table = portalData.table(sink, "roads", element);
+    DataSinkTableInputDTO input = new DataSinkTableInputDTO();
+    input.setName("roads_renamed");
+    input.setElement(element);
+    return new TableFixture(sink.getId(), table.getId(), input);
+  }
+
+  /** A Data storage has no update; its type never changes. */
+  private static final Set<Class<?>> NOT_UPDATABLE = Set.of(DataSink.class);
 
   static Stream<Class<?>> subEntityTypes() {
     ClassPathScanningCandidateComponentProvider scanner =
@@ -123,6 +162,22 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
     return scanner.findCandidateComponents(DataSet.class.getPackageName()).stream()
         .map(SubEntityGuardWiringIntegrationTest::loadClass)
         .sorted(Comparator.comparing(Class::getSimpleName));
+  }
+
+  /** The sub-entities whose DataSetOwnedService the parameterized sweeps drive. */
+  static Stream<Class<?>> serviceSubEntityTypes() {
+    return subEntityTypes().filter(type -> !OWN_SERVICE.contains(type));
+  }
+
+  /**
+   * Tables and entity types are edited through their own services, which are no
+   * DataSetOwnedService.
+   */
+  private static final Set<Class<?>> OWN_SERVICE =
+      Set.of(DataSinkTable.class, DataSinkEntityType.class);
+
+  static Stream<Class<?>> updatableSubEntityTypes() {
+    return serviceSubEntityTypes().filter(type -> !NOT_UPDATABLE.contains(type));
   }
 
   private static Class<?> loadClass(BeanDefinition definition) {
@@ -174,11 +229,12 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
             "An entity extending DataSetOwnedEntity is claimed to follow the dataset lifecycle. "
                 + "Register a fixture so this sweep proves its service enforces that, or move the "
                 + "entity off the superclass if it is editable independently of its dataset.")
-        .containsExactlyInAnyOrderElementsOf(fixtures.keySet());
+        .containsExactlyInAnyOrderElementsOf(
+            Stream.concat(fixtures.keySet().stream(), OWN_SERVICE.stream()).toList());
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("updatableSubEntityTypes")
   @DisplayName("update() is rejected when the parent DataSet is READY")
   void updateRejectedWhenParentIsReady(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -193,7 +249,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("updatableSubEntityTypes")
   @DisplayName("update() is rejected when the parent DataSet is AVAILABLE")
   void updateRejectedWhenParentIsAvailable(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -207,7 +263,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("updatableSubEntityTypes")
   @DisplayName("update() is rejected while a saga is in flight on a DRAFT parent")
   void updateRejectedWhileSagaInFlight(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -221,7 +277,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("create() is rejected when the parent DataSet is READY")
   void createRejectedWhenParentIsReady(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -235,7 +291,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("create() is rejected while a saga is in flight on a DRAFT parent")
   void createRejectedWhileSagaInFlight(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -248,7 +304,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("delete() is rejected when the parent DataSet is READY")
   void deleteRejectedWhenParentIsReady(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -263,7 +319,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("delete() is rejected while a saga is in flight on a DRAFT parent")
   void deleteRejectedWhileSagaInFlight(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -277,7 +333,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("updatableSubEntityTypes")
   @DisplayName("update() is accepted on a DRAFT parent with no saga in flight")
   void updateAcceptedOnDraftParent(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -287,5 +343,80 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
             () -> serviceFor(entityType).update(draft.getId(), fixture.id(), fixture.input()))
         .as("The guard must not reject a DRAFT parent")
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Table create, update and delete are rejected when the parent DataSet is READY")
+  void tableChangesRejectedWhenParentIsReady() {
+    DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
+    TableFixture fixture = tableFixture(draft);
+    draft.setDataSetStatus(DataSetStatus.READY);
+    dataSetRepository.save(draft);
+
+    assertTableChangesRejected(draft, fixture, DataSetNotEditableException.class);
+  }
+
+  @Test
+  @DisplayName("Table create, update and delete are rejected while a saga is in flight")
+  void tableChangesRejectedWhileSagaInFlight() {
+    DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
+    TableFixture fixture = tableFixture(draft);
+    draft.setPendingSagaType(PendingSagaType.UNRELEASE);
+    dataSetRepository.save(draft);
+
+    assertTableChangesRejected(draft, fixture, SagaInFlightException.class);
+  }
+
+  @Test
+  @DisplayName("Table update is accepted on a DRAFT parent with no saga in flight")
+  void tableUpdateAcceptedOnDraftParent() {
+    DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
+    TableFixture fixture = tableFixture(draft);
+
+    assertThatCode(() ->
+            dataSinkTableService.update(
+                draft.getId(), fixture.dataSinkId(), fixture.tableId(), fixture.input()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Entity type create is rejected when the parent DataSet is READY or a saga runs")
+  void entityTypeCreateRejectedUnlessEditable() {
+    DataSet ready = dataSetWith(DataSetStatus.READY, null);
+    DataSet inFlight = dataSetWith(DataSetStatus.DRAFT, PendingSagaType.UNRELEASE);
+
+    assertThatThrownBy(() -> createEntityType(ready))
+        .isInstanceOf(DataSetNotEditableException.class);
+    assertThatThrownBy(() -> createEntityType(inFlight)).isInstanceOf(SagaInFlightException.class);
+  }
+
+  private void createEntityType(DataSet dataSet) {
+    DataSink sink =
+        portalData.attachSinkConfiguration(
+            portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.NGSI_LD)),
+            Map.of());
+    DataSinkEntityTypeInputDTO input = new DataSinkEntityTypeInputDTO();
+    input.setEntityType("WeatherObserved");
+    input.setElement(
+        "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0");
+    dataSinkEntityTypeService.create(dataSet.getId(), sink.getId(), input);
+  }
+
+  private void assertTableChangesRejected(
+      DataSet dataSet, TableFixture fixture, Class<? extends Throwable> expected) {
+    DataSinkTableInputDTO newTable = new DataSinkTableInputDTO();
+    newTable.setName("bridges");
+    newTable.setElement(fixture.input().getElement());
+
+    assertThatThrownBy(
+            () -> dataSinkTableService.create(dataSet.getId(), fixture.dataSinkId(), newTable))
+        .isInstanceOf(expected);
+    assertThatThrownBy(() ->
+            dataSinkTableService.update(
+                dataSet.getId(), fixture.dataSinkId(), fixture.tableId(), fixture.input()))
+        .isInstanceOf(expected);
+    assertThatThrownBy(() ->
+            dataSinkTableService.delete(dataSet.getId(), fixture.dataSinkId(), fixture.tableId()))
+        .isInstanceOf(expected);
   }
 }

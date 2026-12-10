@@ -16,8 +16,7 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "FROST",
-    "configuration": { "port": "ThingTree" }
+    "dataSinkType": "FROST"
   }
 }
 
@@ -27,7 +26,8 @@ script:post-response {
   }
 
   if (res.body && res.body.configurationUrn) {
-    bru.setVar('sagaDataSinkConfigurationUrn', res.body.configurationUrn);
+    // A sink node names the storage by its current definition.
+    bru.setVar('sagaDataSinkConfigurationUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
   }
 }
 

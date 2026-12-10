@@ -1,5 +1,5 @@
 meta {
-  name: 5. Create FROST DataSink (things)
+  name: 5. Create FROST Data storage
   type: http
   seq: 9
 }
@@ -16,17 +16,17 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "FROST",
-    "configuration": { "port": "ThingTree" }
+    "dataSinkType": "FROST"
   }
 }
 
 script:post-response {
   if (res.body && res.body.id) {
-    bru.setVar('httpSagaThingsSinkId', res.body.id);
+    bru.setVar('httpSagaFrostSinkId', res.body.id);
   }
   if (res.body && res.body.configurationUrn) {
-    bru.setVar('httpSagaThingsSinkConfigurationUrn', res.body.configurationUrn);
+    // A sink node names the storage by its current definition.
+    bru.setVar('httpSagaFrostSinkLatestUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
   }
 }
 
@@ -37,6 +37,6 @@ tests {
 }
 
 docs {
-  A Data sink belongs to one Pipeline, so each Pipeline gets a FROST Data sink of its own. All of
-  them write into the FROST project of the Dataset.
+  The Dataset has one FROST Data storage. Every Pipeline of this folder writes into it; each sink
+  node selects the port.
 }

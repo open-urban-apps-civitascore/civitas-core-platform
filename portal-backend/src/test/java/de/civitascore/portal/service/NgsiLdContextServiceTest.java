@@ -1,6 +1,8 @@
 package de.civitascore.portal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -13,6 +15,7 @@ import de.civitascore.portal.model.output.NamedApiOutputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
+import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,7 @@ class NgsiLdContextServiceTest {
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private DataStructureVersionRepository dataStructureVersionRepository;
   @Mock private DataSinkRepository dataSinkRepository;
+  @Mock private DataSinkDefinitions dataSinkDefinitions;
 
   private NgsiLdContextService service;
 
@@ -46,7 +50,10 @@ class NgsiLdContextServiceTest {
   void createService() {
     service =
         new NgsiLdContextService(
-            modelRegistryGateway, dataStructureVersionRepository, dataSinkRepository);
+            modelRegistryGateway,
+            dataStructureVersionRepository,
+            dataSinkRepository,
+            dataSinkDefinitions);
   }
 
   private void stubAvailable(String urn, boolean available) {
@@ -208,55 +215,78 @@ class NgsiLdContextServiceTest {
   @DisplayName("contextTypes() and contextLinks()")
   class ContextLinks {
 
-    private DataSink sink(DataSinkType type, Map<String, Object> configuration) {
+    private static final String OTHER_ELEMENT_URN = LOGICAL_URN + ":1.1.0";
+
+    private final DataSet dataSet = new DataSet();
+
+    @BeforeEach
+    void createDataSet() {
+      dataSet.setId(UUID.randomUUID());
+    }
+
+    private DataSink sink(DataSinkType type) {
       DataSink sink = new DataSink();
       sink.setId(UUID.randomUUID());
+      sink.setDataSet(dataSet);
       sink.setDataSinkType(type);
-      if (configuration != null) {
-        String urn = "urn:core:platform:civitas:datasink:common:" + sink.getId() + ":1.0.0";
-        sink.setConfigurationUrn(urn);
-        when(modelRegistryGateway.fetchPayload(urn))
-            .thenReturn(
-                Optional.of(new ModelRegistryGateway.RegistryDocument(configuration, null)));
-      }
+      sink.setConfigurationLogicalUrn("urn:core:platform:civitas:datasink:common:" + sink.getId());
       return sink;
     }
 
-    @Test
-    @DisplayName("gives the element and entity type of every NGSI_LD sink that has both")
-    void typesOfNgsiLdSinks() {
-      DataSet dataSet = new DataSet();
-      dataSet.setId(UUID.randomUUID());
-      List<DataSink> sinks =
-          List.of(
-              sink(
-                  DataSinkType.NGSI_LD,
-                  Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved")),
-              sink(DataSinkType.POSTGIS, null),
-              sink(DataSinkType.NGSI_LD, null),
-              sink(DataSinkType.NGSI_LD, Map.of("element", ELEMENT_URN)));
-      when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
-          .thenReturn(sinks);
-
-      assertThat(service.contextTypes(dataSet))
-          .containsExactly(new NgsiLdContextService.ContextType(ELEMENT_URN, "WeatherObserved"));
+    private void definition(DataSink sink, EntityTypeDefinition... types) {
+      when(dataSinkDefinitions.entityTypesOf(sink)).thenReturn(List.of(types));
     }
 
     @Test
-    @DisplayName("gives a pair of element and entity type only once")
-    void typesOnlyOnce() {
-      DataSet dataSet = new DataSet();
-      dataSet.setId(UUID.randomUUID());
-      Map<String, Object> configuration =
-          Map.of("element", ELEMENT_URN, "entityType", "WeatherObserved");
-      List<DataSink> sinks =
-          List.of(
-              sink(DataSinkType.NGSI_LD, configuration), sink(DataSinkType.NGSI_LD, configuration));
+    @DisplayName("gives the element and entity type of every entity type of the NGSI_LD storage")
+    void typesOfNgsiLdStorage() {
+      DataSink ngsiLd = sink(DataSinkType.NGSI_LD);
+      DataSink frost = sink(DataSinkType.FROST);
+      definition(ngsiLd, new EntityTypeDefinition("WeatherObserved", ELEMENT_URN));
       when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
-          .thenReturn(sinks);
+          .thenReturn(List.of(ngsiLd, frost));
 
       assertThat(service.contextTypes(dataSet))
           .containsExactly(new NgsiLdContextService.ContextType(ELEMENT_URN, "WeatherObserved"));
+      verify(dataSinkDefinitions, never()).entityTypesOf(frost);
+    }
+
+    @Test
+    @DisplayName("gives the entity types sorted by entity type")
+    void typesSorted() {
+      DataSink ngsiLd = sink(DataSinkType.NGSI_LD);
+      definition(
+          ngsiLd,
+          new EntityTypeDefinition("WeatherObserved", ELEMENT_URN),
+          new EntityTypeDefinition("ParkingSpot", OTHER_ELEMENT_URN));
+      when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+          .thenReturn(List.of(ngsiLd));
+
+      assertThat(service.contextTypes(dataSet))
+          .containsExactly(
+              new NgsiLdContextService.ContextType(OTHER_ELEMENT_URN, "ParkingSpot"),
+              new NgsiLdContextService.ContextType(ELEMENT_URN, "WeatherObserved"));
+    }
+
+    @Test
+    @DisplayName("gives no type when the NGSI_LD storage has no entity type")
+    void noTypesWithoutEntityTypes() {
+      DataSink ngsiLd = sink(DataSinkType.NGSI_LD);
+      definition(ngsiLd);
+      when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+          .thenReturn(List.of(ngsiLd));
+
+      assertThat(service.contextTypes(dataSet)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("gives no type when the dataset has no NGSI_LD storage")
+    void noTypesWithoutNgsiLdStorage() {
+      when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+          .thenReturn(List.of(sink(DataSinkType.POSTGIS)));
+
+      assertThat(service.contextTypes(dataSet)).isEmpty();
+      verifyNoInteractions(dataSinkDefinitions);
     }
 
     @Test

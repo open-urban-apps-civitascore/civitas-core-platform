@@ -11,6 +11,7 @@ import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -22,6 +23,7 @@ import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.repository.AssignmentRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
@@ -55,6 +57,7 @@ class CascadeBehaviorIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private PipelineRepository pipelineRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DataSinkTableRepository dataSinkTableRepository;
   @Autowired private DataSourceRepository dataSourceRepository;
   @Autowired private DataStructureRepository dataStructureRepository;
   @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
@@ -146,10 +149,18 @@ class CascadeBehaviorIntegrationTest extends BaseKeycloakIntegrationTest {
     return dataSinkRepository.save(sink);
   }
 
-  private Layer createLayer(DataSet dataSet, DataSink dataSink) {
+  private DataSinkTable createTable(DataSink dataSink) {
+    DataSinkTable table = new DataSinkTable();
+    table.setDataSet(dataSink.getDataSet());
+    table.setDataSink(dataSink);
+    table.setName(uniqueName("table").replace('-', '_'));
+    return dataSinkTableRepository.save(table);
+  }
+
+  private Layer createLayer(DataSet dataSet, DataSinkTable table) {
     Layer layer = new Layer();
     layer.setDataSet(dataSet);
-    layer.setDataSink(dataSink);
+    layer.setTable(table);
     layer.setLayerName(uniqueName("layer"));
     return layerRepository.save(layer);
   }
@@ -221,7 +232,7 @@ class CascadeBehaviorIntegrationTest extends BaseKeycloakIntegrationTest {
       Pipeline otherPipeline = createPipeline(otherDataSet);
       DataSink dataSink = createDataSink(otherDataSet, otherPipeline);
 
-      Layer layer = createLayer(dataSet, dataSink);
+      Layer layer = createLayer(dataSet, createTable(dataSink));
       UUID layerId = layer.getId();
 
       entityManager.flush();

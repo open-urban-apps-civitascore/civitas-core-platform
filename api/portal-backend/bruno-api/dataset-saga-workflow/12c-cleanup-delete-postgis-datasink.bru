@@ -26,9 +26,9 @@ tests {
 }
 
 docs {
-  **Saga step 12c** — Delete the POSTGIS DataSink without `confirmDataLoss`.
+  **Saga step 12c** — Delete the POSTGIS Data storage without `confirmDataLoss`.
 
-  A direct delete makes a DataSink inactive even though no Pipeline links it. The release in step 8 provisioned this DataSink, so the next release deletes its stored data. The backend refuses the delete with `409` and changes nothing.
+  A direct delete schedules a Data storage for deletion even though no Pipeline writes into it. The release in step 8 provisioned its table, so the next release deletes its stored data. The backend refuses the delete with `409` and changes nothing.
 
   **Expected Response:** 409 Conflict, type `urn:civitas:error:REMOVAL_NOT_CONFIRMED`, `detail` tells to set `confirmDataLoss=true`, `removal` lists the `dataSinks`, `layers` and `apis` that go.
 

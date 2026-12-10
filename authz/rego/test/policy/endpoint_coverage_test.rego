@@ -34,6 +34,10 @@ mock_send_dataset_other_reader(_) := {"status_code": 200, "body": mock_http.user
 dataset_read_subresource_paths := {
 	"/v1/datasets/dataset-abc/datasinks",
 	"/v1/datasets/dataset-abc/datasinks/sink-1",
+	"/v1/datasets/dataset-abc/datasinks/sink-1/tables",
+	"/v1/datasets/dataset-abc/datasinks/sink-1/tables/table-1",
+	"/v1/datasets/dataset-abc/datasinks/sink-1/entity-types",
+	"/v1/datasets/dataset-abc/datasinks/sink-1/entity-types/type-1",
 	"/v1/datasets/dataset-abc/layers",
 	"/v1/datasets/dataset-abc/layers/layer-1",
 	"/v1/datasets/dataset-abc/styles",
@@ -91,6 +95,33 @@ test_dataset_subresource_write_allowed_with_update if {
 	result.allow == true
 	result.reason == "permission_granted"
 	result.required_permissions == {"DATASET_UPDATE"}
+}
+
+data_sink_table_write_requests := {
+	["POST", "/v1/datasets/dataset-abc/datasinks/sink-1/tables"],
+	["PUT", "/v1/datasets/dataset-abc/datasinks/sink-1/tables/table-1"],
+	["DELETE", "/v1/datasets/dataset-abc/datasinks/sink-1/tables/table-1"],
+	["POST", "/v1/datasets/dataset-abc/datasinks/sink-1/entity-types"],
+}
+
+test_data_sink_table_write_allowed_with_update if {
+	every request in data_sink_table_write_requests {
+		result := authz.decision with http.send as mock_send_dataset_abc_editor
+			with data.config as mock_http.mock_config
+			with input as portal_request(request[0], request[1])
+		result.allow == true
+		result.required_permissions == {"DATASET_UPDATE"}
+	}
+}
+
+test_data_sink_table_write_denied_with_read if {
+	every request in data_sink_table_write_requests {
+		result := authz.decision with http.send as mock_send_dataset_abc_reader
+			with data.config as mock_http.mock_config
+			with input as portal_request(request[0], request[1])
+		result.allow == false
+		result.reason == "permission_denied"
+	}
 }
 
 mock_send_dataset_abc_creator_deleter(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_READ", "DATASET_CREATE", "DATASET_DELETE"], "DATASET", "dataset-abc")}

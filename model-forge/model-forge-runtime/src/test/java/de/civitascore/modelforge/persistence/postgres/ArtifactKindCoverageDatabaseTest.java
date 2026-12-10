@@ -222,7 +222,7 @@ class ArtifactKindCoverageDatabaseTest extends AbstractRegistryDatabaseTest {
     }
 
     private JsonNode dataSink() {
-        return mapper.readTree("{\"title\":\"Reading store\",\"element\":\"%s\"}".formatted(readingPin));
+        return mapper.readTree("{\"title\":\"Reading store\",\"tables\":[{\"name\":\"readings\",\"element\":\"%s\"}]}".formatted(readingPin));
     }
 
     /** A DataSet collects the artifact kinds it publishes, each in its own reference array. */

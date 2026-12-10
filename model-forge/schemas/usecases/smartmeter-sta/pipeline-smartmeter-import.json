@@ -41,17 +41,17 @@
     },
     {
       "id": "n-sink-p-plus", "kind": "sink", "label": "FROST Wirkleistung Bezug",
-      "sinkRef": "urn:core:platform:civitas:datasink:smartmeter:c973c40f-2662-81b4-a6c0-81f48107eea9:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:smartmeter:c973c40f-2662-81b4-a6c0-81f48107eea9:latest", "port": "Observations", "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": { "x": 980, "y": 140 }
     },
     {
       "id": "n-sink-p-minus", "kind": "sink", "label": "FROST Wirkleistung Lieferung",
-      "sinkRef": "urn:core:platform:civitas:datasink:smartmeter:c973c40f-2662-81b4-a6c0-81f48107eea9:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:smartmeter:c973c40f-2662-81b4-a6c0-81f48107eea9:latest", "port": "Observations", "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": { "x": 980, "y": 300 }
     },
     {
       "id": "n-sink-voltage", "kind": "sink", "label": "FROST Spannung",
-      "sinkRef": "urn:core:platform:civitas:datasink:smartmeter:c973c40f-2662-81b4-a6c0-81f48107eea9:1.0.0",
+      "sinkRef": "urn:core:platform:civitas:datasink:smartmeter:c973c40f-2662-81b4-a6c0-81f48107eea9:latest", "port": "Observations", "element": "urn:core:platform:civitas:element:sta:61296fa8-8cca-8d83-af42-51e12c991cd8:1.0.0",
       "x-ui-position": { "x": 980, "y": 460 }
     },
     {

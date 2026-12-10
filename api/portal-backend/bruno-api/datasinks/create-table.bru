@@ -1,0 +1,53 @@
+meta {
+  name: Add a table to the POSTGIS Data storage
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId/tables
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{postgisDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "sensor_observations",
+    "element": "{{setupModelUrn}}"
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.id) {
+    bru.setVar('tableId', res.body.id);
+  }
+}
+
+tests {
+  test("Table added", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+
+  test("Table carries its name, version and status", function() {
+    if (res.getStatus() === 201) {
+      expect(res.body.name).to.equal('sensor_observations');
+      expect(res.body.element).to.equal(bru.getVar('setupModelUrn'));
+      expect(res.body.status).to.equal('CONFIGURED');
+    }
+  });
+}
+
+docs {
+  **Precondition:** `dataSetId`, `postgisDataSinkId` and `setupModelUrn` are set.
+
+  Adds a table with a name and a fixed Data structure version. Table names are unique in the Dataset, ignoring case, also against a table that is scheduled for deletion (`409 UNIQUE_CONSTRAINT_VIOLATION`). Only a POSTGIS storage has tables (`400`). Adding a table does not change any saved Pipeline.
+
+  **Expected Response:** 201 Created, body contains `id`, `name`, `element`, `dataStructureVersion` and `status: CONFIGURED`.
+
+  **Post-condition:** Save `tableId` from `body.id`.
+}

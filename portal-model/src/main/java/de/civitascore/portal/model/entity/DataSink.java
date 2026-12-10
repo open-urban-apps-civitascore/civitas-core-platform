@@ -23,22 +23,16 @@ import lombok.Setter;
 import org.hibernate.annotations.BatchSize;
 
 /**
- * Represents the output destination of a {@link Pipeline}. A DataSink describes where the pipeline
- * writes its processed data.
+ * The Data storage of a {@link DataSet} for one {@link DataSinkType}; a Dataset has at most one per
+ * type. Its definition lives in the Model Forge registry, pinned by {@link #configurationUrn}: for
+ * {@link DataSinkType#POSTGIS} the name and Data structure version of each table, for {@link
+ * DataSinkType#NGSI_LD} the Data structure version of each entity type, for FROST nothing but the
+ * type. The state of each table is a {@link DataSinkTable}, of each entity type a {@link
+ * DataSinkEntityType}.
  *
- * <p>The type-specific configuration document lives in the Model Forge registry, pinned by {@link
- * #configurationUrn}. Its required shape depends on {@code dataSinkType}:
- *
- * <ul>
- *   <li>{@link DataSinkType#POSTGIS}: {@code tableName} and {@code element} are both required.
- *   <li>{@link DataSinkType#FROST}: the configuration is either empty (passthrough) or carries
- *       {@code element} alone.
- * </ul>
- *
- * <p>A DataSink belongs directly to a {@link DataSet}. Its association with {@link Pipeline}s is
- * optional and only set once a Pipeline declares the DataSink in its {@code dataSinkIds} list. A
- * DataSink of type {@link DataSinkType#NGSI_LD} can be the target of several Pipelines of its
- * DataSet; every other type belongs to at most one Pipeline (the services enforce this).
+ * <p>Several Pipelines of the Dataset can write into the storage. A Pipeline is linked once it
+ * declares the storage in its {@code dataSinkIds}; its sink nodes select a table, a port or an
+ * entity type.
  *
  * @see DataSinkType
  */
@@ -49,9 +43,8 @@ import org.hibernate.annotations.BatchSize;
 public class DataSink extends DataSetOwnedEntity {
 
   /**
-   * The Pipelines that write into this DataSink. More than one only for an NGSI_LD sink. A list
-   * response reads the Pipelines of each DataSink; the batch size loads them for many DataSinks in
-   * one query.
+   * The Pipelines that write into this DataSink. A list response reads the Pipelines of each
+   * DataSink; the batch size loads them for many DataSinks in one query.
    */
   @ManyToMany(fetch = FetchType.LAZY)
   @BatchSize(size = 100)
@@ -82,7 +75,7 @@ public class DataSink extends DataSetOwnedEntity {
 
   /**
    * Set by a completed provisioning saga and never reset: the resource survives an unrelease, and
-   * the row goes when the sink or its dataset is deleted.
+   * the row goes when the sink or its dataset is deleted. A POSTGIS table has its own flag.
    */
   @Column(name = "provisioned", nullable = false)
   private boolean provisioned = false;
@@ -92,19 +85,25 @@ public class DataSink extends DataSetOwnedEntity {
   @Setter(AccessLevel.NONE)
   @NotNull private DataSinkState state = DataSinkState.ACTIVE;
 
-  /** The PostGIS table the next release drops; set only while the sink waits for it. */
-  @Column(name = "unprovision_table_name", length = 63)
-  @Setter(AccessLevel.NONE)
-  private String unprovisionTableName;
-
-  /** A Layer's {@code datasink_id} is non-null, so layers cannot outlive their sink. */
+  /** The tables of a POSTGIS storage; empty for every other type. */
   @OneToMany(
       mappedBy = "dataSink",
       fetch = FetchType.LAZY,
       cascade = CascadeType.ALL,
       orphanRemoval = true)
+  @BatchSize(size = 100)
   @Setter(AccessLevel.NONE)
-  private Set<Layer> layers = new HashSet<>();
+  private Set<DataSinkTable> tables = new HashSet<>();
+
+  /** The entity types of an NGSI_LD storage; empty for every other type. */
+  @OneToMany(
+      mappedBy = "dataSink",
+      fetch = FetchType.LAZY,
+      cascade = CascadeType.ALL,
+      orphanRemoval = true)
+  @BatchSize(size = 100)
+  @Setter(AccessLevel.NONE)
+  private Set<DataSinkEntityType> entityTypes = new HashSet<>();
 
   public boolean isActive() {
     return state == DataSinkState.ACTIVE;
@@ -112,14 +111,14 @@ public class DataSink extends DataSetOwnedEntity {
 
   /**
    * Keeps only what the next release needs to remove the storage, and drops the link to the
-   * configuration in Model Forge: that configuration names the sink's Data structure and would keep
-   * it in use. The caller deletes the configuration itself.
-   *
-   * @param tableName the PostGIS table the release drops; {@code null} for a sink without a table
+   * configuration in Model Forge: that configuration names the Data structures of the tables and
+   * would keep them in use. Provisioned tables wait for the release too; the others go now. The
+   * caller deletes the configuration itself.
    */
-  public void markPendingUnprovision(String tableName) {
+  public void markPendingUnprovision() {
     state = DataSinkState.PENDING_UNPROVISION;
-    unprovisionTableName = tableName;
+    tables.removeIf(table -> !table.isProvisioned());
+    tables.forEach(DataSinkTable::markPendingUnprovision);
     configurationUrn = null;
     configurationLogicalUrn = null;
     pipelines.clear();

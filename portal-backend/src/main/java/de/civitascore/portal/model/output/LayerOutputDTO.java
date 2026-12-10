@@ -17,13 +17,13 @@ public class LayerOutputDTO extends BaseOutputDTO {
   @Schema(description = "ID of the dataset this layer belongs to")
   private UUID dataSetId;
 
-  @Schema(description = "ID of the datasink this layer is derived from")
-  private UUID dataSinkId;
+  @Schema(description = "ID of the table of the Geospatial Data storage this layer shows")
+  private UUID tableId;
 
   @Schema(description = "ID of the named API that publishes this layer; the layer goes with it")
   private UUID namedApiId;
 
-  @Schema(description = "Unique name of the layer within its datasink")
+  @Schema(description = "Unique name of the layer within its Dataset")
   private String layerName;
 
   @Schema(description = "Human-readable title")

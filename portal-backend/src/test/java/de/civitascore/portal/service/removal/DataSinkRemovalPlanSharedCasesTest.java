@@ -6,6 +6,7 @@ import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -102,10 +103,22 @@ class DataSinkRemovalPlanSharedCasesTest {
   private static Layer layer(JsonNode node, List<DataSink> sinks, List<NamedApi> apis) {
     Layer layer = new Layer();
     layer.setId(id(node.get("id")));
-    layer.setDataSink(byId(sinks, id(node.get("dataSinkId"))));
+    layer.setTable(tableOf(byId(sinks, id(node.get("dataSinkId")))));
     JsonNode namedApiId = node.get("namedApiId");
     layer.setNamedApi(namedApiId.isNull() ? null : byId(apis, id(namedApiId)));
     return layer;
+  }
+
+  /** The cases name the Data storage of a Layer; the Layer refers to it through a table. */
+  private static DataSinkTable tableOf(DataSink sink) {
+    if (sink.getTables().isEmpty()) {
+      DataSinkTable table = new DataSinkTable();
+      table.setId(UUID.randomUUID());
+      table.setDataSink(sink);
+      table.setName("table");
+      sink.getTables().add(table);
+    }
+    return sink.getTables().iterator().next();
   }
 
   private static <T extends BaseEntity> T byId(List<T> entities, UUID id) {
