@@ -15,6 +15,7 @@ import de.civitascore.portal.security.dto.PrincipalUserDetails;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.PreparedDataSinkChange;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
+import de.civitascore.portal.service.validation.SinkNodeValidator;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
@@ -54,6 +55,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
   private final DataSourceDatapoolScopeValidator datapoolScopeValidator;
   private final ObjectProvider<AllowedScopes> allowedScopesProvider;
   private final DataSinkRemovalService dataSinkRemovalService;
+  private final SinkNodeValidator sinkNodeValidator;
 
   public PipelineService(
       PipelineRepository pipelineRepository,
@@ -64,7 +66,8 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
       DataSourceDatapoolScopeValidator datapoolScopeValidator,
       ObjectProvider<AllowedScopes> allowedScopesProvider,
       DataSetMutationGuard dataSetMutationGuard,
-      DataSinkRemovalService dataSinkRemovalService) {
+      DataSinkRemovalService dataSinkRemovalService,
+      SinkNodeValidator sinkNodeValidator) {
     super(dataSetMutationGuard);
     this.pipelineRepository = pipelineRepository;
     this.pipelineMapper = pipelineMapper;
@@ -74,6 +77,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
     this.datapoolScopeValidator = datapoolScopeValidator;
     this.allowedScopesProvider = allowedScopesProvider;
     this.dataSinkRemovalService = dataSinkRemovalService;
+    this.sinkNodeValidator = sinkNodeValidator;
   }
 
   @Override
@@ -101,6 +105,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
    * @throws org.springframework.security.access.AccessDeniedException if no scope header is present
    * @throws DataSourceScopeViolationException if a referenced data source does not exist or is not
    *     released for the Dataset's Data pool. The cases are deliberately indistinguishable.
+   * @throws InvalidInputException if a sink node does not fit the Data storages of the Dataset
    */
   @Override
   protected Pipeline postConvertToEntity(Pipeline entity, PipelineInputDTO input) {
@@ -126,6 +131,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
       entity.setDataSources(null);
     }
 
+    sinkNodeValidator.validate(entity, input.getModel(), requestedDataSinkIds(input));
     if (entity.getId() != null) {
       storeDefinitionInRegistry(entity, input);
     }

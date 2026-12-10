@@ -37,6 +37,7 @@ import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.service.validation.NotificationAllowlistPattern;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
+import de.civitascore.portal.service.validation.SinkNodeReleaseValidator;
 import de.civitascore.portal.util.DataSetNotEditableException;
 import de.civitascore.portal.util.DataSetPoolChangedException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -110,6 +111,7 @@ public class DataSetService
 
   private final DataSetMutationGuard dataSetMutationGuard;
   private final NgsiLdProperties ngsiLdProperties;
+  private final SinkNodeReleaseValidator sinkNodeReleaseValidator;
   private final DataSinkRemovalService dataSinkRemovalService;
   private final DashboardAccessSyncService dashboardAccessSyncService;
   private final DashboardCleanupService dashboardCleanupService;
@@ -133,6 +135,7 @@ public class DataSetService
       DataSetMutationGuard dataSetMutationGuard,
       PipelineClosureValidator pipelineClosureValidator,
       NgsiLdProperties ngsiLdProperties,
+      SinkNodeReleaseValidator sinkNodeReleaseValidator,
       DataSinkRemovalService dataSinkRemovalService,
       DashboardAccessSyncService dashboardAccessSyncService,
       DashboardCleanupService dashboardCleanupService) {
@@ -154,6 +157,7 @@ public class DataSetService
     this.dataSetMutationGuard = dataSetMutationGuard;
     this.pipelineClosureValidator = pipelineClosureValidator;
     this.ngsiLdProperties = ngsiLdProperties;
+    this.sinkNodeReleaseValidator = sinkNodeReleaseValidator;
     this.dataSinkRemovalService = dataSinkRemovalService;
     this.dashboardAccessSyncService = dashboardAccessSyncService;
     this.dashboardCleanupService = dashboardCleanupService;
@@ -781,6 +785,8 @@ public class DataSetService
     revalidatePipelineDataSourcesAgainstPool(dataSet, dataSet.getDataPool());
     requireApiCallOnEverySourceNode(dataSet);
     verifyPublishedSurfacesAreServable(dataSet);
+    // The sink node check names the node or entity type; the closure check only names its roots.
+    sinkNodeReleaseValidator.validate(dataSet);
     pipelineClosureValidator.validate(
         dataSet.getPipelines(),
         dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE));

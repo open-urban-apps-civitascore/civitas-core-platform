@@ -21,9 +21,8 @@ import java.util.Map;
  *     per-DataSet PostGIS schema (same {@code WorkspaceNames} rule as the GeoServer workspace);
  *     null when the saga carries none
  * @param sinkPipelineCount how many pipelines of the saga write into the data of this datasink, at
- *     least 1. An NGSI_LD sink can be the target of several pipelines (spec E10), and several
- *     NGSI_LD sinks of one entity type write into the same entities (spec D5); each pipeline then
- *     writes only part of the entity's attributes
+ *     least 1. For NGSI_LD, the pipelines that write one entity type write into the same entities;
+ *     each of them then writes only part of the entity's attributes
  * @param ngsiLdElements the element per entity type of the dataset's NGSI_LD sinks, from the saga's
  *     {@code datasinks}; empty when the saga carries none
  */

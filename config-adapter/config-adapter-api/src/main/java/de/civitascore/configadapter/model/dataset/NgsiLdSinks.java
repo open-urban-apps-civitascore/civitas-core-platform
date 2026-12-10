@@ -60,13 +60,12 @@ public record NgsiLdSinks(List<Sink> sinks) {
   }
 
   /**
-   * Parses the payload. With {@code complete}, every sink must carry {@code element}, {@code
-   * dataStructure} and a {@code context} object with the key {@code @context}. An entry that
-   * repeats the {@code id} of an earlier entry is the same Data storage and is read once: one
-   * NGSI_LD Data storage can be the target of several Pipelines (spec E10). Several Data storages
-   * can have the same entity type (spec D5); with {@code complete} they must use the same Data
-   * structure version (spec D6), and they become one entry, so that the entity type is in the guard
-   * configuration once. A teardown needs only the entity types.
+   * Parses one entry per entity type of an NGSI_LD Data storage; entries of one entity type become
+   * one entry, and an entry that repeats the {@code id} and entity type of an earlier one is read
+   * once. With {@code complete}, each entry needs {@code element}, {@code dataStructure} and a
+   * {@code context} with the key {@code @context}, and entries of one entity type need the same
+   * Data structure version. Without it, an entry without configuration is a storage that waits for
+   * its removal and is skipped.
    *
    * @throws IllegalArgumentException if the payload breaks these rules
    */
@@ -78,12 +77,15 @@ public record NgsiLdSinks(List<Sink> sinks) {
       if (!TYPE_NGSI_LD.equals(entry.get("type"))) {
         continue;
       }
-      String sinkId = sinkKey(entry.get("id"));
-      if (sinkId != null && !sinkIds.add(sinkId)) {
+      Map<String, Object> configuration = mapValue(entry.get("configuration"));
+      if (!complete && configuration.isEmpty()) {
         continue;
       }
-      Map<String, Object> configuration = mapValue(entry.get("configuration"));
       String entityType = entityType(configuration);
+      String sinkId = sinkKey(entry.get("id"));
+      if (sinkId != null && !sinkIds.add(sinkId + "#" + entityType)) {
+        continue;
+      }
       String element = stringValue(configuration.get("element"));
       Map<String, Object> dataStructure =
           entry.get("dataStructure") instanceof Map<?, ?>
@@ -106,7 +108,7 @@ public record NgsiLdSinks(List<Sink> sinks) {
     return new NgsiLdSinks(sinks);
   }
 
-  /** Two Data storages of one entity type are one entry (D5); their versions must be equal (D6). */
+  /** A Dataset writes one entity type with one version, so two entries of a type must name it. */
   private static void requireSameVersion(Sink first, Sink second) {
     if (!first.element().equals(second.element())) {
       throw new IllegalArgumentException(

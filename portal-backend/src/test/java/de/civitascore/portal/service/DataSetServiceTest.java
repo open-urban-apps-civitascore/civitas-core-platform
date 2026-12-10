@@ -59,6 +59,7 @@ import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
+import de.civitascore.portal.service.validation.SinkNodeReleaseValidator;
 import de.civitascore.portal.util.DataSetPoolChangedException;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -115,6 +116,7 @@ class DataSetServiceTest {
   @Mock private AuditorAware<UUID> auditorAware;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private PipelineClosureValidator pipelineClosureValidator;
+  @Mock private SinkNodeReleaseValidator sinkNodeReleaseValidator;
 
   /** The NGSI-LD feature switch the service under test sees. */
   private boolean ngsiLdEnabled = true;
@@ -151,6 +153,7 @@ class DataSetServiceTest {
         new DataSetMutationGuard(dataSetRepository),
         pipelineClosureValidator,
         new NgsiLdProperties(ngsiLdEnabled),
+        sinkNodeReleaseValidator,
         new DataSinkRemovalService(
             dataSinkRepository, layerRepository, modelRegistryGateway, dataSinkDefinitions),
         dashboardAccessSyncService,
@@ -648,6 +651,48 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("rejects the release when an NGSI_LD sink names a DRAFT version (R-8)")
+    void rejectsNgsiLdSinkPinnedToDraftVersion() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyNgsiLdDataSet(id);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
+      doThrow(new InvalidInputException("dataSinks", id, "not AVAILABLE"))
+          .when(sinkNodeReleaseValidator)
+          .validate(ds);
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("not AVAILABLE");
+
+      assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+      verify(sagaPublisher, never()).publishCreateRequested(any());
+    }
+
+    @Test
+    @DisplayName(
+        "names the entity type with a DRAFT version, not the Pipelines that reach its storage")
+    void namesTheDraftEntityTypeBeforeTheClosureCheck() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyNgsiLdDataSet(id);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
+      doThrow(new InvalidInputException("dataSinks", "Station", "not AVAILABLE"))
+          .when(sinkNodeReleaseValidator)
+          .validate(ds);
+      lenient()
+          .doThrow(new PipelineClosureValidationException(List.of(), List.of(UUID.randomUUID())))
+          .when(pipelineClosureValidator)
+          .validate(any(), any());
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("not AVAILABLE");
+    }
+
+    @Test
     @DisplayName("releases an NGSI_LD API with an NGSI_LD sink behind it")
     void releasesCompleteNgsiLdSurface() {
       UUID id = UUID.randomUUID();
@@ -660,6 +705,7 @@ class DataSetServiceTest {
       DataSet result = createService().release(id);
 
       assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
+      verify(sinkNodeReleaseValidator).validate(ds);
       verify(sagaPublisher).publishCreateRequested(result);
     }
   }

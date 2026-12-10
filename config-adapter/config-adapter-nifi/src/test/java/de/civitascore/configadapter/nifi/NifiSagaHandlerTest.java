@@ -100,7 +100,7 @@ class NifiSagaHandlerTest {
           "projectId": "5",
           "artifacts": {
             "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-            "sk-1": { "connectionType": "postgis", "tableName": "obs", "element": "el-1" },
+            "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs", "element": "el-1" } ] },
             "el-1": { "type": "object", "properties": { "id": { "type": "string" } },
               "required": ["id"] },
             "map-1": { "fields": { "$.id": "$.id" } }
@@ -111,7 +111,7 @@ class NifiSagaHandlerTest {
               "data": { "nodes": [
                   { "id": "src", "kind": "source", "sourceRef": "ds-1" },
                   { "id": "m", "kind": "mapping", "mappingRef": "map-1" },
-                  { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                  { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                 "edges": [
                   { "id": "e1", "source": "src", "target": "m" },
                   { "id": "e2", "source": "m", "target": "sink" } ] } }
@@ -196,16 +196,11 @@ class NifiSagaHandlerTest {
   }
 
   /**
-   * The deploy command with its PostGIS sink configuration fields and the Data structure that the
-   * sink's {@code element} names replaced by the given JSON objects.
+   * The deploy command with the Data structure that the selected table's {@code element} names
+   * replaced by the given JSON object.
    */
-  private SagaCommandMessage deployWithSink(String configJson, String dataStructureJson)
-      throws Exception {
-    Map<String, Object> sink = map(configJson);
-    sink.put("connectionType", "postgis");
-    sink.put("element", "el-1");
+  private SagaCommandMessage deployWithDataStructure(String dataStructureJson) throws Exception {
     Map<String, Object> payload = deployPayload();
-    artifacts(payload).put("sk-1", sink);
     artifacts(payload).put("el-1", map(dataStructureJson));
     return SagaCommandMessage.fromMap(payload);
   }
@@ -286,7 +281,7 @@ class NifiSagaHandlerTest {
     artifacts.put(
         CURRENT_SINK,
         map(
-            "{ \"connectionType\": \"postgis\", \"tableName\": \"obs_current\", \"element\": \"el-1\" }"));
+            "{ \"connectionType\": \"postgis\", \"tables\": [ { \"id\": \"tbl-obs\", \"name\": \"obs_current\", \"element\": \"el-1\" } ] }"));
     String json =
         mapper
             .writeValueAsString(payload)
@@ -312,7 +307,7 @@ class NifiSagaHandlerTest {
         .put(
             PINNED_SINK,
             map(
-                "{ \"connectionType\": \"postgis\", \"tableName\": \"obs_pinned\", \"element\": \"el-1\" }"));
+                "{ \"connectionType\": \"postgis\", \"tables\": [ { \"id\": \"tbl-obs\", \"name\": \"obs_pinned\", \"element\": \"el-1\" } ] }"));
     when(restClient.deployFlow(any())).thenReturn("pg-1");
 
     SagaCommandResult result = handler.handle(SagaCommandMessage.fromMap(payload));
@@ -351,17 +346,6 @@ class NifiSagaHandlerTest {
   }
 
   @Test
-  void sinkReferenceIsResolvedByExactUrnOnly() throws Exception {
-    // Guards the fail-closed key contract: a logical-URN fallback would accept a sink node whose
-    // pinned artifact the payload does not carry, because another version of it is there.
-    SagaCommandResult result =
-        handler.handle(SagaCommandMessage.fromMap(deployPayloadWithDriftedConfigurations()));
-
-    assertEquals(INVALID_PAYLOAD_ERROR, result.error());
-    verify(restClient, never()).deployFlow(any());
-  }
-
-  @Test
   void currentConfigurationMissingFromArtifactsFailsBeforeDeploying() throws Exception {
     Map<String, Object> payload = deployPayloadWithDriftedConfigurations();
     artifacts(payload).put(PINNED_SOURCE, artifacts(payload).remove(CURRENT_SOURCE));
@@ -396,7 +380,7 @@ class NifiSagaHandlerTest {
               "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-missing"],
               "data": { "nodes": [
                   { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                  { "id": "sink", "kind": "sink", "sinkRef": "sk-missing" } ],
+                  { "id": "sink", "kind": "sink", "sinkRef": "sk-missing", "tableId": "tbl-obs" } ],
                 "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
             """);
     @SuppressWarnings("unchecked")
@@ -419,13 +403,13 @@ class NifiSagaHandlerTest {
               "operation": "UPDATE_PIPELINES",
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "obs" } },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs" } ] } },
               "dataPipelines": [
                 { "id": "p-1", "version": "2", "action": "UPDATE",
                   "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-1"],
                   "data": { "nodes": [
                       { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                     "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } },
                 { "id": "p-0", "version": "1", "action": "DELETE", "data": null,
                   "dataSourceIds": [], "dataSinkIds": [] },
@@ -433,7 +417,7 @@ class NifiSagaHandlerTest {
                   "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-missing"],
                   "data": { "nodes": [
                       { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                      { "id": "sink", "kind": "sink", "sinkRef": "sk-missing" } ],
+                      { "id": "sink", "kind": "sink", "sinkRef": "sk-missing", "tableId": "tbl-obs" } ],
                     "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
             """);
 
@@ -513,7 +497,7 @@ class NifiSagaHandlerTest {
               "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-missing"],
               "data": { "nodes": [
                   { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                  { "id": "sink", "kind": "sink", "sinkRef": "sk-missing" } ],
+                  { "id": "sink", "kind": "sink", "sinkRef": "sk-missing", "tableId": "tbl-obs" } ],
                 "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
             """);
     @SuppressWarnings("unchecked")
@@ -550,7 +534,7 @@ class NifiSagaHandlerTest {
               "data": { "nodes": [
                   { "id": "src", "kind": "source", "sourceRef": "ds-1" },
                   { "id": "m", "kind": "mapping", "mappingRef": "map-el" },
-                  { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                  { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                 "edges": [
                   { "id": "e1", "source": "src", "target": "m" },
                   { "id": "e2", "source": "m", "target": "sink" } ] } }
@@ -602,7 +586,7 @@ class NifiSagaHandlerTest {
                       { "id": "cron", "kind": "cron", "cronExpression": "0 */10 * * * ?" },
                       { "id": "http-src", "kind": "source", "sourceRef": "ds-http",
                         "apiCallId": "3f6b2c1e-8d4a-4c7b-9e21-5a0f7d3c9b14" },
-                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                     "edges": [
                       { "id": "e0", "source": "start", "target": "cron" },
                       { "id": "e1", "source": "cron", "target": "http-src" },
@@ -767,49 +751,95 @@ class NifiSagaHandlerTest {
     // exactly like the PostGIS PRIMARY KEY
     String snapshot =
         capturedSnapshot(
-            deployWithSink(
-                "{ \"tableName\": \"obs\" }",
+            deployWithDataStructure(
                 "{ \"properties\": { \"id\": { \"type\": \"string\", \"x-core-primaryKey\": true },"
                     + " \"v\": { \"type\": \"string\" } } }"));
     assertTrue(snapshot.contains("\"Statement Type\":\"UPSERT\""), "UPSERT enabled by marker");
     assertTrue(snapshot.contains("\"Update Keys\":\"id\""), "Update Keys from marker");
   }
 
-  @Test
-  void nonStringExplicitPrimaryKeyEntryIsRejected() throws Exception {
-    // a numeric/blank configuration.primaryKey entry must fail as INVALID_PAYLOAD, not be
-    // String.valueOf'd into a bogus UPSERT key
-    SagaCommandResult result =
-        handler.handle(
-            deployWithSink(
-                "{ \"tableName\": \"obs\", \"primaryKey\": [42] }",
-                "{ \"properties\": { \"id\": { \"type\": \"string\" } } }"));
-    assertEquals("STEP_FAILED", result.type());
-    verify(restClient, times(0)).deployFlow(any());
+  /** The internal failure detail of a refused step. */
+  @SuppressWarnings("unchecked")
+  private static String failureDetail(SagaCommandResult result) {
+    Map<String, Object> status = (Map<String, Object>) result.resultData().get("pipelineStatus");
+    return String.valueOf(status.get("stacktrace"));
   }
 
   @Test
-  void explicitPrimaryKeyOverridesDataStructureMarker() throws Exception {
-    String snapshot =
-        capturedSnapshot(
-            deployWithSink(
-                "{ \"tableName\": \"obs\", \"primaryKey\": [\"v\"] }",
-                "{ \"properties\": { \"id\": { \"type\": \"string\", \"x-core-primaryKey\": true },"
-                    + " \"v\": { \"type\": \"string\" } } }"));
-    assertTrue(
-        snapshot.contains("\"Update Keys\":\"v\""), "explicit primaryKey wins over the marker");
+  void postgisSinkNodeWithoutTableIsRefusedAndNamed() throws Exception {
+    Map<String, Object> payload = deployPayload();
+    nodes(payload, 0).get(2).remove("tableId");
+
+    SagaCommandResult result = handler.handle(SagaCommandMessage.fromMap(payload));
+
+    assertEquals("DEPLOY_PIPELINES failed: Unsupported pipeline combination", result.error());
+    String detail = failureDetail(result);
+    assertTrue(detail.contains("'sink'") && detail.contains("selects no table"), detail);
+    verifyNoInteractions(restClient);
   }
 
   @Test
-  void emptyExplicitPrimaryKeyFallsBackToDataStructureMarker() throws Exception {
-    // an explicit empty list must behave like absent (schema fallback) — otherwise NiFi would
-    // INSERT while PostGIS derives a PRIMARY KEY → divergence
-    String snapshot =
-        capturedSnapshot(
-            deployWithSink(
-                "{ \"tableName\": \"obs\", \"primaryKey\": [] }",
-                "{ \"properties\": { \"id\": { \"type\": \"string\", \"x-core-primaryKey\": true } } }"));
-    assertTrue(snapshot.contains("\"Update Keys\":\"id\""), "empty list falls back to the marker");
+  void postgisSinkNodeSelectingAnUndefinedTableIsRefused() throws Exception {
+    Map<String, Object> payload = deployPayload();
+    nodes(payload, 0).get(2).put("tableId", "tbl-other");
+
+    SagaCommandResult result = handler.handle(SagaCommandMessage.fromMap(payload));
+
+    assertEquals("DEPLOY_PIPELINES failed: Unsupported pipeline combination", result.error());
+    String detail = failureDetail(result);
+    assertTrue(detail.contains("'sink'") && detail.contains("'tbl-other'"), detail);
+    verifyNoInteractions(restClient);
+  }
+
+  @Test
+  void tableSelectionDeploysTheDefinedTableName() throws Exception {
+    String snapshot = capturedSnapshot(SagaCommandMessage.fromMap(deployPayload()));
+
+    assertTrue(snapshot.contains("\"Table Name\":\"obs\""), snapshot);
+    assertFalse(snapshot.contains("tbl-obs"), "the table id is not deployed");
+  }
+
+  @Test
+  void twoPipelinesIntoOnePostgisStorageWriteTheirOwnTables() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-1", "pg-2");
+    Map<String, Object> payload = deployPayload();
+    artifacts(payload)
+        .put(
+            "sk-1",
+            map(
+                """
+                { "connectionType": "postgis", "tables": [
+                  { "id": "tbl-obs", "name": "obs", "element": "el-1" },
+                  { "id": "tbl-stations", "name": "stations", "element": "el-1" } ] }
+                """));
+    pipelines(payload)
+        .add(
+            map(
+                """
+                { "id": "p-2", "version": "1", "action": "ADD",
+                  "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-1"],
+                  "data": { "nodes": [
+                      { "id": "src", "kind": "source", "sourceRef": "ds-1" },
+                      { "id": "m", "kind": "mapping", "mappingRef": "map-1" },
+                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-stations" } ],
+                    "edges": [
+                      { "id": "e1", "source": "src", "target": "m" },
+                      { "id": "e2", "source": "m", "target": "sink" } ] } }
+                """));
+
+    SagaCommandResult result = handler.handle(SagaCommandMessage.fromMap(payload));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    ArgumentCaptor<DeploymentPlan> plans = ArgumentCaptor.forClass(DeploymentPlan.class);
+    verify(restClient, times(2)).deployFlow(plans.capture());
+    Map<String, String> snapshots = new LinkedHashMap<>();
+    for (DeploymentPlan plan : plans.getAllValues()) {
+      snapshots.put(plan.processGroupName(), plan.snapshotJson());
+    }
+    assertTrue(snapshots.get("pipeline-p-1").contains("\"Table Name\":\"obs\""));
+    assertFalse(snapshots.get("pipeline-p-1").contains("\"Table Name\":\"stations\""));
+    assertTrue(snapshots.get("pipeline-p-2").contains("\"Table Name\":\"stations\""));
+    assertFalse(snapshots.get("pipeline-p-2").contains("\"Table Name\":\"obs\""));
   }
 
   @Test
@@ -880,15 +910,81 @@ class NifiSagaHandlerTest {
               %s
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-f": { "connectionType": "frost", "port": "ThingTree" } },
+                "sk-f": { "connectionType": "frost" } },
               "dataPipelines": [ { "id": "p-1", "version": "1", "action": "%s",
                 "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-f"],
                 "data": { "nodes": [
                     { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                    { "id": "sink", "kind": "sink", "sinkRef": "sk-f" } ],
+                    { "id": "sink", "kind": "sink", "sinkRef": "sk-f", "port": "ThingTree" } ],
                   "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
             """
                 .formatted(operation, projectIdField, action)));
+  }
+
+  @Test
+  void aSinkNodeNamesItsStorageByLatestAgainstVersionedArtifactKeys() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-1");
+    String storage =
+        "urn:core:platform:civitas:datasink:common:7d2e4f60-8a1b-4c3d-9e5f-6a7b8c9d0e1f";
+
+    SagaCommandResult result =
+        handler.handle(
+            SagaCommandMessage.fromMap(
+                map(
+                    """
+                    { "type": "EXECUTE_STEP", "sagaId": "saga-frost", "stepId": "pipelines",
+                      "adapter": "nifi", "operation": "DEPLOY_PIPELINES", "projectId": "5",
+                      "artifacts": {
+                        "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
+                        "%1$s:1.0.0": { "connectionType": "frost" } },
+                      "dataPipelines": [
+                        { "id": "p-1", "version": "1", "action": "ADD",
+                          "dataSourceIds": ["ds-1"], "dataSinkIds": ["%1$s:1.0.0"],
+                          "data": { "nodes": [
+                              { "id": "src", "kind": "source", "sourceRef": "ds-1" },
+                              { "id": "sink", "kind": "sink", "sinkRef": "%1$s:latest", "port": "ThingTree" } ],
+                            "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
+                    """
+                        .formatted(storage))));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    verify(restClient).deployFlow(any());
+  }
+
+  @Test
+  void twoPipelinesIntoOneFrostStorageKeepTheirOwnPorts() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-1", "pg-2");
+
+    SagaCommandResult result =
+        handler.handle(
+            SagaCommandMessage.fromMap(
+                map(
+                    """
+                    { "type": "EXECUTE_STEP", "sagaId": "saga-frost", "stepId": "pipelines",
+                      "adapter": "nifi", "operation": "DEPLOY_PIPELINES", "projectId": "5",
+                      "artifacts": {
+                        "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
+                        "sk-f": { "connectionType": "frost" } },
+                      "dataPipelines": [
+                        { "id": "p-1", "version": "1", "action": "ADD",
+                          "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-f"],
+                          "data": { "nodes": [
+                              { "id": "src", "kind": "source", "sourceRef": "ds-1" },
+                              { "id": "sink", "kind": "sink", "sinkRef": "sk-f", "port": "ThingTree" } ],
+                            "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } },
+                        { "id": "p-2", "version": "1", "action": "ADD",
+                          "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-f"],
+                          "data": { "nodes": [
+                              { "id": "src", "kind": "source", "sourceRef": "ds-1" },
+                              { "id": "sink", "kind": "sink", "sinkRef": "sk-f", "port": "Things" } ],
+                            "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
+                    """)));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    ArgumentCaptor<DeploymentPlan> plans = ArgumentCaptor.forClass(DeploymentPlan.class);
+    verify(restClient, times(2)).deployFlow(plans.capture());
+    assertTrue(plans.getAllValues().get(0).snapshotJson().contains("\"Port\":\"ThingTree\""));
+    assertTrue(plans.getAllValues().get(1).snapshotJson().contains("\"Port\":\"Things\""));
   }
 
   @Test
@@ -1036,13 +1132,13 @@ class NifiSagaHandlerTest {
               "operation": "DEPLOY_PIPELINES",
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "obs" },
-                "sk-unused": { "connectionType": "postgis", "tableName": "other" } },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs" } ] },
+                "sk-unused": { "connectionType": "postgis", "tables": [ { "id": "tbl-other", "name": "other" } ] } },
               "dataPipelines": [ { "id": "p-1", "version": "1", "action": "ADD",
                 "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-1"],
                 "data": { "nodes": [
                     { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                   "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
             """);
 
@@ -1064,20 +1160,20 @@ class NifiSagaHandlerTest {
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["a/+"] },
                 "ds-2": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["b/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "t1" },
-                "sk-2": { "connectionType": "postgis", "tableName": "t2" } },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-t1", "name": "t1" } ] },
+                "sk-2": { "connectionType": "postgis", "tables": [ { "id": "tbl-t2", "name": "t2" } ] } },
               "dataPipelines": [
                 { "id": "p-1", "version": "1", "action": "ADD",
                   "dataSourceIds": ["ds-1"], "dataSinkIds": ["sk-1"],
                   "data": { "nodes": [
                       { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                      { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-t1" } ],
                     "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } },
                 { "id": "p-2", "version": "1", "action": "ADD",
                   "dataSourceIds": ["ds-2"], "dataSinkIds": ["sk-2"],
                   "data": { "nodes": [
                       { "id": "src", "kind": "source", "sourceRef": "ds-2" },
-                      { "id": "sink", "kind": "sink", "sinkRef": "sk-2" } ],
+                      { "id": "sink", "kind": "sink", "sinkRef": "sk-2", "tableId": "tbl-t2" } ],
                     "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
               ] }
             """);
@@ -1124,12 +1220,12 @@ class NifiSagaHandlerTest {
               "operation": "DEPLOY_PIPELINES",
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "obs" } },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs" } ] } },
               "dataPipelines": [ { "id": "p-1", "version": "1", "action": "ADD",
                 "dataSourceIds": ["ds-other"], "dataSinkIds": ["sk-1"],
                 "data": { "nodes": [
                     { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                   "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
             """);
 
@@ -1150,12 +1246,12 @@ class NifiSagaHandlerTest {
               "operation": "DEPLOY_PIPELINES",
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "obs" } },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs" } ] } },
               "dataPipelines": [ { "id": "p-1", "version": "1", "action": "ADD",
                 "dataSourceIds": "ds-1", "dataSinkIds": ["sk-1"],
                 "data": { "nodes": [
                     { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                   "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
             """);
 
@@ -1177,11 +1273,11 @@ class NifiSagaHandlerTest {
               "operation": "DEPLOY_PIPELINES",
               "artifacts": {
                 "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
-                "sk-1": { "connectionType": "postgis", "tableName": "obs" } },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs" } ] } },
               "dataPipelines": [ { "id": "p-1", "version": "1", "action": "ADD",
                 "data": { "nodes": [
                     { "id": "src", "kind": "source", "sourceRef": "ds-1" },
-                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1" } ],
+                    { "id": "sink", "kind": "sink", "sinkRef": "sk-1", "tableId": "tbl-obs" } ],
                   "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
             """);
 
@@ -1214,16 +1310,22 @@ class NifiSagaHandlerTest {
     return ngsiLd;
   }
 
+  /** A pipeline into the NGSI_LD storage whose sink node writes WeatherObserved. */
   private static String ngsiLdPipeline(String id, String action, String source) {
+    return ngsiLdPipeline(id, action, source, "WeatherObserved");
+  }
+
+  /** A pipeline into the NGSI_LD storage whose sink node names the entity type by its id. */
+  private static String ngsiLdPipeline(String id, String action, String source, String entityType) {
     return """
     { "id": "%s", "version": "1", "action": "%s",
       "dataSourceIds": ["%s"], "dataSinkIds": ["%s"],
       "data": { "nodes": [
           { "id": "src", "kind": "source", "sourceRef": "%s" },
-          { "id": "sink", "kind": "sink", "sinkRef": "%s" } ],
+          { "id": "sink", "kind": "sink", "sinkRef": "%s", "entityTypeId": "et-%s" } ],
         "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } }
     """
-        .formatted(id, action, source, NGSI_SINK_ID, source, NGSI_SINK_ID);
+        .formatted(id, action, source, NGSI_SINK_ID, source, NGSI_SINK_ID, entityType);
   }
 
   private static String deletedPipeline(String id) {
@@ -1247,8 +1349,9 @@ class NifiSagaHandlerTest {
           "artifacts": {
             "ds-a": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["a/+"] },
             "ds-b": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["b/+"] },
-            "%s": { "connectionType": "ngsi_ld", "entityType": "WeatherObserved",
-              "element": "%s" },
+            "%s": { "connectionType": "ngsi_ld", "entityTypes": [
+                { "id": "et-WeatherObserved", "entityType": "WeatherObserved", "element": "%s" },
+                { "id": "et-Device", "entityType": "Device", "element": "%s" } ] },
             "%s": { "type": "object",
               "properties": {
                 "stationCode": { "type": "string", "x-core-primaryKey": true },
@@ -1258,7 +1361,12 @@ class NifiSagaHandlerTest {
           "dataPipelines": [ %s ] }
         """
             .formatted(
-                operation, NGSI_SINK_ID, NGSI_ELEMENT, NGSI_ELEMENT, String.join(",", pipelines))));
+                operation,
+                NGSI_SINK_ID,
+                NGSI_ELEMENT,
+                NGSI_ELEMENT,
+                NGSI_ELEMENT,
+                String.join(",", pipelines))));
   }
 
   /** The PutNgsiLdEntity processor of every deployed plan, keyed by process-group name. */
@@ -1328,6 +1436,39 @@ class NifiSagaHandlerTest {
   }
 
   @Test
+  void anNgsiLdNodeSelectingAnUndefinedEntityTypeIsRefused() throws Exception {
+    SagaCommandResult result =
+        ngsiLdHandler()
+            .handle(
+                ngsiLdCommand(
+                    "DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a", "ParkingSpot")));
+
+    assertEquals("STEP_FAILED", result.type());
+    String detail = failureDetail(result);
+    assertTrue(detail.contains("selects entity type 'et-ParkingSpot'"), detail);
+    verifyNoInteractions(restClient);
+  }
+
+  @Test
+  void aPipelineOfAnotherEntityTypeInTheSameStorageLeavesTheRequiredAttributes() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-a", "pg-b");
+
+    SagaCommandResult result =
+        ngsiLdHandler()
+            .handle(
+                ngsiLdCommand(
+                    "DEPLOY_PIPELINES",
+                    ngsiLdPipeline("p-a", "ADD", "ds-a"),
+                    ngsiLdPipeline("p-b", "ADD", "ds-b", "Device")));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    JsonNode properties = deployedNgsiLdProcessors(2).get("pipeline-p-a").get("properties");
+    assertEquals(
+        "[\"stationCode\",\"name\",\"temperature\"]",
+        properties.path("Required Attributes").asText());
+  }
+
+  @Test
   void anNgsiLdProcessorGetsTheContextsOfTheOtherEntityTypesOfTheDataset() throws Exception {
     when(restClient.deployFlow(any())).thenReturn("pg-a");
     String deviceElement =
@@ -1391,56 +1532,62 @@ class NifiSagaHandlerTest {
     assertFalse(properties.path("Required Attributes").asText().isEmpty());
   }
 
-  private static final String SECOND_NGSI_SINK_ID =
-      "urn:core:dataset:acme:datasink:weather:7d1c2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f:1.0.0";
+  @SafeVarargs
+  private static Map<String, Object> sinkPipeline(
+      String id, String action, List<String> dataSinkIds, Map<String, Object>... sinkNodes) {
+    return Map.of(
+        "id",
+        id,
+        "action",
+        action,
+        "dataSinkIds",
+        dataSinkIds,
+        "data",
+        Map.of("nodes", List.of(sinkNodes), "edges", List.of()));
+  }
 
-  /**
-   * D5, AC-49: two Pipelines with their own NGSI_LD Data storage of the same entity type write into
-   * the same entities, as with one shared Data storage (AC-46). So neither requires all attributes.
-   */
-  @Test
-  void twoNgsiLdSinksOfOneEntityTypeInTwoPipelinesGetNoRequiredAttributes() throws Exception {
-    when(restClient.deployFlow(any())).thenReturn("pg-a", "pg-b");
-    String second = ngsiLdPipeline("p-b", "ADD", "ds-b").replace(NGSI_SINK_ID, SECOND_NGSI_SINK_ID);
-    Map<String, Object> command =
-        new LinkedHashMap<>(
-            ngsiLdCommandMap("DEPLOY_PIPELINES", ngsiLdPipeline("p-a", "ADD", "ds-a"), second));
-    @SuppressWarnings("unchecked")
-    Map<String, Object> artifacts =
-        new LinkedHashMap<>((Map<String, Object>) command.get("artifacts"));
-    artifacts.put(SECOND_NGSI_SINK_ID, artifacts.get(NGSI_SINK_ID));
-    command.put("artifacts", artifacts);
+  private static Map<String, Object> sinkNode(String sinkRef, String entityType) {
+    return sinkNode("sink-" + entityType, sinkRef, entityType);
+  }
 
-    SagaCommandResult result = ngsiLdHandler().handle(SagaCommandMessage.fromMap(command));
-
-    assertEquals("STEP_COMPLETED", result.type());
-    for (JsonNode put : deployedNgsiLdProcessors(2).values()) {
-      JsonNode properties = put.get("properties");
-      assertTrue(
-          properties.path("Required Attributes").isMissingNode()
-              || properties.path("Required Attributes").isNull(),
-          "each pipeline writes only part of the attributes");
-    }
+  private static Map<String, Object> sinkNode(String id, String sinkRef, String entityType) {
+    return Map.of("id", id, "kind", "sink", "sinkRef", sinkRef, "entityTypeId", entityType);
   }
 
   @Test
-  void ngsiLdEntityTypePipelineCountCountsThePipelinesOfAllSinksOfTheType() {
+  @SuppressWarnings("unchecked")
+  void ngsiLdEntityTypePipelineCountCountsPipelinesByTheEntityTypeIdOfTheirSinkNodes() {
+    String storage = NGSI_SINK_ID;
+    String drifted = NGSI_SINK_ID.substring(0, NGSI_SINK_ID.lastIndexOf(':')) + ":1.1.0";
     Map<String, Map<String, Object>> artifacts =
         Map.of(
-            "s1", Map.of("connectionType", "ngsi_ld", "entityType", "A"),
-            "s2", Map.of("connectionType", "ngsi_ld", "entityType", "A"),
-            "s3", Map.of("connectionType", "ngsi_ld", "entityType", "B"),
-            "s4", Map.of("connectionType", "postgis", "entityType", "A"));
+            storage,
+            Map.of("connectionType", "ngsi_ld"),
+            drifted,
+            Map.of("connectionType", "ngsi_ld"),
+            "table-storage",
+            Map.of("connectionType", "postgis"));
     List<Map<String, Object>> pipelines =
         List.of(
-            Map.of("id", "a", "action", "ADD", "dataSinkIds", List.of("s1")),
-            Map.of("id", "b", "action", "UPDATE", "dataSinkIds", List.of("s2")),
-            Map.of("id", "c", "action", "DELETE", "dataSinkIds", List.of("s2")),
-            Map.of("id", "d", "action", "ADD", "dataSinkIds", List.of("s3")),
-            Map.of("id", "e", "action", "ADD", "dataSinkIds", List.of("s4")),
-            Map.of("id", "f", "action", "ADD", "dataSinkIds", List.of("unknown")));
+            sinkPipeline("a", "ADD", List.of(storage), sinkNode(storage, "A")),
+            sinkPipeline("b", "UPDATE", List.of(drifted), sinkNode(storage, "A")),
+            sinkPipeline("c", "DELETE", List.of(storage), sinkNode(storage, "A")),
+            sinkPipeline("d", "ADD", List.of(storage), sinkNode(storage, "B")),
+            sinkPipeline("e", "ADD", List.of("table-storage"), sinkNode("table-storage", "A")),
+            sinkPipeline(
+                "f",
+                "ADD",
+                List.of(storage),
+                sinkNode(storage, "A"),
+                sinkNode("sink-A-2", storage, "A")),
+            sinkPipeline("g", "ADD", List.of(), sinkNode(storage, "A")),
+            sinkPipeline(
+                "h",
+                "ADD",
+                List.of(storage),
+                Map.of("id", "src", "kind", "source", "sinkRef", storage, "entityTypeId", "A")));
 
-    assertEquals(2, NifiSagaHandler.ngsiLdEntityTypePipelineCount("A", pipelines, artifacts));
+    assertEquals(3, NifiSagaHandler.ngsiLdEntityTypePipelineCount("A", pipelines, artifacts));
     assertEquals(1, NifiSagaHandler.ngsiLdEntityTypePipelineCount("B", pipelines, artifacts));
     assertEquals(0, NifiSagaHandler.ngsiLdEntityTypePipelineCount(null, pipelines, artifacts));
   }

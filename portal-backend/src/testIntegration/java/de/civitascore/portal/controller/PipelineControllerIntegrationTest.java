@@ -10,6 +10,8 @@ import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.PipelineInputDTO;
@@ -1365,6 +1367,21 @@ class PipelineControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("Should reject dataSinkIds that name a storage no sink node writes into")
+    void shouldRejectDataSinkIdsWithoutSinkNode() {
+      DataSink sink = storage(testDataSet(), DataSinkType.FROST);
+
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(inputWriting(sink, createSampleModel()));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains("dataSinkIds");
+      assertThat(
+              dataSinkRepository.findByIdWithRelations(sink.getId()).orElseThrow().getPipelines())
+          .isEmpty();
+    }
+
+    @Test
     @DisplayName("GET pipeline includes its dataSinkIds in the response")
     void shouldReturnDataSinkIdsInGetResponse() {
       UUID pipelineId = createTestEntity();
@@ -1406,7 +1423,8 @@ class PipelineControllerIntegrationTest
                   crossSink, modelWith(sinkNode("sink-1", crossSink, Map.of("port", "Things")))));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(response.getBody().getDetail()).contains("belongs to a different DataSet");
+      assertThat(response.getBody().getDetail())
+          .contains("names no active Data storage of this dataset");
     }
 
     @Test
@@ -1430,6 +1448,45 @@ class PipelineControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("Should reject a sink node that selects a table of another storage")
+    void shouldRejectTableOfAnotherStorage() {
+      DataSink sink = postgisStorage(testDataSet(), "roads");
+      String bridges =
+          tableIdOf(
+              postgisStorage(
+                  portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.DRAFT)), "bridges"));
+
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(
+              inputWriting(sink, modelWith(sinkNode("sink-1", sink, Map.of("tableId", bridges)))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("table '" + bridges + "' is not a table of the Data storage");
+    }
+
+    @Test
+    @DisplayName("Should reject a sink node that selects a table scheduled for deletion")
+    void shouldRejectPendingTable() {
+      DataSink sink = postgisStorage(testDataSet(), "roads");
+      DataSinkTable table = sink.getTables().iterator().next();
+      table.setProvisioned(true);
+      table.markPendingUnprovision();
+      dataSinkRepository.save(sink);
+
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(
+              inputWriting(
+                  sink,
+                  modelWith(
+                      sinkNode("sink-1", sink, Map.of("tableId", table.getId().toString())))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("table 'roads' is scheduled for deletion");
+    }
+
+    @Test
     @DisplayName("Should reject a sink node that names a storage scheduled for deletion")
     void shouldRejectPendingStorage() {
       DataSink sink = storage(testDataSet(), DataSinkType.FROST);
@@ -1443,10 +1500,27 @@ class PipelineControllerIntegrationTest
               inputWriting(sink, modelWith(sinkNode("sink-1", sinkRef, Map.of("port", "Things")))));
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-      assertThat(response.getBody().getDetail()).contains("One or more DataSink IDs not found");
+      assertThat(response.getBody().getDetail())
+          .contains("names no active Data storage of this dataset");
       assertThat(
               dataSinkRepository.findByIdWithRelations(sink.getId()).orElseThrow().getPipelines())
           .isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should reject a sink node that pins a version of its storage")
+    void shouldRejectPinnedSinkRef() {
+      DataSink sink = storage(testDataSet(), DataSinkType.FROST);
+
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(
+              inputWriting(
+                  sink,
+                  modelWith(
+                      sinkNode("sink-1", sink.getConfigurationUrn(), Map.of("port", "Things")))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail()).contains("':latest' form");
     }
 
     @Test
@@ -1501,6 +1575,45 @@ class PipelineControllerIntegrationTest
       assertThat(pipelineRepository.findById(pipelineId).orElseThrow().getModelUrn())
           .isEqualTo(modelUrn);
       assertThat(performGetById(pipelineId).getBody().getModel()).isEqualTo(model);
+    }
+
+    @Test
+    @DisplayName("A sink node that selects an entity type of the storage by its id is saved")
+    void ngsiLdNodeWithKnownEntityType_isSaved() {
+      DataSink sink = storage(testDataSet(), DataSinkType.NGSI_LD);
+      DataSinkEntityType weather = portalData.entityType(sink, "WeatherObserved", element());
+
+      ResponseEntity<PipelineOutputDTO> response =
+          performCreate(
+              inputWriting(
+                  sink,
+                  modelWith(
+                      sinkNode(
+                          "sink-1", sink, Map.of("entityTypeId", weather.getId().toString())))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+      assertThat(dataSinkRepository.findByPipelinesId(response.getBody().getId()))
+          .extracting(DataSink::getId)
+          .containsExactly(sink.getId());
+    }
+
+    @Test
+    @DisplayName("A sink node that names an entity type the storage lacks answers 400")
+    void ngsiLdNodeWithUnknownEntityType_answers400() {
+      DataSink sink = storage(testDataSet(), DataSinkType.NGSI_LD);
+      String unknown = UUID.randomUUID().toString();
+
+      ResponseEntity<ProblemDetail> response =
+          createForProblem(
+              inputWriting(
+                  sink, modelWith(sinkNode("sink-1", sink, Map.of("entityTypeId", unknown)))));
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("entityType '" + unknown + "' is not an entity type of the Data storage");
+      assertThat(dataSinkEntityTypeRepository.findAll())
+          .filteredOn(type -> type.getDataSink().getId().equals(sink.getId()))
+          .isEmpty();
     }
 
     @Test
