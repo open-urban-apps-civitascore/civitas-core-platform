@@ -141,6 +141,18 @@ class SinkNodeValidatorTest {
     }
 
     @Test
+    @DisplayName("Should reject a sinkRef with a version before ':latest'")
+    void rejectsVersionBeforeLatest() {
+      DataSink sink = storage(DataSinkType.FROST);
+      Map<String, Object> model =
+          model(node("s1", sink.getConfigurationLogicalUrn() + ":1.0.0:latest", "port", "Things"));
+
+      assertThatThrownBy(() -> validator.validate(pipeline, model, ids(sink)))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("':latest' form");
+    }
+
+    @Test
     @DisplayName("Should reject a sinkRef to a storage of another dataset")
     void rejectsStorageOfOtherDataset() {
       DataSink foreign = new DataSink();

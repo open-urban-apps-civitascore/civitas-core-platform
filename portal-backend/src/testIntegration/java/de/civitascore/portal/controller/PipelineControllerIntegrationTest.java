@@ -1582,6 +1582,8 @@ class PipelineControllerIntegrationTest
     void ngsiLdNodeWithKnownEntityType_isSaved() {
       DataSink sink = storage(testDataSet(), DataSinkType.NGSI_LD);
       DataSinkEntityType weather = portalData.entityType(sink, "WeatherObserved", element());
+      String definition =
+          dataSinkRepository.findById(sink.getId()).orElseThrow().getConfigurationUrn();
 
       ResponseEntity<PipelineOutputDTO> response =
           performCreate(
@@ -1595,6 +1597,12 @@ class PipelineControllerIntegrationTest
       assertThat(dataSinkRepository.findByPipelinesId(response.getBody().getId()))
           .extracting(DataSink::getId)
           .containsExactly(sink.getId());
+      assertThat(dataSinkRepository.findById(sink.getId()).orElseThrow().getConfigurationUrn())
+          .isEqualTo(definition);
+      assertThat(dataSinkEntityTypeRepository.findAll())
+          .filteredOn(type -> type.getDataSink().getId().equals(sink.getId()))
+          .extracting(DataSinkEntityType::getEntityType)
+          .containsExactly("WeatherObserved");
     }
 
     @Test

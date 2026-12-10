@@ -75,11 +75,17 @@ public class SinkNodeValidator {
     if (!node.sinkRef().endsWith(LATEST)) {
       throw nodeError(node, "sinkRef must name the Data storage in its ':latest' form");
     }
-    return storages.stream()
-        .filter(DataSink::isActive)
-        .filter(node::refersTo)
-        .findFirst()
-        .orElseThrow(() -> nodeError(node, "sinkRef names no active Data storage of this dataset"));
+    DataSink storage =
+        storages.stream()
+            .filter(DataSink::isActive)
+            .filter(node::refersTo)
+            .findFirst()
+            .orElseThrow(
+                () -> nodeError(node, "sinkRef names no active Data storage of this dataset"));
+    if (!node.sinkRef().equals(storage.getConfigurationLogicalUrn() + LATEST)) {
+      throw nodeError(node, "sinkRef must name the Data storage in its ':latest' form");
+    }
+    return storage;
   }
 
   private static void validatePostgisNode(SinkNode node, DataSink storage) {
@@ -120,12 +126,7 @@ public class SinkNodeValidator {
     }
   }
 
-  /**
-   * The node writes an entity type with the version the storage holds. A type the storage does not
-   * have yet needs the version the node adds it with; all nodes that add one type name one version.
-   *
-   * @param elementByEntityType the storage's entity types, extended by the types the nodes add
-   */
+  /** The node names an entity type of the storage by its id and writes with the type's version. */
   private static void validateNgsiLdNode(SinkNode node, DataSink storage) {
     requireAbsent(node, "tableId", node.tableId());
     requireAbsent(node, "port", node.port());

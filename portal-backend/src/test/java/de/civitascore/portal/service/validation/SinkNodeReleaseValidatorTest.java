@@ -179,6 +179,7 @@ class SinkNodeReleaseValidatorTest {
 
     assertThatThrownBy(() -> validator.validate(dataSet))
         .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("Sink node 's1' of Pipeline 'Parking'")
         .hasMessageContaining("no table");
   }
 
@@ -207,6 +208,7 @@ class SinkNodeReleaseValidatorTest {
 
     assertThatThrownBy(() -> validator.validate(dataSet))
         .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("Sink node 's1' of Pipeline 'Parking'")
         .hasMessageContaining("not an active table");
   }
 
@@ -218,6 +220,7 @@ class SinkNodeReleaseValidatorTest {
 
     assertThatThrownBy(() -> validator.validate(dataSet))
         .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("Sink node 's1' of Pipeline 'Parking'")
         .hasMessageContaining("no port");
   }
 

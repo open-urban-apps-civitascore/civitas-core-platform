@@ -810,7 +810,17 @@ class NifiSagaHandlerTest {
                 """
                 { "connectionType": "postgis", "tables": [
                   { "id": "tbl-obs", "name": "obs", "element": "el-1" },
-                  { "id": "tbl-stations", "name": "stations", "element": "el-1" } ] }
+                  { "id": "tbl-stations", "name": "stations", "element": "el-2" } ] }
+                """));
+    // The stations table has its own version: a primary key that the obs version lacks.
+    artifacts(payload)
+        .put(
+            "el-2",
+            map(
+                """
+                { "type": "object",
+                  "properties": { "id": { "type": "string", "x-core-primaryKey": true } },
+                  "required": ["id"] }
                 """));
     pipelines(payload)
         .add(
@@ -840,6 +850,8 @@ class NifiSagaHandlerTest {
     assertFalse(snapshots.get("pipeline-p-1").contains("\"Table Name\":\"stations\""));
     assertTrue(snapshots.get("pipeline-p-2").contains("\"Table Name\":\"stations\""));
     assertFalse(snapshots.get("pipeline-p-2").contains("\"Table Name\":\"obs\""));
+    assertTrue(snapshots.get("pipeline-p-2").contains("\"Update Keys\":\"id\""));
+    assertFalse(snapshots.get("pipeline-p-1").contains("\"Update Keys\":\"id\""));
   }
 
   @Test

@@ -2415,6 +2415,50 @@ class DataSetControllerIntegrationTest
     }
 
     @Test
+    @DisplayName("Should refuse release with a sink node that selects no table and name the node")
+    void shouldRefuseReleaseWithAnIncompleteSinkNode() {
+      DataStructureVersion version =
+          portalData.attachModel(
+              portalData.dataStructureVersion(portalData.dataStructure()),
+              portalData.dataStructureVersionModel("Reading"));
+      DataSet dataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.READY));
+      Pipeline pipeline = portalData.pipeline(dataSet);
+      DataSink sink =
+          portalData.dataSink(
+              dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS));
+      portalData.table(sink, "readings", version.getModelUrn());
+      portalData.attachPipelineDefinition(
+          pipeline,
+          Map.of(
+              "nodes",
+              List.of(
+                  Map.of(
+                      "id",
+                      "sink-1",
+                      "kind",
+                      "sink",
+                      "sinkRef",
+                      sink.getConfigurationLogicalUrn() + ":latest")),
+              "edges",
+              List.of()),
+          null);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSet.getId() + "/release",
+              HttpMethod.POST,
+              createAuthHeaders(),
+              null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("Sink node 'sink-1' of Pipeline '" + pipeline.getName() + "' is not complete")
+          .contains("it selects no table");
+      assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getDataSetStatus())
+          .isEqualTo(DataSetStatus.READY);
+    }
+
+    @Test
     @DisplayName("Should refuse release when a data sink without a pipeline pins a draft")
     void shouldRefuseReleaseWhenASinkWithoutAPipelinePinsADraft() {
       DataStructureVersion version =
