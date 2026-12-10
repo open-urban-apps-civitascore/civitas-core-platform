@@ -340,7 +340,7 @@ services:
         # The PostgreSQL JDBC driver, built by the same job.
         jdbcdrivers: ../../nifi-extensions/nifi-jdbc-drivers/target/drivers
       dockerfile_inline: |
-        FROM apache/nifi:2.9.0
+        FROM apache/nifi:2.12.0
         # lib/, not the auto-load directory: NiFi loads lib/ before it answers a request, so the
         # first deployment already finds PutFrostRecord.
         COPY --from=frostnar --chown=nifi:nifi *.nar /opt/nifi/nifi-current/lib/
