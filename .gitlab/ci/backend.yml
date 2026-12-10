@@ -319,8 +319,7 @@ build-frost-nar-api-test:
 # complementing the Maven-based unit and integration tests.
 # Auto-runs on main/develop, manual on MRs.
 api-test-backend:
-  tags:
-    - saas-linux-medium-amd64 # 4 cores, 16 GB memory
+  tags: [$HEAVY_JOB_RUNNER_TAG] # 4 cores, 16 GB memory; see .gitlab-ci.yml
   extends: .api-test-stack-changes
   image: docker:27
   stage: test # runs after build jobs provide JAR artifacts
