@@ -102,7 +102,7 @@ public class SinkNodeValidator {
             .orElseThrow(() ->
                 nodeError(
                     node,
-                    "table '%s' is not a table of the Data storage".formatted(node.tableId())));
+                    "tableId '%s' is not a table of the Data storage".formatted(node.tableId())));
     if (!table.isActive()) {
       throw nodeError(node, "table '%s' is scheduled for deletion".formatted(table.getName()));
     }
@@ -136,7 +136,7 @@ public class SinkNodeValidator {
             .noneMatch(type -> type.getId().toString().equals(node.entityTypeId()))) {
       throw nodeError(
           node,
-          "entityType '%s' is not an entity type of the Data storage; add it to the storage first"
+          "entityTypeId '%s' is not an entity type of the Data storage; add it to the storage first"
               .formatted(node.entityTypeId()));
     }
   }

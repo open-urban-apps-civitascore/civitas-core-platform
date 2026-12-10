@@ -219,7 +219,7 @@ class SinkNodeValidatorTest {
 
       assertThatThrownBy(() -> validator.validate(pipeline, model, ids(sink)))
           .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("'" + unknown + "' is not a table");
+          .hasMessageContaining("tableId '" + unknown + "' is not a table of the Data storage");
     }
 
     @Test
@@ -346,7 +346,8 @@ class SinkNodeValidatorTest {
 
       assertThatThrownBy(() -> validator.validate(pipeline, model, ids(sink)))
           .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("'" + unknown + "' is not an entity type of the Data storage");
+          .hasMessageContaining(
+              "entityTypeId '" + unknown + "' is not an entity type of the Data storage");
     }
 
     @Test

@@ -1462,7 +1462,7 @@ class PipelineControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(response.getBody().getDetail())
-          .contains("table '" + bridges + "' is not a table of the Data storage");
+          .contains("tableId '" + bridges + "' is not a table of the Data storage");
     }
 
     @Test
@@ -1618,7 +1618,7 @@ class PipelineControllerIntegrationTest
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(response.getBody().getDetail())
-          .contains("entityType '" + unknown + "' is not an entity type of the Data storage");
+          .contains("entityTypeId '" + unknown + "' is not an entity type of the Data storage");
       assertThat(dataSinkEntityTypeRepository.findAll())
           .filteredOn(type -> type.getDataSink().getId().equals(sink.getId()))
           .isEmpty();
