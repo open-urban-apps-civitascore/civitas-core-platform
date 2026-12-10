@@ -380,7 +380,7 @@ class PipelineServiceTest {
       UUID pipelineId = UUID.randomUUID();
       Pipeline existing = updatedPipelineWithoutDataSinks(pipelineId);
       PipelineInputDTO input = updateInput(existing);
-      when(dataSinkRemovalService.prepare(any(), anyBoolean())).thenReturn(prepared);
+      when(dataSinkRemovalService.prepareLinks(any(), any())).thenReturn(prepared);
       when(dataSetRepository.findById(existing.getDataSet().getId()))
           .thenReturn(Optional.of(existing.getDataSet()));
       lenient()
