@@ -330,6 +330,45 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("stages dataset without pipelines when a removed data sink waits for its release")
+    void stagesWithoutPipelinesWhenRemovedDataSinkWaits() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = draftDataSet(id);
+      DataSink removed = new DataSink();
+      removed.setDataSinkType(DataSinkType.FROST);
+      removed.markPendingUnprovision();
+
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION))
+          .thenReturn(List.of(removed));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSet result = createService().stage(id);
+      assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+    }
+
+    @Test
+    @DisplayName("stages dataset without pipelines when a removed table waits for its release")
+    void stagesWithoutPipelinesWhenRemovedTableWaits() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = draftDataSet(id);
+      DataSink sink = activeSinks(DataSinkType.POSTGIS).getFirst();
+      DataSinkTable table = new DataSinkTable();
+      table.markPendingUnprovision();
+      sink.getTables().add(table);
+
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION))
+          .thenReturn(List.of());
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of(sink));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSet result = createService().stage(id);
+      assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+    }
+
+    @Test
     @DisplayName("rejects dataset without pipelines when its NGSI_LD API has no NGSI_LD sink")
     void rejectsNgsiLdApiWithoutSinkAndPipelines() {
       UUID id = UUID.randomUUID();

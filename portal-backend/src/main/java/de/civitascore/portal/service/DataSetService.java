@@ -650,7 +650,8 @@ public class DataSetService
 
   /**
    * Stages a dataset by validating it has at least one pipeline with data sources and setting
-   * status to READY. A dataset whose NGSI_LD API writes into an NGSI_LD sink needs no pipeline.
+   * status to READY. A dataset whose NGSI_LD API writes into an NGSI_LD sink needs no pipeline, and
+   * neither does one with a removed storage or table that waits for the release to delete it.
    *
    * @param id the dataset ID
    * @return the staged dataset
@@ -672,7 +673,8 @@ public class DataSetService
     rejectNgsiLdWhenDisabled(dataSet, "staged or released");
     boolean noPipelines = dataSet.getPipelines() == null || dataSet.getPipelines().isEmpty();
     // Clients write the entities of an NGSI-LD storage through its API, so it needs no pipeline.
-    if (noPipelines && isFedThroughNgsiLdApi(dataSet)) {
+    // A release without a pipeline still deletes the storages and tables that wait for it.
+    if (noPipelines && (isFedThroughNgsiLdApi(dataSet) || hasDataAwaitingRemoval(dataSet))) {
       dataSet.setDataSetStatus(DataSetStatus.READY);
       return dataSetRepository.save(dataSet);
     }
@@ -996,6 +998,16 @@ public class DataSetService
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.PENDING_UNPROVISION)
         .stream()
         .anyMatch(sink -> sink.getDataSinkType() == DataSinkType.NGSI_LD);
+  }
+
+  private boolean hasDataAwaitingRemoval(DataSet dataSet) {
+    UUID id = dataSet.getId();
+    return !dataSinkRepository
+            .findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION)
+            .isEmpty()
+        || dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE).stream()
+            .flatMap(sink -> sink.getTables().stream())
+            .anyMatch(table -> !table.isActive());
   }
 
   private boolean isFedThroughNgsiLdApi(DataSet dataSet) {

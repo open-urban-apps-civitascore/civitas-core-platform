@@ -225,6 +225,33 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
   }
 
   @Test
+  void releaseWithoutPipelineAfterDeletingEveryStorage_dropsTheirData() throws Exception {
+    DataSet dataSet = data.createDataSet("Unprovision without pipeline");
+    Pipeline geoPipeline = geoPipeline(dataSet, "removed_observations");
+    DataSink postgis = sinkOf(geoPipeline);
+    String schema = releaseAndReturnToDraft(dataSet);
+    String projectId = dataSetRepository.findById(dataSet.getId()).orElseThrow().getProjectId();
+    DataSink frost =
+        dataSinkRepository.findByDataSetId(dataSet.getId()).stream()
+            .filter(sink -> sink.getDataSinkType() == DataSinkType.FROST)
+            .findFirst()
+            .orElseThrow();
+
+    pipelineService.deleteById(geoPipeline.getId());
+    dataSinkService.deleteById(postgis.getId(), true);
+    dataSinkService.deleteById(frost.getId(), true);
+    dataSetService.stage(dataSet.getId());
+    dataSetService.release(dataSet.getId());
+    awaitNoPendingSaga(dataSet);
+
+    assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getDataSetStatus())
+        .isEqualTo(DataSetStatus.AVAILABLE);
+    assertThat(schemaExists(schema)).isFalse();
+    assertThat(dataSinkRepository.findByDataSetId(dataSet.getId())).isEmpty();
+    verifier.verifyFrostProjectDeleted(projectId);
+  }
+
+  @Test
   void dataSetDelete_dropsActiveAndPendingTables() throws Exception {
     DataSet dataSet = data.createDataSet("Delete with pending table");
     Pipeline geoPipeline = geoPipeline(dataSet, "removed_observations");

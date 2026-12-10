@@ -447,6 +447,21 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat(response.getBody().get("type").asString()).isEqualTo(RESOURCE_IN_USE);
       assertThat(stateOf(sink)).isEqualTo(DataSinkState.PENDING_UNPROVISION);
     }
+
+    @Test
+    @DisplayName("of the only sink after its only Pipeline lets the Dataset stage for the release")
+    void lastSinkAfterLastPipeline_datasetStages() {
+      DataSink sink = frostSink(pipeline, true);
+      exchange(HttpMethod.DELETE, pipelinePath(), null);
+      exchange(HttpMethod.DELETE, sinkPath(sink) + CONFIRMED, null);
+
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.POST, "/datasets/" + dataSet.getId() + "/stage", null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().get("dataSetStatus").asString()).isEqualTo("READY");
+      assertThat(stateOf(sink)).isEqualTo(DataSinkState.PENDING_UNPROVISION);
+    }
   }
 
   @Nested
