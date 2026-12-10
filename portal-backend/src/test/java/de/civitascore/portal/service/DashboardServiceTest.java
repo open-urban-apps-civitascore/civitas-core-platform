@@ -209,6 +209,23 @@ class DashboardServiceTest {
   }
 
   @Test
+  void postSave_failedDashboardSyncsBefore_startsTheRetryFromZero() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setDashboardAccessStale(true);
+    dataSet.setDashboardSyncAttempts(11);
+    dataSet.setDashboardSyncNextAttemptAt(java.time.Instant.now());
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    service.postSave(dashboard, new DashboardInputDTO());
+
+    assertThat(dataSet.getPendingSagaType()).isEqualTo(PendingSagaType.DASHBOARD_SYNC);
+    assertThat(dataSet.getDashboardSyncAttempts()).isZero();
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isNull();
+    verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
   void postSaveRejectsChangeWhileSagaInFlight() {
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setProjectId("apisix-project-1");

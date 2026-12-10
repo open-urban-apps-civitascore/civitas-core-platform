@@ -3,7 +3,10 @@ package de.civitascore.portal.mapper;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.civitascore.portal.model.entity.Dashboard;
+import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.input.DashboardInputDTO;
+import de.civitascore.portal.model.output.DashboardOutputDTO;
+import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -66,5 +69,23 @@ class DashboardMapperTest {
     unpublish.setReleased(false);
     mapper.updateEntity(entity, unpublish);
     assertThat(entity.isReleased()).isFalse();
+  }
+
+  @Test
+  void toOutput_dataSetWithFailedSyncs_carriesTheRetryState() {
+    DataSet dataSet = new DataSet();
+    dataSet.setDashboardSyncAttempts(3);
+    dataSet.setDashboardSyncNextAttemptAt(Instant.parse("2026-12-02T10:04:00Z"));
+    dataSet.setDashboardSyncError("Superset unavailable");
+    Dashboard entity = new Dashboard();
+    entity.setDataSet(dataSet);
+    entity.setSyncFailed(true);
+
+    DashboardOutputDTO output = mapper.toOutput(entity);
+
+    assertThat(output.isSyncFailed()).isTrue();
+    assertThat(output.getSyncError()).isEqualTo("Superset unavailable");
+    assertThat(output.getSyncAttempts()).isEqualTo(3);
+    assertThat(output.getNextSyncAttemptAt()).isEqualTo(Instant.parse("2026-12-02T10:04:00Z"));
   }
 }

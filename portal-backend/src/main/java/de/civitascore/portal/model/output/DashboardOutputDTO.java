@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import de.civitascore.portal.model.embedded.DashboardFilterExpansion;
 import de.civitascore.portal.model.embedded.VisualizationType;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -40,6 +41,25 @@ public final class DashboardOutputDTO extends VisualizationOutputDTO {
 
   @Schema(description = "The last synchronization of this dashboard to the dashboard engine failed")
   private boolean syncFailed;
+
+  @Schema(
+      description =
+          "Error text of the last failed dashboard synchronization of the dataset; null after a"
+              + " successful one",
+      maxLength = 2000)
+  private String syncError;
+
+  @Schema(
+      description =
+          "Failed dashboard synchronizations of the dataset in a row. A change of the dataset, of"
+              + " its dashboards or of the dashboard rights sets it back to 0")
+  private int syncAttempts;
+
+  @Schema(
+      description =
+          "When the scheduled retry synchronizes the dashboards of the dataset again; null when no"
+              + " retry is planned, also after the last allowed retry")
+  private Instant nextSyncAttemptAt;
 
   @Schema(description = "Whether the dashboard is published in the dashboard engine")
   private boolean released;

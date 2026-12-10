@@ -27,6 +27,9 @@ public interface DashboardMapper
   @Mapping(target = "dataSetName", source = "dataSet.name")
   @Mapping(target = "dataPoolId", source = "dataSet.dataPool.id")
   @Mapping(target = "dataSetOpenDataAccess", source = "dataSet.openDataAccess")
+  @Mapping(target = "syncError", source = "dataSet.dashboardSyncError")
+  @Mapping(target = "syncAttempts", source = "dataSet.dashboardSyncAttempts")
+  @Mapping(target = "nextSyncAttemptAt", source = "dataSet.dashboardSyncNextAttemptAt")
   @Override
   DashboardOutputDTO toOutput(Dashboard entity);
 

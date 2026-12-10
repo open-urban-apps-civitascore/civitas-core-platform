@@ -188,6 +188,8 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
     }
     guardNoSagaInFlight(dataSet);
     dataSet.setPendingSagaType(PendingSagaType.DASHBOARD_SYNC);
+    // A change of the dashboards starts the retry of a failed dashboard sync again from zero.
+    dataSet.resetDashboardSyncRetry();
     dataSetRepository.save(dataSet);
     sagaPublisher.publishDashboardSyncRequested(dataSet);
   }

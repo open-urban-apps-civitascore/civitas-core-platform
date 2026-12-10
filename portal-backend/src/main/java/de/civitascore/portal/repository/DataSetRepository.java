@@ -3,6 +3,7 @@ package de.civitascore.portal.repository;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -114,14 +115,26 @@ public interface DataSetRepository extends NamedEntityRepository<DataSet, UUID> 
   }
 
   /**
-   * Marks the dashboard rights of the given datasets as not yet in the dashboard engine.
+   * Marks the dashboard rights of the given datasets as not yet in the dashboard engine. A change
+   * of rights starts the retry of the dashboard sync again from zero.
    *
    * @return the number of marked datasets
    */
   @Modifying
   @Transactional
-  @Query("UPDATE DataSet d SET d.dashboardAccessStale = true WHERE d.id IN :ids")
+  @Query(
+      "UPDATE DataSet d SET d.dashboardAccessStale = true, d.dashboardSyncAttempts = 0,"
+          + " d.dashboardSyncNextAttemptAt = null WHERE d.id IN :ids")
   int markDashboardAccessStale(@Param("ids") Collection<UUID> ids);
+
+  /**
+   * Ids of the datasets whose scheduled retry of the dashboard sync is due: marked, no saga in
+   * flight, and the time of the next attempt is reached.
+   */
+  @Query(
+      "SELECT d.id FROM DataSet d WHERE d.dashboardAccessStale = true"
+          + " AND d.pendingSagaType IS NULL AND d.dashboardSyncNextAttemptAt <= :now")
+  List<UUID> findIdsDueForDashboardSyncRetry(@Param("now") Instant now);
 
   /** Ids of all datasets in the given status. */
   @Query("SELECT d.id FROM DataSet d WHERE d.dataSetStatus = :status")

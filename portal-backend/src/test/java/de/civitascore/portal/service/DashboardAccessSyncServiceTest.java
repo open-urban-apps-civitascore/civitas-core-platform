@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import de.civitascore.portal.configuration.DashboardSyncRetryProperties;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
@@ -23,6 +24,10 @@ import de.civitascore.portal.model.entity.Permission;
 import de.civitascore.portal.model.entity.Role;
 import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSetRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,6 +53,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ExtendWith(MockitoExtension.class)
 class DashboardAccessSyncServiceTest {
 
+  private static final Instant NOW = Instant.parse("2026-12-02T10:00:00Z");
+  private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+  private static final DashboardSyncRetryProperties RETRY =
+      new DashboardSyncRetryProperties(
+          Duration.ofSeconds(30), Duration.ofMinutes(1), 2.0, Duration.ofMinutes(30), 10);
+
   @Mock private DataSetRepository dataSetRepository;
   @Mock private DataSetSagaPublisher sagaPublisher;
   @Mock private DashboardRepository dashboardRepository;
@@ -62,7 +73,9 @@ class DashboardAccessSyncServiceTest {
             dashboardRepository,
             sagaPublisher,
             new TransactionTemplate(mock(PlatformTransactionManager.class)),
-            new SyncTaskExecutor());
+            new SyncTaskExecutor(),
+            RETRY,
+            CLOCK);
     // By default every dataset of a test has dashboards.
     lenient()
         .when(dashboardRepository.findDataSetIdsWithDashboards(anyCollection()))
@@ -300,13 +313,18 @@ class DashboardAccessSyncServiceTest {
 
     assertThat(dataSet.getPendingSagaType()).isNull();
     assertThat(dataSet.isDashboardAccessStale()).isTrue();
+    // The scheduled retry tries again.
+    assertThat(dataSet.getDashboardSyncAttempts()).isEqualTo(1);
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isEqualTo(NOW.plus(Duration.ofMinutes(1)));
+    assertThat(dataSet.getDashboardSyncError())
+        .isEqualTo(DashboardAccessSyncService.SYNC_NOT_STARTED);
   }
 
   @Test
   void undeliveredAccessIsMarkedWithoutStartingASaga() {
     DataSet dataSet = availableDataSet();
 
-    service.accessNotDelivered(dataSet);
+    service.accessNotDelivered(dataSet, null);
 
     assertThat(dataSet.isDashboardAccessStale()).isTrue();
     verify(dataSetRepository).save(dataSet);
@@ -318,10 +336,12 @@ class DashboardAccessSyncServiceTest {
     DataSet dataSet = availableDataSet();
     dataSet.setPendingSagaType(PendingSagaType.UPDATE);
 
-    service.accessNotDelivered(dataSet);
+    service.accessNotDelivered(dataSet, "Superset unavailable");
 
     assertThat(dataSet.isDashboardAccessStale()).isFalse();
-    verify(dataSetRepository, never()).save(any());
+    assertThat(dataSet.getDashboardSyncAttempts()).isZero();
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isNull();
+    assertThat(dataSet.getDashboardSyncError()).isEqualTo("Superset unavailable");
   }
 
   @Test
@@ -329,8 +349,161 @@ class DashboardAccessSyncServiceTest {
     DataSet dataSet = availableDataSet();
     dataSet.setDataSetStatus(DataSetStatus.READY);
 
-    service.accessNotDelivered(dataSet);
+    service.accessNotDelivered(dataSet, null);
 
     assertThat(dataSet.isDashboardAccessStale()).isFalse();
+  }
+
+  // ── Scheduled retry of a failed dashboard sync ─────────────────────────────
+
+  @Test
+  void accessNotDelivered_firstFailure_plansRetryAfterInitialDelay() {
+    DataSet dataSet = availableDataSet();
+
+    service.accessNotDelivered(dataSet, "Superset unavailable");
+
+    assertThat(dataSet.isDashboardAccessStale()).isTrue();
+    assertThat(dataSet.getDashboardSyncAttempts()).isEqualTo(1);
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isEqualTo(NOW.plus(Duration.ofMinutes(1)));
+    assertThat(dataSet.getDashboardSyncError()).isEqualTo("Superset unavailable");
+    verify(dataSetRepository).save(dataSet);
+  }
+
+  @Test
+  void accessNotDelivered_repeatedFailures_multipliesTheDelayUpToTheMaximum() {
+    DataSet dataSet = availableDataSet();
+    dataSet.setDashboardSyncAttempts(3);
+
+    service.accessNotDelivered(dataSet, "Superset unavailable");
+
+    assertThat(dataSet.getDashboardSyncAttempts()).isEqualTo(4);
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isEqualTo(NOW.plus(Duration.ofMinutes(8)));
+
+    dataSet.setDashboardAccessStale(false);
+    dataSet.setDashboardSyncAttempts(7);
+    service.accessNotDelivered(dataSet, "Superset unavailable");
+
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isEqualTo(NOW.plus(Duration.ofMinutes(30)));
+  }
+
+  @Test
+  void accessNotDelivered_limitReached_plansNoRetry() {
+    DataSet dataSet = availableDataSet();
+    dataSet.setDashboardSyncAttempts(10);
+
+    service.accessNotDelivered(dataSet, "Superset unavailable");
+
+    assertThat(dataSet.isDashboardAccessStale()).isTrue();
+    assertThat(dataSet.getDashboardSyncAttempts()).isEqualTo(11);
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isNull();
+    assertThat(dataSet.getDashboardSyncError()).isEqualTo("Superset unavailable");
+  }
+
+  @Test
+  void accessNotDelivered_retryAlreadyPlanned_keepsThePlan() {
+    DataSet dataSet = availableDataSet();
+    dataSet.setDashboardAccessStale(true);
+    dataSet.setDashboardSyncAttempts(2);
+    dataSet.setDashboardSyncNextAttemptAt(NOW.plus(Duration.ofMinutes(2)));
+
+    service.accessNotDelivered(dataSet, "Superset unavailable");
+
+    assertThat(dataSet.getDashboardSyncAttempts()).isEqualTo(2);
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isEqualTo(NOW.plus(Duration.ofMinutes(2)));
+  }
+
+  @Test
+  void accessNotDelivered_longError_keepsTheStartOfIt() {
+    DataSet dataSet = availableDataSet();
+
+    service.accessNotDelivered(dataSet, "x".repeat(5000));
+
+    assertThat(dataSet.getDashboardSyncError())
+        .hasSize(DashboardAccessSyncService.MAX_ERROR_LENGTH);
+  }
+
+  @Test
+  void accessDelivered_afterFailures_clearsTheRetryState() {
+    DataSet dataSet = availableDataSet();
+    dataSet.setDashboardSyncAttempts(3);
+    dataSet.setDashboardSyncNextAttemptAt(NOW);
+    dataSet.setDashboardSyncError("Superset unavailable");
+
+    service.accessDelivered(dataSet);
+
+    assertThat(dataSet.getDashboardSyncAttempts()).isZero();
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isNull();
+    assertThat(dataSet.getDashboardSyncError()).isNull();
+  }
+
+  private DataSet dueDataSet() {
+    DataSet dataSet = availableDataSet();
+    dataSet.setDashboardAccessStale(true);
+    dataSet.setDashboardSyncAttempts(2);
+    dataSet.setDashboardSyncNextAttemptAt(NOW.minusSeconds(1));
+    when(dataSetRepository.findIdsDueForDashboardSyncRetry(NOW))
+        .thenReturn(List.of(dataSet.getId()));
+    lenient().when(dataSetRepository.findById(dataSet.getId())).thenReturn(Optional.of(dataSet));
+    return dataSet;
+  }
+
+  @Test
+  void retryDueSyncs_retryDueAndNoSagaRunning_startsTheSync() {
+    DataSet dataSet = dueDataSet();
+
+    service.retryDueSyncs();
+
+    InOrder order = inOrder(dataSetRepository, sagaPublisher);
+    order.verify(dataSetRepository).lockAndReadPendingSagaType(dataSet.getId());
+    order.verify(dataSetRepository).findById(dataSet.getId());
+    order.verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+    assertThat(dataSet.getPendingSagaType()).isEqualTo(PendingSagaType.DASHBOARD_SYNC);
+    assertThat(dataSet.isDashboardAccessStale()).isFalse();
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isNull();
+    // A failure of this retry counts on from here.
+    assertThat(dataSet.getDashboardSyncAttempts()).isEqualTo(2);
+  }
+
+  @Test
+  void retryDueSyncs_sagaRunning_startsNothing() {
+    DataSet dataSet = dueDataSet();
+    dataSet.setPendingSagaType(PendingSagaType.UPDATE);
+
+    service.retryDueSyncs();
+
+    verify(sagaPublisher, never()).publishDashboardSyncRequested(any());
+    assertThat(dataSet.getDashboardSyncNextAttemptAt()).isNotNull();
+  }
+
+  @Test
+  void retryDueSyncs_retryNotDueAnyMore_startsNothing() {
+    DataSet dataSet = dueDataSet();
+    // Another replica or a change of rights planned anew since the query.
+    dataSet.setDashboardSyncNextAttemptAt(NOW.plus(Duration.ofMinutes(1)));
+
+    service.retryDueSyncs();
+
+    verify(sagaPublisher, never()).publishDashboardSyncRequested(any());
+  }
+
+  @Test
+  void retryDueSyncs_oneDataSetFails_triesTheOthers() {
+    DataSet broken = availableDataSet();
+    DataSet dataSet = dueDataSet();
+    when(dataSetRepository.findIdsDueForDashboardSyncRetry(NOW))
+        .thenReturn(List.of(broken.getId(), dataSet.getId()));
+    when(dataSetRepository.findById(broken.getId())).thenThrow(new IllegalStateException("down"));
+
+    service.retryDueSyncs();
+
+    verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void isRetryDue_rightsNotStale_false() {
+    DataSet dataSet = availableDataSet();
+    dataSet.setDashboardSyncNextAttemptAt(NOW.minusSeconds(1));
+
+    assertThat(DashboardAccessSyncService.isRetryDue(dataSet, NOW)).isFalse();
   }
 }

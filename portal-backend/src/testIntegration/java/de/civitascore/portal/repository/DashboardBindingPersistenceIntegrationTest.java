@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
+import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
 import jakarta.persistence.EntityManager;
 import jakarta.validation.ConstraintViolationException;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -121,5 +123,44 @@ class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegration
 
     dashboardRepository.saveAndFlush(first);
     assertThatCode(() -> dashboardRepository.saveAndFlush(second)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void findIdsDueForDashboardSyncRetry_mixedDataSets_returnsOnlyDueOnesWithoutSaga() {
+    Instant now = Instant.parse("2026-12-02T10:00:00Z");
+    DataSet due = newDataSet();
+    due.setDashboardAccessStale(true);
+    due.setDashboardSyncNextAttemptAt(now.minusSeconds(60));
+    DataSet later = newDataSet();
+    later.setDashboardAccessStale(true);
+    later.setDashboardSyncNextAttemptAt(now.plusSeconds(60));
+    DataSet sagaRunning = newDataSet();
+    sagaRunning.setDashboardAccessStale(true);
+    sagaRunning.setDashboardSyncNextAttemptAt(now.minusSeconds(60));
+    sagaRunning.setPendingSagaType(PendingSagaType.UPDATE);
+    DataSet gaveUp = newDataSet();
+    gaveUp.setDashboardAccessStale(true);
+    gaveUp.setDashboardSyncAttempts(11);
+    dataSetRepository.saveAllAndFlush(List.of(due, later, sagaRunning, gaveUp));
+
+    assertThat(dataSetRepository.findIdsDueForDashboardSyncRetry(now)).containsExactly(due.getId());
+  }
+
+  @Test
+  void markDashboardAccessStale_afterFailedSyncs_startsTheRetryFromZero() {
+    DataSet dataSet = newDataSet();
+    dataSet.setDashboardSyncAttempts(11);
+    dataSet.setDashboardSyncNextAttemptAt(Instant.parse("2026-12-02T10:00:00Z"));
+    dataSet.setDashboardSyncError("Superset unavailable");
+    dataSetRepository.saveAndFlush(dataSet);
+
+    dataSetRepository.markDashboardAccessStale(List.of(dataSet.getId()));
+    entityManager.clear();
+
+    DataSet loaded = dataSetRepository.findById(dataSet.getId()).orElseThrow();
+    assertThat(loaded.isDashboardAccessStale()).isTrue();
+    assertThat(loaded.getDashboardSyncAttempts()).isZero();
+    assertThat(loaded.getDashboardSyncNextAttemptAt()).isNull();
+    assertThat(loaded.getDashboardSyncError()).isEqualTo("Superset unavailable");
   }
 }

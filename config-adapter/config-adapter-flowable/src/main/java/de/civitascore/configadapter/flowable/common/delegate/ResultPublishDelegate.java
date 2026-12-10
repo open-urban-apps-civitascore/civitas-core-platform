@@ -96,8 +96,13 @@ public class ResultPublishDelegate extends AbstractSagaDelegate {
     if (supersetError == null) {
       supersetError = execution.getVariable("sync-superset_error");
     }
-    if (supersetError != null || execution.getVariable("ensure-readable-views_error") != null) {
+    if (supersetError == null) {
+      supersetError = execution.getVariable("ensure-readable-views_error");
+    }
+    if (supersetError != null) {
       results.put("dashboardSyncFailed", true);
+      // The portal keeps the error text and shows it with the dashboards.
+      results.put("dashboardSyncError", String.valueOf(supersetError));
     }
     // The delete saga goes on when its optional Superset step fails. The portal then keeps the
     // Superset ids of the deleted dataset and removes the objects with a cleanup saga.

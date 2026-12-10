@@ -299,6 +299,31 @@ class DatasetUpdateBpmnTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void update_supersetSyncFails_completedResultCarriesTheDashboardError() {
+    stubFrostSuccess();
+    stubApisixSuccess();
+    stubPipelineSuccess();
+    when(supersetHandler.handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type()))))
+        .thenReturn(
+            SagaCommandResult.failure("saga-test-123", "sync-superset", "Superset rejected it"));
+    Map<String, Object> variables = updateVariables(true, false, true);
+    variables.put("hasDashboards", true);
+
+    ProcessInstance instance =
+        runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    executeAllJobs();
+
+    assertProcessCompleted(instance.getId());
+    ArgumentCaptor<Map<String, Object>> results = ArgumentCaptor.forClass(Map.class);
+    verify(resultPublisher).publishCompleted(any(), results.capture());
+    assertEquals(true, results.getValue().get("dashboardSyncFailed"));
+    assertTrue(
+        String.valueOf(results.getValue().get("dashboardSyncError"))
+            .contains("Superset rejected it"));
+  }
+
+  @Test
   void shouldSyncDashboardsAfterTheLastCompensableStep() {
     stubFrostSuccess();
     stubApisixSuccess();

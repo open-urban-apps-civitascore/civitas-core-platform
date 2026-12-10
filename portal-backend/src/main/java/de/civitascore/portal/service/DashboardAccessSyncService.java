@@ -1,5 +1,6 @@
 package de.civitascore.portal.service;
 
+import de.civitascore.portal.configuration.DashboardSyncRetryProperties;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
@@ -11,6 +12,8 @@ import de.civitascore.portal.model.entity.Permission;
 import de.civitascore.portal.model.entity.Role;
 import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSetRepository;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -18,9 +21,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -44,8 +49,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * #syncIfStale(DataSet)} when that saga ends.
  *
  * <p>A saga that fails, or that completes with a failed dashboard step, did not bring the rights to
- * the engine. {@link #accessNotDelivered(DataSet)} then sets the mark again, so the next change of
- * dashboard rights or the end of the next saga of the dataset retries.
+ * the engine. {@link #accessNotDelivered(DataSet, String)} then sets the mark again, keeps the
+ * error text and plans a retry with exponential backoff ({@link DashboardSyncRetryProperties}). The
+ * scheduled job {@link #retryDueSyncs()} starts the retries. After the limit, the retry stops; the
+ * next change of the dataset, of its dashboards or of the dashboard rights starts again from zero.
+ * Several backend replicas can run the job: each retry locks the dataset row and starts a saga only
+ * when none is in flight, like {@link DashboardCleanupService}.
  */
 @Slf4j
 @Service
@@ -58,24 +67,54 @@ public class DashboardAccessSyncService {
 
   private static final Object RESOURCE_KEY = DashboardAccessSyncService.class;
 
+  /** Error text when the sync saga could not start; the log has the cause. */
+  static final String SYNC_NOT_STARTED = "The dashboard sync could not start.";
+
+  /** The longest error text that the dataset keeps. */
+  static final int MAX_ERROR_LENGTH = 2000;
+
   private final DataSetRepository dataSetRepository;
   private final DashboardRepository dashboardRepository;
   private final DataSetSagaPublisher sagaPublisher;
   private final TransactionTemplate transactionTemplate;
   private final TaskExecutor taskExecutor;
+  private final DashboardSyncRetryProperties retryProperties;
+  private final Clock clock;
 
+  @Autowired
   public DashboardAccessSyncService(
       DataSetRepository dataSetRepository,
       DashboardRepository dashboardRepository,
       DataSetSagaPublisher sagaPublisher,
       TransactionTemplate transactionTemplate,
       // The scheduler of @EnableScheduling is a TaskExecutor too; the syncs run on the executor.
-      @Qualifier(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME) TaskExecutor taskExecutor) {
+      @Qualifier(TaskExecutionAutoConfiguration.APPLICATION_TASK_EXECUTOR_BEAN_NAME) TaskExecutor taskExecutor,
+      DashboardSyncRetryProperties retryProperties) {
+    this(
+        dataSetRepository,
+        dashboardRepository,
+        sagaPublisher,
+        transactionTemplate,
+        taskExecutor,
+        retryProperties,
+        Clock.systemUTC());
+  }
+
+  DashboardAccessSyncService(
+      DataSetRepository dataSetRepository,
+      DashboardRepository dashboardRepository,
+      DataSetSagaPublisher sagaPublisher,
+      TransactionTemplate transactionTemplate,
+      TaskExecutor taskExecutor,
+      DashboardSyncRetryProperties retryProperties,
+      Clock clock) {
     this.dataSetRepository = dataSetRepository;
     this.dashboardRepository = dashboardRepository;
     this.sagaPublisher = sagaPublisher;
     this.transactionTemplate = transactionTemplate;
     this.taskExecutor = taskExecutor;
+    this.retryProperties = retryProperties;
+    this.clock = clock;
   }
 
   /** Registers the datasets covered by these assignments, if they carry dashboard rights. */
@@ -222,6 +261,7 @@ public class DashboardAccessSyncService {
     if (dataSet.getDataSetStatus() != DataSetStatus.AVAILABLE) {
       // No engine state yet; the release saga will carry the current rights.
       dataSet.setDashboardAccessStale(false);
+      dataSet.resetDashboardSyncRetry();
       dataSetRepository.save(dataSet);
       return;
     }
@@ -240,28 +280,109 @@ public class DashboardAccessSyncService {
       log.info("Dashboard access sync triggered for dataset {}", dataSet.getId());
     } catch (RuntimeException e) {
       // A dataset that cannot be published (e.g. a broken model reference) keeps the mark and its
-      // previous engine access lists; the end of its next saga retries.
+      // previous engine access lists; the scheduled retry tries again.
       dataSet.setPendingSagaType(null);
-      dataSet.setDashboardAccessStale(true);
-      dataSetRepository.save(dataSet);
       log.error("Dashboard access sync could not be triggered for dataset {}", dataSet.getId(), e);
+      accessNotDelivered(dataSet, SYNC_NOT_STARTED);
     }
   }
 
   /**
-   * Sets the mark again after a saga that did not bring the dashboard rights to the engine. Call it
-   * after {@link #syncIfStale(DataSet)}. It starts no saga, because an immediate retry repeats a
-   * failure that persists. A dataset that already has a new saga in flight needs no mark: that saga
-   * carries the current rights. Runs in the caller's transaction.
+   * Sets the mark again after a saga that did not bring the dashboard rights to the engine, keeps
+   * the error text and plans the next retry. Call it after {@link #syncIfStale(DataSet)}. It starts
+   * no saga, because an immediate retry repeats a failure that persists. A dataset that already has
+   * a new saga in flight needs no mark: that saga carries the current rights. A dataset whose retry
+   * is already planned keeps it. After the limit of retries, no retry is planned. Runs in the
+   * caller's transaction.
+   *
+   * @param error the error text of the failed saga or dashboard step, or null
    */
-  public void accessNotDelivered(DataSet dataSet) {
-    if (dataSet.getPendingSagaType() != null
-        || dataSet.isDashboardAccessStale()
-        || dataSet.getDataSetStatus() != DataSetStatus.AVAILABLE) {
+  public void accessNotDelivered(DataSet dataSet, String error) {
+    if (dataSet.getDataSetStatus() != DataSetStatus.AVAILABLE) {
       return;
     }
+    dataSet.setDashboardSyncError(truncate(error));
+    boolean retryPlanned =
+        dataSet.isDashboardAccessStale() && dataSet.getDashboardSyncNextAttemptAt() != null;
+    if (dataSet.getPendingSagaType() != null || retryPlanned) {
+      dataSetRepository.save(dataSet);
+      return;
+    }
+    int failed = dataSet.getDashboardSyncAttempts() + 1;
+    dataSet.setDashboardSyncAttempts(failed);
     dataSet.setDashboardAccessStale(true);
+    if (failed > retryProperties.maxAttempts()) {
+      dataSet.setDashboardSyncNextAttemptAt(null);
+      log.warn(
+          "Dashboard sync for dataset {} failed {} times in a row; no more retries. The next change"
+              + " of the dataset, its dashboards or the dashboard rights tries again",
+          dataSet.getId(),
+          failed);
+    } else {
+      Instant next = Instant.now(clock).plus(retryProperties.delayAfter(failed));
+      dataSet.setDashboardSyncNextAttemptAt(next);
+      log.info(
+          "Dashboard sync for dataset {} failed; retry {} of {} at {}",
+          dataSet.getId(),
+          failed,
+          retryProperties.maxAttempts(),
+          next);
+    }
     dataSetRepository.save(dataSet);
-    log.info("Dashboard access for dataset {} waits for a retry", dataSet.getId());
+  }
+
+  /**
+   * Clears the retry state after a saga that brought the dashboards and their rights to the engine.
+   * Runs in the caller's transaction; the caller saves the dataset.
+   */
+  public void accessDelivered(DataSet dataSet) {
+    dataSet.resetDashboardSyncRetry();
+    dataSet.setDashboardSyncError(null);
+  }
+
+  /** Starts the dashboard syncs whose scheduled retry is due, each in its own transaction. */
+  @Scheduled(
+      initialDelayString = "${saga.dashboard-sync-retry.poll-interval:PT30S}",
+      fixedDelayString = "${saga.dashboard-sync-retry.poll-interval:PT30S}")
+  public void retryDueSyncs() {
+    Instant now = Instant.now(clock);
+    for (UUID datasetId : dataSetRepository.findIdsDueForDashboardSyncRetry(now)) {
+      try {
+        transactionTemplate.executeWithoutResult(status -> retryIfDue(datasetId, now));
+      } catch (RuntimeException e) {
+        // The next run tries again; one broken dataset must not stop the others.
+        log.error("Dashboard sync retry could not start for dataset {}", datasetId, e);
+      }
+    }
+  }
+
+  private void retryIfDue(UUID datasetId, Instant now) {
+    // Lock before reading: another replica may run the same retry at the same time.
+    dataSetRepository.lockAndReadPendingSagaType(datasetId);
+    DataSet dataSet = dataSetRepository.findById(datasetId).orElse(null);
+    if (dataSet == null || !isRetryDue(dataSet, now)) {
+      return;
+    }
+    dataSet.setDashboardSyncNextAttemptAt(null);
+    log.info(
+        "Dashboard sync retry {} of {} for dataset {}",
+        dataSet.getDashboardSyncAttempts(),
+        retryProperties.maxAttempts(),
+        datasetId);
+    syncIfStale(dataSet);
+  }
+
+  static boolean isRetryDue(DataSet dataSet, Instant now) {
+    return dataSet.isDashboardAccessStale()
+        && dataSet.getPendingSagaType() == null
+        && dataSet.getDashboardSyncNextAttemptAt() != null
+        && !dataSet.getDashboardSyncNextAttemptAt().isAfter(now);
+  }
+
+  private static String truncate(String error) {
+    if (error == null || error.length() <= MAX_ERROR_LENGTH) {
+      return error;
+    }
+    return error.substring(0, MAX_ERROR_LENGTH);
   }
 }

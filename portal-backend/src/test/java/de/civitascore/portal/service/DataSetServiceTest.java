@@ -926,6 +926,26 @@ class DataSetServiceTest {
     }
 
     @Test
+    void updateReleasedMeta_failedDashboardSyncsBefore_startsTheRetryFromZero() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.getNamedApis().forEach(api -> api.setStandard(ApiStandard.OWS));
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setProvisioned(true);
+      ds.setDashboardSyncAttempts(11);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      DataSetMetaInputDTO input = new DataSetMetaInputDTO();
+      input.setName("updated name");
+
+      DataSet result = createService().updateReleasedMeta(id, input);
+
+      assertThat(result.getPendingSagaType()).isEqualTo(PendingSagaType.UPDATE);
+      assertThat(result.getDashboardSyncAttempts()).isZero();
+      assertThat(result.getDashboardSyncNextAttemptAt()).isNull();
+    }
+
+    @Test
     @DisplayName("rejects duplicate named-API slugs with a business 400 (not a DB 500)")
     void rejectsDuplicateNamedApiSlugs() {
       // Two named APIs sharing a slug must be rejected up front; otherwise both reach the DB unique
@@ -1906,7 +1926,7 @@ class DataSetServiceTest {
 
       InOrder order = inOrder(dashboardAccessSyncService);
       order.verify(dashboardAccessSyncService).syncIfStale(ds);
-      order.verify(dashboardAccessSyncService).accessNotDelivered(ds);
+      order.verify(dashboardAccessSyncService).accessNotDelivered(eq(ds), any());
     }
 
     @Test
@@ -1920,7 +1940,43 @@ class DataSetServiceTest {
 
       createService().handleSagaCompleted(id, sagaResult(id, false));
 
-      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any(), any());
+      verify(dashboardAccessSyncService).accessDelivered(ds);
+    }
+
+    @Test
+    void handleSagaCompleted_dashboardStepFailed_passesTheErrorOfTheStep() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.DASHBOARD_SYNC);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      SagaResultPayload failed = sagaResult(id, true);
+      SagaResultPayload withError =
+          new SagaResultPayload(
+              failed.datasetId(),
+              failed.projectId(),
+              failed.baseUrl(),
+              failed.projectDeleted(),
+              failed.routeIds(),
+              failed.serviceId(),
+              failed.publicUrl(),
+              failed.pipelineIds(),
+              failed.failedStep(),
+              failed.error(),
+              failed.compensated(),
+              failed.pipelineStatus(),
+              failed.dashboards(),
+              failed.dashboardSyncFailed(),
+              failed.sagaId(),
+              failed.dashboardCleanupFailed(),
+              failed.ngsiLdSlug(),
+              "Superset unavailable");
+
+      createService().handleSagaCompleted(id, withError);
+
+      verify(dashboardAccessSyncService).accessNotDelivered(ds, "Superset unavailable");
+      verify(dashboardAccessSyncService, never()).accessDelivered(any());
     }
 
     private SagaResultPayload sagaResult(UUID id, boolean dashboardSyncFailed) {
@@ -2613,7 +2669,7 @@ class DataSetServiceTest {
       assertThat(ds.getPipelineIds()).containsExactly("pipe-1");
       assertThat(ds.getServiceId()).isEqualTo("svc-1");
       assertThat(ds.getProjectId()).isEqualTo("proj-1");
-      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any(), any());
     }
 
     @Test
@@ -2958,7 +3014,7 @@ class DataSetServiceTest {
 
       InOrder order = inOrder(dashboardAccessSyncService);
       order.verify(dashboardAccessSyncService).syncIfStale(ds);
-      order.verify(dashboardAccessSyncService).accessNotDelivered(ds);
+      order.verify(dashboardAccessSyncService).accessNotDelivered(eq(ds), any());
     }
 
     @Test
@@ -2971,7 +3027,7 @@ class DataSetServiceTest {
 
       createService().handleSagaFailed(id, "update-route", "APISIX timeout", false, false);
 
-      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any(), any());
       verify(dashboardRepository, never()).findByDataSetId(any());
     }
 
@@ -2989,7 +3045,7 @@ class DataSetServiceTest {
 
       assertThat(dashboard.isSyncFailed()).isTrue();
       assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
-      verify(dashboardAccessSyncService).accessNotDelivered(ds);
+      verify(dashboardAccessSyncService).accessNotDelivered(ds, "update-pipelines: NiFi down");
     }
 
     @Test
@@ -3009,7 +3065,7 @@ class DataSetServiceTest {
       assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
       InOrder order = inOrder(dashboardAccessSyncService);
       order.verify(dashboardAccessSyncService).syncIfStale(ds);
-      order.verify(dashboardAccessSyncService).accessNotDelivered(ds);
+      order.verify(dashboardAccessSyncService).accessNotDelivered(eq(ds), any());
     }
 
     @Test
@@ -3023,7 +3079,7 @@ class DataSetServiceTest {
       createService().handleSagaFailed(id, "create-route", "APISIX down", true, true);
 
       verify(dashboardRepository, never()).findByDataSetId(any());
-      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any(), any());
     }
 
     @Test

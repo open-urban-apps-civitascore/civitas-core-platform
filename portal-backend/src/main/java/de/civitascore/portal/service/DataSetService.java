@@ -625,6 +625,8 @@ public class DataSetService
 
     if (startsUpdateSaga(updated)) {
       updated.setPendingSagaType(PendingSagaType.UPDATE);
+      // A change of the dataset starts the retry of a failed dashboard sync again from zero.
+      updated.resetDashboardSyncRetry();
       updated = dataSetRepository.save(updated);
       sagaPublisher.publishUpdateRequested(updated, previousPipelines);
     }
@@ -774,6 +776,7 @@ public class DataSetService
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setPendingSagaType(PendingSagaType.CREATE);
+    dataSet.resetDashboardSyncRetry();
     DataSet saved = dataSetRepository.save(dataSet);
 
     sagaPublisher.publishCreateRequested(saved);
@@ -1117,6 +1120,7 @@ public class DataSetService
       // The saga carried the pending dashboard deletions; only a failed dashboard sync keeps them.
       if (!Boolean.TRUE.equals(result.dashboardSyncFailed())) {
         dataSet.setDeletedDashboardIds(null);
+        dashboardAccessSyncService.accessDelivered(dataSet);
       }
     }
 
@@ -1125,7 +1129,7 @@ public class DataSetService
     // A change of dashboard rights that waited for this saga starts its update now.
     dashboardAccessSyncService.syncIfStale(dataSet);
     if (syncsDashboards(pendingType) && Boolean.TRUE.equals(result.dashboardSyncFailed())) {
-      dashboardAccessSyncService.accessNotDelivered(dataSet);
+      dashboardAccessSyncService.accessNotDelivered(dataSet, result.dashboardSyncError());
     }
   }
 
@@ -1245,7 +1249,8 @@ public class DataSetService
     // A change of dashboard rights that waited for this saga starts its sync now.
     dashboardAccessSyncService.syncIfStale(dataSet);
     if (dashboardsNotDelivered) {
-      dashboardAccessSyncService.accessNotDelivered(dataSet);
+      dashboardAccessSyncService.accessNotDelivered(
+          dataSet, failedStep == null ? error : failedStep + ": " + error);
     }
   }
 

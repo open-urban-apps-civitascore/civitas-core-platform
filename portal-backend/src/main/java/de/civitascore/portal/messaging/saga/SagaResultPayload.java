@@ -39,9 +39,50 @@ public record SagaResultPayload(
     // objects of the deleted dataset.
     Boolean dashboardCleanupFailed,
     // SAGA_COMPLETED of a release: the slug of the released NGSI_LD named API
-    String ngsiLdSlug) {
+    String ngsiLdSlug,
+    // SAGA_COMPLETED with dashboardSyncFailed: the error text of the failed dashboard step
+    String dashboardSyncError) {
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record DashboardResult(String dashboardId, String externalDashboardId) {}
+
+  public SagaResultPayload(
+      String datasetId,
+      String projectId,
+      String baseUrl,
+      Boolean projectDeleted,
+      Map<String, String> routeIds,
+      String serviceId,
+      String publicUrl,
+      List<String> pipelineIds,
+      String failedStep,
+      String error,
+      Boolean compensated,
+      Map<String, Object> pipelineStatus,
+      List<DashboardResult> dashboards,
+      Boolean dashboardSyncFailed,
+      String sagaId,
+      Boolean dashboardCleanupFailed,
+      String ngsiLdSlug) {
+    this(
+        datasetId,
+        projectId,
+        baseUrl,
+        projectDeleted,
+        routeIds,
+        serviceId,
+        publicUrl,
+        pipelineIds,
+        failedStep,
+        error,
+        compensated,
+        pipelineStatus,
+        dashboards,
+        dashboardSyncFailed,
+        sagaId,
+        dashboardCleanupFailed,
+        ngsiLdSlug,
+        null);
+  }
 
   public SagaResultPayload(
       String datasetId,
