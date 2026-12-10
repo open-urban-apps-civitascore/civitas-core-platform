@@ -29,6 +29,7 @@ mock_config := {
 	"dataset_pool_membership_url": "http://test-authz-repo:8091/api/v1/dataset-pool",
 	"datasource_structure_version_url": "http://test-authz-repo:8091/api/v1/datasource-structure-version",
 	"structure_version_url": "http://test-authz-repo:8091/api/v1/structure-version",
+	"dashboard_dataset_url": "http://test-authz-repo:8091/api/v1/dashboard-dataset",
 }
 
 # =============================================================================

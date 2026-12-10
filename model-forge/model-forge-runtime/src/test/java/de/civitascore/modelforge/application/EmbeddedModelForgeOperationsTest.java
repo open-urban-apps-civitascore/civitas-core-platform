@@ -402,6 +402,32 @@ class EmbeddedModelForgeOperationsTest {
         verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
     }
 
+    private static final ArtifactId DASHBOARD =
+        new ArtifactId("urn:core:platform:civitas:dashboard:common:7c1d4d2e-5a3b-8c4f-9e6a-1b2c3d4e5f60");
+
+    @Test
+    void linkingADashboardADifferentDataSetHoldsIsRefused() {
+        manifestExists();
+        when(registry.fetch(DASHBOARD.value())).thenReturn(Optional.of(mapper.createObjectNode()));
+        when(registry.dataSetMemberships(DASHBOARD.value())).thenReturn(List.of(THEIRS));
+
+        assertThatThrownBy(() -> operations.linkToDataSet(MINE, DASHBOARD))
+            .isInstanceOf(ValidationFailedException.class)
+            .hasMessageNotContaining(THEIRS);
+        verify(registry, never()).storeDataSet(anyString(), any(), any(VersionAssignment.class));
+    }
+
+    @Test
+    void linkingADashboardOnlyItsOwnDataSetHoldsIsAllowed() {
+        manifestExists();
+        when(registry.fetch(DASHBOARD.value())).thenReturn(Optional.of(mapper.createObjectNode()));
+        when(registry.dataSetMemberships(DASHBOARD.value())).thenReturn(List.of(MINE.value()));
+
+        operations.linkToDataSet(MINE, DASHBOARD);
+
+        verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
+    }
+
     @Test
     void linkingADataSinkADifferentDataSetHoldsIsAllowed() {
         var sink = new ArtifactId("urn:core:platform:civitas:datasink:common:a18ebf5b-e74f-8a45-ac85-f72d87f3935f");
@@ -409,8 +435,8 @@ class EmbeddedModelForgeOperationsTest {
 
         operations.linkToDataSet(MINE, sink);
 
-        // The one-Data-Set rule is the Mapping's alone: every other kind has a record and rights of
-        // its own, so sharing one discloses nothing.
+        // The one-Data-Set rule is for Mappings and Dashboards only: every other kind has a record
+        // and rights of its own, so sharing one discloses nothing.
         verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
     }
 

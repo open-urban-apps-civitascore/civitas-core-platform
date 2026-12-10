@@ -222,7 +222,7 @@ public class FlowableTriggerConsumer {
     variables.remove("sagaType");
     variables.computeIfAbsent("sagaId", k -> UUID.randomUUID().toString());
     // Always derive — never trust external payload for these control flags
-    variables.put("hasPipelines", deriveHasPipelines(trigger));
+    variables.put("hasPipelines", hasNonEmptyList(trigger, "dataPipelines", "pipelineIds"));
     // A POSTGIS sink gates the GeoServer branch (GeoServer publishes it via a PostGIS datastore); a
     // FROST sink gates FROST provisioning. FROST teardown in the delete saga is deliberately
     // ungated: it keys on the recorded project id, so removing the sink first cannot orphan the
@@ -242,7 +242,18 @@ public class FlowableTriggerConsumer {
         "hasPendingFrostSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_FROST));
     variables.put(
         "hasPendingNgsiLdSink", hasDataSinkOfType(trigger, PENDING_SINKS, DATASINK_TYPE_NGSI_LD));
-    variables.put("hasLayers", deriveHasLayers(trigger));
+    // Gates the conditional layer-provisioning step within the GeoServer branch.
+    variables.put("hasLayers", hasNonEmptyList(trigger, "layers"));
+    // Run Superset when dashboards need to be synced or removed: deleting the last dashboard leaves
+    // dashboards empty but still requires the Superset cleanup step. A delete also needs Superset
+    // cleanup when the dashboard row was removed earlier but datasets registered for a FROST or
+    // PostGIS sink still exist.
+    variables.put(
+        "hasDashboards",
+        hasNonEmptyList(trigger, "dashboards", "dashboardIds", "deletedDashboardIds")
+            || (SagaType.DATASET_DELETE == sagaType
+                && (hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_POSTGIS)
+                    || hasDataSinkOfType(trigger, SINKS, DATASINK_TYPE_FROST))));
 
     ProcessInstance instance =
         runtimeService.startProcessInstanceByKey(processKey, businessKey, variables);
@@ -262,17 +273,14 @@ public class FlowableTriggerConsumer {
             new OffsetAndMetadata(record.offset() + 1)));
   }
 
-  /**
-   * Derives the hasPipelines flag from the trigger payload: true if dataPipelines or pipelineIds is
-   * a non-empty list.
-   */
-  private static boolean deriveHasPipelines(Map<String, Object> trigger) {
-    Object dataPipelines = trigger.get("dataPipelines");
-    if (dataPipelines instanceof List<?> list && !list.isEmpty()) {
-      return true;
+  /** True if at least one of the given fields of the trigger is a non-empty list. */
+  private static boolean hasNonEmptyList(Map<String, Object> trigger, String... fields) {
+    for (String field : fields) {
+      if (trigger.get(field) instanceof List<?> list && !list.isEmpty()) {
+        return true;
+      }
     }
-    Object pipelineIds = trigger.get("pipelineIds");
-    return pipelineIds instanceof List<?> idList && !idList.isEmpty();
+    return false;
   }
 
   /**
@@ -292,13 +300,5 @@ public class FlowableTriggerConsumer {
     return trigger.get("namedApis") instanceof List<?> apis
         && apis.stream()
             .anyMatch(api -> api instanceof Map<?, ?> map && standard.equals(map.get("standard")));
-  }
-
-  /**
-   * Derives the hasLayers flag from the trigger payload: true if {@code layers} is a non-empty
-   * list. Gates the conditional layer-provisioning step within the GeoServer branch.
-   */
-  private static boolean deriveHasLayers(Map<String, Object> trigger) {
-    return trigger.get("layers") instanceof List<?> layers && !layers.isEmpty();
   }
 }

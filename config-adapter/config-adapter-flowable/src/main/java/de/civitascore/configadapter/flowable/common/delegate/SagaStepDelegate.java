@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.flowable.common.engine.api.delegate.Expression;
 import org.flowable.engine.delegate.BpmnError;
 import org.flowable.engine.delegate.DelegateExecution;
@@ -44,14 +45,37 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
 
   private static final Logger LOG = LoggerFactory.getLogger(SagaStepDelegate.class);
   private static final String TYPE_STEP_COMPLETED = "STEP_COMPLETED";
+  private static final int MAX_ATTEMPTS = 4;
+
+  /**
+   * Process variable with the ids of the steps that completed. The failure result reads it to tell
+   * whether the dashboard step ran, see {@link ResultPublishDelegate}.
+   */
+  static final String COMPLETED_STEPS = "_completedSteps";
 
   private static final Set<String> INTERNAL_VARIABLE_PREFIXES =
       Set.of("compensationData_", "compensationError_");
 
   private static final Set<String> INTERNAL_VARIABLE_NAMES =
-      Set.of("compensationErrors", "failedStep", "sagaError", "_resultKeys");
+      Set.of("compensationErrors", "failedStep", "sagaError", "_resultKeys", COMPLETED_STEPS);
+
+  /**
+   * {@code "true"} for an optional step: its failure is recorded as {@code <stepId>_error} and
+   * routed through the step's error boundary, but it does not become the saga error, so the saga
+   * still ends successfully. Optional steps are, for example, the Superset steps: the dataset works
+   * without dashboards.
+   */
+  private Expression optional;
 
   private Expression skipWithoutHandler;
+
+  public void setOptional(Expression optional) {
+    this.optional = optional;
+  }
+
+  public void setSkipWithoutHandler(Expression skipWithoutHandler) {
+    this.skipWithoutHandler = skipWithoutHandler;
+  }
 
   @Override
   @SuppressWarnings("PMD.CloseResource") // Handler lifecycle managed by ServiceLoader, not callers
@@ -100,8 +124,41 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
         Encode.forJava(adapter),
         Encode.forJava(op));
 
-    SagaCommandResult result = handler.handle(command);
+    SagaCommandResult result = executeWithRetry(handler, command);
+    if (result == null) {
+      recordFailureAndThrow(execution, step, "Saga handler returned no result");
+    }
     handleResult(execution, result, step);
+  }
+
+  /**
+   * Runs the step and repeats it while the handler reports a transient failure ({@link
+   * SagaCommandResult#retryable()}), with a short exponential back-off (250 ms, 500 ms, 1 s). Any
+   * other failure is returned immediately, so validation errors fail the saga without delay.
+   */
+  private SagaCommandResult executeWithRetry(
+      SagaCommandHandler handler, SagaCommandMessage command) {
+    SagaCommandResult result = null;
+    for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      result = handler.handle(command);
+      if (result == null || !result.retryable() || attempt == MAX_ATTEMPTS) {
+        return result;
+      }
+      LOG.warn(
+          "Retrying saga step after a transient failure: sagaId={}, step={}, attempt={}/{}",
+          Encode.forJava(command.sagaId()),
+          Encode.forJava(command.stepId()),
+          attempt + 1,
+          MAX_ATTEMPTS);
+      try {
+        TimeUnit.MILLISECONDS.sleep(250L << (attempt - 1));
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return SagaCommandResult.failure(
+            command.sagaId(), command.stepId(), "Saga step retry interrupted");
+      }
+    }
+    return result;
   }
 
   @SuppressWarnings("unchecked")
@@ -119,13 +176,19 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
       if (result.compensationData() != null && !result.compensationData().isEmpty()) {
         execution.setVariable("compensationData_" + step, result.compensationData());
       }
+      Set<String> completedSteps = (Set<String>) execution.getVariable(COMPLETED_STEPS);
+      completedSteps = completedSteps == null ? new HashSet<>() : new HashSet<>(completedSteps);
+      completedSteps.add(step);
+      execution.setVariable(COMPLETED_STEPS, (Object) completedSteps);
       LOG.info(
           "Saga step completed: sagaId={}, step={}",
           Encode.forJava(result.sagaId()),
           Encode.forJava(step));
     } else {
       if (result.resultData() != null) {
-        result.resultData().forEach(execution::setVariable);
+        result.resultData().entrySet().stream()
+            .filter(entry -> !SagaCommandResult.RETRYABLE_KEY.equals(entry.getKey()))
+            .forEach(entry -> execution.setVariable(entry.getKey(), entry.getValue()));
       }
       recordFailureAndThrow(execution, step, result.error());
     }
@@ -137,12 +200,20 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
    * handler-reported failures and for a missing (conditional) handler.
    */
   private void recordFailureAndThrow(DelegateExecution execution, String step, String error) {
+    execution.setVariable(step + "_error", error);
+    if (optional != null && "true".equals(resolveString(optional, execution))) {
+      LOG.warn(
+          "Optional saga step failed, the saga continues: datasetId={}, step={}, error={}",
+          Encode.forJava(String.valueOf(execution.getVariable("datasetId"))),
+          Encode.forJava(step),
+          Encode.forJava(error));
+      throw new BpmnError("STEP_FAILED", error);
+    }
     LOG.error(
         "Saga step failed: datasetId={}, step={}, error={}",
         Encode.forJava(String.valueOf(execution.getVariable("datasetId"))),
         Encode.forJava(step),
         Encode.forJava(error));
-    execution.setVariable(step + "_error", error);
     // Only record the FIRST failure — subsequent failures in best-effort delete don't overwrite
     if (execution.getVariable("sagaError") == null) {
       execution.setVariable("failedStep", step);
@@ -182,9 +253,5 @@ public class SagaStepDelegate extends AbstractAdapterCallDelegate {
       }
     }
     return true;
-  }
-
-  public void setSkipWithoutHandler(Expression skipWithoutHandler) {
-    this.skipWithoutHandler = skipWithoutHandler;
   }
 }

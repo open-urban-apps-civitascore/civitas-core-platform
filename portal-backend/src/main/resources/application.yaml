@@ -175,6 +175,13 @@ civitas:
     # NGSI-LD Data storages and named APIs. Off by default; switch on only with an NGSI-LD broker.
     enabled: ${CIVITAS_NGSILD_ENABLED:false}
 
+# Dataset sagas
+saga:
+  # Interval of the retry of dashboard cleanups: the removal of dashboard-service objects of deleted
+  # datasets after the dashboard step of their delete saga failed. A cleanup saga without a result
+  # after one interval counts as lost and starts again.
+  dashboard-cleanup-interval: PT15M
+
 # Dataset staging and release
 dataset:
   closure-validation:

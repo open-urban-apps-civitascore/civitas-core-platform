@@ -376,6 +376,30 @@ class CoreSchemaValidatorTest {
             """)).isNotEmpty();
     }
 
+    @Test
+    @DisplayName("A DataSet manifest with a static name is accepted")
+    void dataSetWithStaticNameIsAccepted() {
+        assertThat(validate(ArtifactKind.DATA_SET, """
+            {
+              "$schema": "https://civitasconnect.digital/core-dataset/v1",
+              "id": "urn:core:platform:civitas:dataset:common:b365d0f3-0500-89b2-959e-4446fe69850f:1.0.0",
+              "staticName": "temperature_readings_4446fe69"
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A DataSet manifest with a static name that is not a SQL schema name is rejected")
+    void dataSetWithInvalidStaticNameIsRejected() {
+        assertThat(validate(ArtifactKind.DATA_SET, """
+            {
+              "$schema": "https://civitasconnect.digital/core-dataset/v1",
+              "id": "urn:core:platform:civitas:dataset:common:b365d0f3-0500-89b2-959e-4446fe69850f:1.0.0",
+              "staticName": "Temperature Readings"
+            }
+            """)).isNotEmpty();
+    }
+
     // ── DataStructure ───────────────────────────────────────────────────────────
 
     @Test
@@ -514,6 +538,67 @@ class CoreSchemaValidatorTest {
               "entityType": "1-invalid"
             }
             """)).isNotEmpty();
+    }
+
+    // ── Dashboard ───────────────────────────────────────────────────────────────
+
+    private static final String DASHBOARD_ID =
+        "urn:core:platform:civitas:dashboard:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0";
+
+    @Test
+    @DisplayName("A current Dashboard without the release flag is accepted")
+    void dashboardWithoutReleaseFlagIsAccepted() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic",
+              "standaloneMode": 1,
+              "showFilters": true,
+              "filterExpansion": "DEFAULT"
+            }
+            """.formatted(DASHBOARD_ID))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Dashboard without display options is accepted")
+    void dashboardWithoutDisplayOptionsIsAccepted() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic"
+            }
+            """.formatted(DASHBOARD_ID))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Dashboard with an invalid display option is rejected")
+    void dashboardWithInvalidDisplayOptionIsRejected() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic",
+              "standaloneMode": 4
+            }
+            """.formatted(DASHBOARD_ID))).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("A Dashboard version stored with the deprecated release flag stays valid")
+    void legacyDashboardWithReleaseFlagIsAccepted() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic",
+              "released": true,
+              "standaloneMode": 1,
+              "showFilters": true,
+              "filterExpansion": "DEFAULT"
+            }
+            """.formatted(DASHBOARD_ID))).isEmpty();
     }
 
     private List<Diagnostic> validate(ArtifactKind kind, String document) {

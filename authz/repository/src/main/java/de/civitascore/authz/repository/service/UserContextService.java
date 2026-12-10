@@ -10,7 +10,9 @@ import de.civitascore.portal.model.entity.Permission;
 import de.civitascore.portal.model.entity.Role;
 import de.civitascore.portal.model.entity.User;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.owasp.encoder.Encode;
@@ -70,12 +72,22 @@ public class UserContextService {
         .build();
   }
 
+  /**
+   * Permissions that include other permissions. {@code DATASET_DASHBOARD_UPDATE} includes viewing
+   * (authorization data model), so a role that only carries the update right can still read
+   * dashboards. Adding the implied names here keeps every PEP (portal routes, dashboard service)
+   * consistent.
+   */
+  private static final Map<String, List<String>> IMPLIED_PERMISSIONS =
+      Map.of("DATASET_DASHBOARD_UPDATE", List.of("DATASET_DASHBOARD_READ"));
+
   private AssignmentContext mapAssignmentContext(Assignment assignment) {
     Role role = assignment.getRole();
     List<String> permissionNames =
         role == null || role.getPermissions() == null
             ? List.of()
-            : role.getPermissions().stream().map(Permission::getName).sorted().toList();
+            : withImpliedPermissions(
+                role.getPermissions().stream().map(Permission::getName).toList());
 
     return AssignmentContext.builder()
         .roleId(role != null ? role.getId() : null)
@@ -85,5 +97,13 @@ public class UserContextService {
         .scopeId(assignment.getScope() != null ? assignment.getScope().getId().toString() : null)
         .permissions(permissionNames)
         .build();
+  }
+
+  private static List<String> withImpliedPermissions(List<String> names) {
+    TreeSet<String> effective = new TreeSet<>(names);
+    for (String name : names) {
+      effective.addAll(IMPLIED_PERMISSIONS.getOrDefault(name, List.of()));
+    }
+    return List.copyOf(effective);
   }
 }

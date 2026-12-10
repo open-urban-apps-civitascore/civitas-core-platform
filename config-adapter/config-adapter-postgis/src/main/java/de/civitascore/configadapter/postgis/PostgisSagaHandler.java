@@ -16,6 +16,7 @@ import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
 import de.civitascore.configadapter.model.dataset.DataStructureSchema;
+import de.civitascore.configadapter.model.dataset.DatasetSchemaNames;
 import de.civitascore.configadapter.model.dataset.WorkspaceNames;
 import de.civitascore.configadapter.model.postgis.ColumnConfig;
 import de.civitascore.configadapter.model.postgis.DbRoleConfig;
@@ -168,6 +169,7 @@ public class PostgisSagaHandler implements SagaCommandHandler {
         case "CREATE_ROLE" -> createRole(command);
         case "DROP_ROLE" -> dropRole(command, compensation);
         case "PROVISION_SINK" -> provisionSink(command);
+        case "ENSURE_READABLE_VIEWS" -> ensureReadableViews(command);
         case "DEPROVISION_SINK" -> deprovisionSink(command, compensation);
         case "UNPROVISION_SINKS" -> unprovisionSinks(command);
         default -> unknownOperation(command, compensation);
@@ -238,6 +240,7 @@ public class PostgisSagaHandler implements SagaCommandHandler {
     List<SinkSpec> sinks = parseSinks(command, SINKS, true);
     List<Map<String, Object>> provisioned = new ArrayList<>();
     String schema = datasetSchemaName(command);
+    String readableSchema = readableDatasetSchemaName(command);
     List<String> createdTables = new ArrayList<>();
     AtomicBoolean createdSchema = new AtomicBoolean();
     ddl.runDdl(
@@ -251,6 +254,7 @@ public class PostgisSagaHandler implements SagaCommandHandler {
             }
             // createTable already emits CREATE SCHEMA for the table's schema.
             statements.addAll(dialect().createTable(table));
+            addReadableView(statements, readableSchema, table);
             if (sink.role() != null) {
               String password = ddl.resolvePassword(sink.role().getPassword());
               statements.addAll(dialect().createRole(sink.role(), password));
@@ -291,27 +295,68 @@ public class PostgisSagaHandler implements SagaCommandHandler {
     }
   }
 
+  private SagaCommandResult ensureReadableViews(SagaCommandMessage command) throws SQLException {
+    String readableSchema = readableDatasetSchemaName(command);
+    if (readableSchema == null || datasetSchemaName(command) == null) {
+      throw new IllegalArgumentException("Dataset identity is required to create readable views");
+    }
+    List<String> statements = new ArrayList<>();
+    for (SinkSpec sink : parseSinks(command, SINKS, false)) {
+      addReadableView(statements, readableSchema, sink.table());
+    }
+    ddl.runDdl(statements, false, false);
+    return done(command, false);
+  }
+
+  private void addReadableView(List<String> statements, String readableSchema, TableConfig table) {
+    if (readableSchema == null) {
+      return;
+    }
+    String alias = dialect().quoteIdent(readableSchema);
+    String sourceSchema = dialect().quoteIdent(table.getSchema());
+    String tableName = dialect().quoteIdent(table.getName());
+    String view = alias + "." + tableName;
+    statements.add("CREATE SCHEMA IF NOT EXISTS " + alias);
+    // PostgreSQL expands SELECT * when it creates the view, and CREATE OR REPLACE VIEW cannot drop,
+    // rename or reorder columns. Drop and create the view in the same transaction, so that it
+    // always shows the current columns of the table and readers never see it missing.
+    statements.add("DROP VIEW IF EXISTS " + view);
+    statements.add("CREATE VIEW " + view + " AS SELECT * FROM " + sourceSchema + "." + tableName);
+    if (ddl.trinoReaderRole() != null && !ddl.trinoReaderRole().isBlank()) {
+      String readerRole = dialect().quoteIdent(ddl.trinoReaderRole());
+      statements.add("GRANT USAGE ON SCHEMA " + alias + " TO " + readerRole);
+      statements.add("GRANT SELECT ON " + view + " TO " + readerRole);
+    }
+  }
+
   private SagaCommandResult deprovisionSink(SagaCommandMessage command, boolean compensation)
       throws SQLException {
     List<SinkSpec> sinks = parseSinks(command, SINKS, false);
     ProvisionedByThisSaga createdBySaga =
         compensation ? ProvisionedByThisSaga.from(command.payload()) : null;
+    String readableSchema = readableDatasetSchemaName(command);
     List<String> statements = new ArrayList<>();
     Set<String> schemasToDrop = new LinkedHashSet<>();
+    boolean keptSink = false;
     for (SinkSpec sink : sinks) {
       if (createdBySaga != null && !createdBySaga.tables().contains(sink.table().getName())) {
         logger.info(
             "PostGIS table {} predates this saga, keeping it and its data, saga={}",
             Encode.forJava(sink.table().qualifiedName()),
             Encode.forJava(command.sagaId()));
+        keptSink = true;
         continue;
       }
-      statements.addAll(dropSinkObjects(sink));
+      statements.addAll(dropSinkObjects(sink, readableSchema));
       if (sink.hasDroppableSchema() && (createdBySaga == null || createdBySaga.schema())) {
         schemasToDrop.add(sink.schema().getName());
       }
     }
     statements.addAll(dropSchemasAfterTheirTables(schemasToDrop));
+    // A kept table keeps its view, so the readable schema is not empty and must stay.
+    if (!keptSink) {
+      statements.addAll(dropReadableSchema(readableSchema));
+    }
     ddl.runDdl(statements, false, true);
 
     logger.info("PostGIS sink(s) deprovisioned, saga={}", Encode.forJava(command.sagaId()));
@@ -326,6 +371,7 @@ public class PostgisSagaHandler implements SagaCommandHandler {
                 .map(sink -> stringValue(mapValue(sink, "configuration"), "tableName"))
                 .toList());
     boolean activeSinkRemains = !activeTables.isEmpty();
+    String readableSchema = readableDatasetSchemaName(command);
     List<String> statements = new ArrayList<>();
     Set<String> schemasToDrop = new LinkedHashSet<>();
     for (SinkSpec sink : pendingSinks) {
@@ -336,12 +382,15 @@ public class PostgisSagaHandler implements SagaCommandHandler {
             Encode.forJava(command.sagaId()));
         continue;
       }
-      statements.addAll(dropSinkObjects(sink));
+      statements.addAll(dropSinkObjects(sink, readableSchema));
       if (!activeSinkRemains && sink.hasDroppableSchema()) {
         schemasToDrop.add(sink.schema().getName());
       }
     }
     statements.addAll(dropSchemasAfterTheirTables(schemasToDrop));
+    if (!activeSinkRemains) {
+      statements.addAll(dropReadableSchema(readableSchema));
+    }
     ddl.runDdl(statements, false, true);
 
     logger.info(
@@ -352,13 +401,34 @@ public class PostgisSagaHandler implements SagaCommandHandler {
     return done(command, false);
   }
 
-  private List<String> dropSinkObjects(SinkSpec sink) {
+  /**
+   * Drops a sink's role, its view in the readable schema and its table. The view goes before the
+   * table, because DROP TABLE without CASCADE fails while a view depends on the table.
+   */
+  private List<String> dropSinkObjects(SinkSpec sink, String readableSchema) {
     List<String> statements = new ArrayList<>();
     if (sink.role() != null) {
       statements.addAll(dialect().dropRole(sink.role()));
     }
+    if (readableSchema != null) {
+      statements.add(
+          "DROP VIEW IF EXISTS "
+              + dialect().quoteIdent(readableSchema)
+              + "."
+              + dialect().quoteIdent(sink.table().getName()));
+    }
     statements.addAll(dialect().dropTable(sink.table().getSchema(), sink.table().getName()));
     return statements;
+  }
+
+  /** Drops the readable schema after its views; RESTRICT, so a non-empty schema fails the step. */
+  private List<String> dropReadableSchema(String readableSchema) {
+    if (readableSchema == null) {
+      return List.of();
+    }
+    SchemaConfig aliasSchema = new SchemaConfig();
+    aliasSchema.setName(readableSchema);
+    return dialect().dropSchema(aliasSchema);
   }
 
   /**
@@ -708,6 +778,14 @@ public class PostgisSagaHandler implements SagaCommandHandler {
     return command.payload().get("datasetId") instanceof String datasetId && !datasetId.isBlank()
         ? WorkspaceNames.fromDatasetId(datasetId)
         : null;
+  }
+
+  /**
+   * Readable Trino schema backed by views; the physical PostGIS schema stays UUID based. The name
+   * is the one CORE stored for the dataset, so a renamed dataset keeps its views.
+   */
+  private static String readableDatasetSchemaName(SagaCommandMessage command) {
+    return DatasetSchemaNames.fromPayload(command.payload());
   }
 
   /** A payload boolean; absent or non-{@code Boolean} → false. */

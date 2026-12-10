@@ -253,7 +253,8 @@
     "datastructures": "Data structures",
     "access-management": "Access management",
     "apis": "APIs",
-    "datapools": "Data pools"
+    "datapools": "Data pools",
+    "visualizations": "Visualizations"
   },
   "datasets": {
     "title": "Datasets",
@@ -600,6 +601,107 @@
                 "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
               },
               "allowlistEmpty": "No target URLs. New subscriptions through this API are rejected."
+            }
+          }
+        },
+        "visualizations": {
+          "title": "Visualizations",
+          "accessPending": "Changed rights have not fully reached the dashboards yet. Access to dashboards and data already follows the current rights.",
+          "empty": "No visualizations available yet",
+          "noDescription": "No description available",
+          "addButton": "Add Visualization",
+          "dashboard": "Dashboard",
+          "dashboardSubtitle": "Diagrams",
+          "card": {
+            "actions": {
+              "edit": "Edit",
+              "view": "Open",
+              "delete": "Delete",
+              "openDashboard": "Open dashboard",
+              "copyUrl": "Copy URL"
+            },
+            "notYetProvisionedTooltip": "The dashboard is not available yet.",
+            "draftBadge": "Not published",
+            "syncFailedBadge": "Synchronization failed",
+            "deleteConfirm": {
+              "title": "Delete Dashboard",
+              "description": "Do you really want to delete the dashboard \"{name}\"? This action cannot be undone.",
+              "confirm": "Delete"
+            },
+            "messages": {
+              "deleteSuccess": "Dashboard has been successfully deleted.",
+              "deleteError": "An error occurred while deleting the dashboard. Please try again.",
+              "copySuccess": "URL copied to clipboard.",
+              "syncError": "The dashboard \"{name}\" could not be transferred to the dashboard service."
+            },
+            "menuLabel": "Actions for {name}",
+            "provisioningBadge": "Being set up",
+            "provisioningTooltip": "The dashboard service sets up the dashboard. This usually takes a few seconds.",
+            "syncFailedTooltip": "The last transfer to the dashboard service failed. The next change of the dataset or its dashboards tries again."
+          },
+          "config": {
+            "title": {
+              "dashboard": "New Dashboard"
+            },
+            "type": {
+              "dashboard": "Dashboard"
+            },
+            "protectedBadge": "Protected",
+            "protectedBadgeTooltip": "Access to this dashboard is restricted and requires appropriate permissions.",
+            "openDataBadge": "Open Data",
+            "tabs": {
+              "basicInfo": "Basic Information",
+              "options": "Options"
+            },
+            "options": {
+              "standalone": {
+                "title": "Display",
+                "description": "Choose which elements appear around the dashboard.",
+                "label": "Dashboard view",
+                "values": {
+                  "0": "Normal dashboard view",
+                  "1": "Hide top navigation",
+                  "2": "Hide top navigation and title",
+                  "3": "Hide top navigation, title, and tabs"
+                }
+              },
+              "publication": {
+                "title": "Publication",
+                "description": "Set whether users with read access see the dashboard. You can change the status only here.",
+                "releasedLabel": "Publish dashboard",
+                "releasedDescription": "Only users with edit access see an unpublished dashboard. A published dashboard of an open data dataset is public."
+              },
+              "filters": {
+                "title": "Filters",
+                "description": "Control the filter bar and its initial state.",
+                "showLabel": "Show filter bar",
+                "showDescription": "When disabled, the dashboard opens without a filter bar.",
+                "expansionLabel": "Initial filter bar state",
+                "expansionValues": {
+                  "DEFAULT": "Default",
+                  "COLLAPSED": "Collapsed",
+                  "EXPANDED": "Expanded"
+                }
+              }
+            },
+            "form": {
+              "sectionTitle": "Basic Information",
+              "type": "Type",
+              "title": "Title",
+              "titlePlaceholder": "",
+              "description": "Description",
+              "descriptionHint": "max. 150 characters, optional",
+              "descriptionPlaceholder": "Optional descriptive metadata if needed later."
+            },
+            "messages": {
+              "createSuccess": "Dashboard has been successfully created.",
+              "updateSuccess": "Dashboard has been successfully saved.",
+              "saveError": "An error occurred while saving. Please try again."
+            },
+            "errors": {
+              "title": {
+                "required": "Title is required"
+              }
             }
           }
         }
@@ -957,6 +1059,7 @@
       }
     },
     "permissionsTab": {
+      "dashboardWithoutPayloadHint": "Dashboard rights only open the dashboard. Charts also need \"Dataset Payload: Read\" to show data (except for open data).",
       "heading": "Permissions",
       "searchPermissions": "Search permission...",
       "selectedPersmissions": "{count} selected",
@@ -970,6 +1073,7 @@
       "dataPermissions": {
         "dataset": "Dataset",
         "datasetPayload": "Dataset Payload",
+        "datasetDashboard": "Dataset Dashboard",
         "datasource": "Data source",
         "datastructure": "Data structure",
         "datapool": "Data pool",

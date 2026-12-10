@@ -16,6 +16,8 @@ dev-environment/
 ├── keycloak/   # Keycloak only
 ├── apisix/     # API Gateway + Authorization (OPA, AuthZ Repository)
 ├── frost/      # FROST IoT Server
+├── trino/          # SQL query layer for dashboards and SQL access
+├── superset/       # Dashboard tool
 ├── geoserver/  # GeoServer OGC Services (OWS)
 ├── nifi/       # Apache NiFi (data integration / pipeline engine)
 └── ngsi-ld/    # NGSI-LD: Scorpio broker, its PostGIS database and the context backend
@@ -61,7 +63,10 @@ cd dev-environment
 ```
 
 This script:
-1. Starts all infrastructure services (Kafka, PostgreSQL, Keycloak, APISIX, FROST, NiFi, etc.)
+1. Starts infrastructure services (Kafka, PostgreSQL, Keycloak, APISIX, OPA, FROST, NiFi, Trino and Superset).
+   Trino and Superset start independently of each other. `--no-trino` or `--no-superset` skips
+   one of them; `--modeling` skips both, together with the Config Adapter, NiFi, FROST and
+   GeoServer.
 2. Asks how you want to start each backend service:
    - **auto** (recommended): builds JARs and runs as Docker containers — no local JDK required at runtime
    - **ide**: prints IDE setup instructions for debugging in Eclipse/IntelliJ (requires Java 25+ & Maven locally)
@@ -122,7 +127,7 @@ cd dev-environment
 
 The `/postgres` Compose stack is the only database server in the local development
 environment. It runs PostGIS and creates separate databases and roles for the portal,
-Keycloak, FROST, GeoServer, Model Forge, and the NiFi demo. The services connect
+Keycloak, FROST, GeoServer, Superset, Model Forge, and the NiFi demo. The services connect
 to `postgis-dev-env` on `civitas-network`. Host tools connect to `localhost:5432`.
 
 Start this stack before you start an individual service Compose file. The main
@@ -133,6 +138,12 @@ network and then start the Compose service:
 docker network create civitas-network 2>/dev/null || true
 cd dev-environment/postgres && docker compose up -d
 ```
+
+Trino reads the PostGIS sink database (`geoserver`) with its own role `postgis_trino_reader`, not
+with GeoServer's account. The role can read only the readable dataset views, which the Config
+Adapter grants to it. `postgres/initdb/03-create-postgis-trino-reader.sh` creates it, and
+`start-portal-dev.sh` runs that script at each start, so an existing volume gets the role too. Set
+its password with `POSTGIS_TRINO_READER_PASSWORD` in `trino/.env`.
 
 The old per-service database volumes are no longer used. The development database volume
 can be reset with `docker compose down -v` from `dev-environment/postgres`; this deletes all
@@ -226,7 +237,20 @@ cd kafka     && docker compose up -d
 cd postgres  && docker compose up -d
 cd keycloak  && docker compose up -d
 cd apisix    && docker compose up -d
+cd trino     && docker compose up -d
+cd superset  && docker compose up -d
 ```
+
+`start-portal-dev.sh` starts Trino and Superset with the other services. The two stacks are
+independent: each has its own Compose file, `.env` and Keycloak client, and each starts without
+the other. `--no-trino` and `--no-superset` skip one of them. Superset shows dashboard data only
+while Trino runs. Superset uses the CIVITAS Superset image from the registry that
+`superset/docker-compose.yml` names.
+
+The Superset image adds the Trino SQLAlchemy driver. Local Python configuration and
+bootstrap files are mounted into the container. The Config Adapter creates or updates
+Superset's `CORE` Trino connection through the Superset API when it registers a dataset;
+Superset startup does not create a second connection.
 
 ---
 
@@ -237,6 +261,8 @@ cd apisix    && docker compose up -d
 | Keycloak         | http://localhost:8080                           | admin / admin |
 | Portal Backend   | http://localhost:8089                           | Swagger: /v1/swagger-ui.html |
 | Config Adapter   | http://localhost:8088                           | |
+| Trino UI         | https://localhost:8446/ui/                      | OIDC via Keycloak, self-signed dev certificate |
+| Superset         | http://localhost:8092                           | OIDC via Keycloak |
 | APISIX Gateway   | http://localhost:9080                           | Routes to backend via OPA authz |
 | OPA              | http://localhost:8181                           | Policy decision point |
 | AuthZ Repository | http://localhost:8091                           | User authorization context |
@@ -253,6 +279,14 @@ cd apisix    && docker compose up -d
 | NGSI-LD database | localhost:5440                                  | administrator `ngb` / `ngb`; Scorpio uses `scorpio` / `scorpio` |
 
 ---
+
+## Dashboard Login
+
+For Trino Web UI and Superset OIDC login, use the central dev user of the
+`civitas-core` realm:
+
+- Username: `dev@civitas.local`
+- Password: `dev123`
 
 ## Stopping
 
@@ -281,6 +315,8 @@ cd kafka     && docker compose down
 cd keycloak  && docker compose down
 cd postgres  && docker compose down
 cd frost     && docker compose down
+cd superset  && docker compose down
+cd trino     && docker compose down
 cd geoserver && docker compose down
 cd ngsi-ld   && docker compose down
 ```

@@ -43,6 +43,7 @@ class GroupServiceTest {
   @Mock private AssignmentFactory assignmentFactory;
   @Mock private ConfigEventPublisherService configEventPublisher;
   @Mock private EventProperties eventProperties;
+  @Mock private DashboardAccessSyncService dashboardAccessSyncService;
 
   private static final String TARGET_REALM = "test-realm";
   private static final String AUTH_SERVER_URL = "http://keycloak:8080";
@@ -57,7 +58,8 @@ class GroupServiceTest {
         userService,
         assignmentFactory,
         KEYCLOAK_PROPERTIES,
-        eventProperties);
+        eventProperties,
+        dashboardAccessSyncService);
   }
 
   private Role createRole(UUID id, RoleType roleType) {

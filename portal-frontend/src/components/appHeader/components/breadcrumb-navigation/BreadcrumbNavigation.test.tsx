@@ -144,6 +144,23 @@ describe('BreadcrumbNavigation', () => {
     })
   })
 
+  it('hides the visualizations segment of a dataset, which has no page of its own', async () => {
+    mockUsePathname.mockReturnValue('/datasets/ds-1/visualizations/vis-1')
+    mockUseParams.mockReturnValue({ datasetId: 'ds-1', visualizationId: 'vis-1' })
+
+    vi.mocked(apiRequest).mockImplementation(async ({ endpoint }) =>
+      endpoint.includes('vis-1') ? { data: { name: 'Sales Dashboard' } } : { data: { name: 'Test Dataset' } },
+    )
+
+    renderWithClient()
+
+    await waitFor(() => {
+      expect(screen.getByText('Test Dataset')).toBeInTheDocument()
+      expect(screen.getByText('Sales Dashboard')).toBeInTheDocument()
+      expect(screen.queryByText('visualizations')).not.toBeInTheDocument()
+    })
+  })
+
   it('shows data-flow segment when it is the last segment', async () => {
     mockUsePathname.mockReturnValue('/datasets/ds-1/data-flow')
     mockUseParams.mockReturnValue({ datasetId: 'ds-1' })

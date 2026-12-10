@@ -114,6 +114,41 @@ class ArtifactKindCoverageDatabaseTest extends AbstractRegistryDatabaseTest {
         assertThat(registry.dataSetMemberships(structurePin)).contains(UrnParser.logicalUrn(dataSetPin));
     }
 
+    @Test
+    @DisplayName("A dashboard stores as a versioned artifact and a DataSet records it as a member")
+    void dashboardStoresAndJoinsItsDataSet() {
+        String dashboardPin = registry.storeDashboard(
+            urns.urn("dashboard", UUID.randomUUID()), dashboard("Air quality"), VersionBump.PATCH);
+
+        assertThat(UrnParser.versionFromUrn(dashboardPin)).isEqualTo("1.0.0");
+        assertThat(registry.fetch(dashboardPin)).get()
+            .extracting(content -> content.path("title").asText())
+            .isEqualTo("Air quality");
+        assertThat(registry.fetchArtifactRefUrns(dashboardPin)).isEmpty();
+
+        String dataSetPin = registry.storeDataSet(
+            urns.urn("dataset", UUID.randomUUID()),
+            mapper.readTree("""
+                { "title": "Air set", "dashboardRefs": ["%s"] }
+                """.formatted(dashboardPin)),
+            VersionBump.PATCH);
+
+        assertThat(registry.fetchArtifactRefUrns(dataSetPin)).containsExactly(dashboardPin);
+        assertThat(registry.dataSetMemberships(dashboardPin)).contains(UrnParser.logicalUrn(dataSetPin));
+    }
+
+    private JsonNode dashboard(String title) {
+        return mapper.readTree("""
+            {
+              "title": "%s",
+              "released": false,
+              "standaloneMode": 1,
+              "showFilters": true,
+              "filterExpansion": "DEFAULT"
+            }
+            """.formatted(title));
+    }
+
     /** One artifact of each modelled kind, wired as a single weather feed. */
     private Map<String, String> storeTheFeed() {
         String sourcePin = registry.storeDataSource(urns.urn("datasource", UUID.randomUUID()), dataSource(), VersionBump.PATCH);

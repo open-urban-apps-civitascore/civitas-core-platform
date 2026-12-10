@@ -1,6 +1,7 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { FormEvent, useEffect, useMemo, useState } from 'react'
@@ -17,6 +18,7 @@ import {
   useUpdateReadyDatasetMeta,
   useUpdateReleasedDatasetMeta,
 } from '@/app/services/api/datasets/clientRequests'
+import { useGetVisualizations } from '@/app/services/api/visualizations/clientRequests'
 import { ContentCard } from '@/components/content-card/ContentCard'
 import { FooterElement } from '@/components/form/FooterElement'
 import { ExitWarningModal } from '@/components/modals/exit-warning-modal/ExitWarningModal'
@@ -34,6 +36,7 @@ import { useError } from '@/hooks/use-error'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { cn } from '@/lib/utils'
+import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { SelectOption } from '@/types/common'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import {
@@ -48,6 +51,7 @@ import {
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
 import { API_STANDARDS } from '@/types/namedApis'
+import { toVisualization } from '@/types/visualizations'
 import {
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
@@ -63,6 +67,7 @@ import { BaseInfoForm } from '../../components/BaseInfoForm'
 import { CompletionStep } from '../../components/CompletionStep'
 import { ApiList } from './ApiList'
 import { PipelineList } from './PipelineList'
+import { VisualizationList } from './VisualizationList'
 
 interface DatasetOverviewProps {
   dataset: Dataset
@@ -70,9 +75,14 @@ interface DatasetOverviewProps {
   roleCount: number
   testId?: string
   datapoolOptions: SelectOption[]
+  dashboardPublicUrl?: string
 }
+
+// While a saga runs or a dashboard is set up, the page reads the dashboards again at this interval.
+const DASHBOARD_SYNC_POLL_INTERVAL_MS = 5000
+
 export const DatasetOverview = (props: DatasetOverviewProps) => {
-  const { dataset, groupCount, roleCount, testId, datapoolOptions } = props
+  const { dataset, groupCount, roleCount, testId, datapoolOptions, dashboardPublicUrl = '' } = props
   const t = useTranslations('datasets')
   const tCommon = useTranslations('common')
 
@@ -89,6 +99,13 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const { canEditMetadata, canRelease, canViewApis, canEditApis, canCreatePipeline, canDeletePipeline } =
     useDatasetPermissions(dataset)
+  // The same right the dashboard service checks for dashboard changes.
+  const canManageVisualizations = hasScopedPermission(
+    PERMISSION_NAMES.DATASET_DASHBOARD_UPDATE,
+    ASSIGNMENT_SCOPE_TYPES.DATASET,
+    dataset.id,
+    dataset.datapool?.id,
+  )
 
   const searchParams = useSearchParams()
   const mode = searchParams.get('mode')
@@ -96,6 +113,34 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const { pipelines, namedApis } = dataset
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
+  // Reading dashboards needs a dashboard right; the update right includes viewing.
+  const canViewVisualizations =
+    canManageVisualizations ||
+    hasScopedPermission(
+      PERMISSION_NAMES.DATASET_DASHBOARD_READ,
+      ASSIGNMENT_SCOPE_TYPES.DATASET,
+      dataset.id,
+      dataset.datapool?.id,
+    )
+  const { data: visualizationsData } = useGetVisualizations(dataset.id, canViewVisualizations)
+  const queryClient = useQueryClient()
+  const visualizationList = useMemo(
+    () => (visualizationsData?.data ?? []).map(toVisualization),
+    [visualizationsData?.data],
+  )
+
+  useEffect(() => {
+    if (serverStatus !== DATASET_STATUS_TYPES.AVAILABLE && dataSetStatus !== DATASET_STATUS_TYPES.AVAILABLE) return
+    if (
+      !dataset.pendingSagaType &&
+      !visualizationList.some(visualization => !visualization.externalDashboardId && !visualization.syncFailed)
+    )
+      return
+    const timer = window.setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: [`datasets/${dataset.id}/visualizations`] })
+    }, DASHBOARD_SYNC_POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [dataset.id, dataset.pendingSagaType, dataSetStatus, queryClient, serverStatus, visualizationList])
 
   const [isEditing, setIsEditing] = useState(mode === 'edit')
   const isFormReadOnly = !isEditing || !canEditMetadata
@@ -440,6 +485,28 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
         </>
       ),
     },
+    ...(canViewVisualizations
+      ? [
+          {
+            title: t('overview.completion.visualizations.title'),
+            showSeparator: true,
+            isCompleted: visualizationList.length > 0,
+            buttons: [],
+            content: (
+              <VisualizationList
+                dashboardPublicUrl={dashboardPublicUrl}
+                datasetId={dataset.id}
+                visualizations={visualizationList}
+                canEdit={canManageVisualizations}
+                canCreate={canManageVisualizations && isServerDraftState && isSelectedDraftState}
+                isDatasetAvailable={serverStatus === DATASET_STATUS_TYPES.AVAILABLE}
+                isAccessPending={dataset.dashboardAccessStale ?? false}
+                isOpenDataAccess={dataset.openDataAccess}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       title: t('overview.completion.accessManagement.title'),
       buttons: [

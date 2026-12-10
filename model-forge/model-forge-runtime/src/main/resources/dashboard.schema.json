@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://civitasconnect.digital/core/dashboard/v1",
+  "title": "CORE Dashboard",
+  "description": "A CORE Dashboard model. It is the authoritative configuration for the dashboard rendered by the dashboard service.",
+  "type": "object",
+  "required": ["$schema", "id", "title"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "const": "https://civitasconnect.digital/core/dashboard/v1"
+    },
+    "id": {
+      "type": "string",
+      "description": "Versioned CORE URN of this Dashboard.",
+      "pattern": "^urn:core:[^:]+:[^:]+:dashboard:[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$"
+    },
+    "released": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the dashboard is published in the dashboard engine. CORE owns this state; the engine only mirrors it. Missing means not published."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable dashboard title."
+    },
+    "description": {
+      "type": "string",
+      "description": "Optional dashboard description."
+    },
+    "standaloneMode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "default": 1,
+      "description": "Standalone display mode included in the portal link. Optional; missing means the default."
+    },
+    "showFilters": {
+      "type": "boolean",
+      "default": true,
+      "description": "Whether the dashboard link shows the native filter bar. Optional; missing means the default."
+    },
+    "filterExpansion": {
+      "type": "string",
+      "enum": ["DEFAULT", "COLLAPSED", "EXPANDED"],
+      "default": "DEFAULT",
+      "description": "Initial native filter bar state in the dashboard link. Optional; missing means the default."
+    }
+  }
+}

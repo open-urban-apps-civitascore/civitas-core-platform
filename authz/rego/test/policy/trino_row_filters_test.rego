@@ -1,0 +1,200 @@
+# Tests for dataset-schema and metadata row filters in trino_row_filters.rego.
+
+package civitas.trino_row_filters_test
+
+import rego.v1
+
+import data.civitas.trino.row_filters
+import data.test.helpers.mock_http
+
+_enforced_data := {"data_permissions": ["DATASET_PAYLOAD_READ"]}
+_allow_all_data := {"data_permissions": null}
+
+_dataset_id := "5b3f7428-9004-4b76-becc-1538eb3b8388"
+_dataset_schema := "temperature_readings_1538eb3b"
+
+dataset_table_request(user) := {
+	"context": {"identity": {"user": user}},
+	"action": {
+		"operation": "SelectFromColumns",
+		"resource": {"table": {"catalogName": "sensordata", "schemaName": _dataset_schema, "tableName": "observations_scoped"}},
+	},
+}
+
+shared_source_request(user) := {
+	"context": {"identity": {"user": user}},
+	"action": {
+		"operation": "SelectFromColumns",
+		"resource": {"table": {"catalogName": "sensordata", "schemaName": "frost_scoped", "tableName": "observations_scoped"}},
+	},
+}
+
+# The AuthZ repository resolves the static name of the dataset to its id.
+_schema_lookup := {"status_code": 200, "body": {"datasetId": _dataset_id}}
+
+mock_send_dataset_read(req) := _schema_lookup if {
+	contains(req.url, "/schema/")
+}
+
+mock_send_dataset_read(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "DATASET", _dataset_id)} if {
+	not contains(req.url, "/schema/")
+}
+
+mock_send_no_permissions(req) := _schema_lookup if {
+	contains(req.url, "/schema/")
+}
+
+mock_send_no_permissions(req) := {"status_code": 200, "body": mock_http.user_no_permissions} if {
+	not contains(req.url, "/schema/")
+}
+
+mock_send_public_dataset(req) := _schema_lookup if {
+	contains(req.url, "/schema/")
+}
+
+mock_send_public_dataset(req) := {"status_code": 200, "body": {"poolId": null, "openDataAccess": true, "available": true}} if {
+	contains(req.url, "dataset-pool")
+	not contains(req.url, "/schema/")
+}
+
+test_allow_all_returns_true_for_shared_source if {
+	row_filters.result == [{"expression": "true"}] with data.backends.trino as _allow_all_data
+		with input as shared_source_request("u1")
+}
+
+test_dataset_read_permission_allows_own_frost_view if {
+	row_filters.result == [{"expression": "true"}] with data.backends.trino as _enforced_data
+		with http.send as mock_send_dataset_read
+		with data.config as mock_http.mock_config
+		with input as dataset_table_request("u1")
+}
+
+test_unreadable_frost_view_gets_false_row_filter if {
+	row_filters.result == [{"expression": "false"}] with data.backends.trino as _enforced_data
+		with http.send as mock_send_no_permissions
+		with data.config as mock_http.mock_config
+		with input as dataset_table_request("u1")
+}
+
+test_public_available_frost_view_allows_anonymous_query if {
+	row_filters.result == [{"expression": "true"}] with data.backends.trino as _enforced_data
+		with http.send as mock_send_public_dataset
+		with data.config as mock_http.mock_config
+		with input as dataset_table_request("")
+}
+
+test_shared_source_schema_is_denied_when_enforced if {
+	row_filters.result == [{"expression": "false"}] with data.backends.trino as _enforced_data
+		with input as shared_source_request("u1")
+}
+
+# Schema names end up inside SQL string literals. A name outside DatasetSchemaNames' alphabet is
+# dropped from the filter instead of being quoted into it.
+mock_send_tenant_reader_with_unsafe_schema(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "TENANT", "tenant-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_tenant_reader_with_unsafe_schema(req) := {"status_code": 200, "body": [
+	{"datasetId": "5b3f7428-9004-4b76-becc-1538eb3b8388", "schemaName": "safe_schema_1538eb3b"},
+	{"datasetId": "af3f7428-9004-4b76-becc-1538eb3b8388", "schemaName": "x') OR (1=1"},
+]} if {
+	endswith(req.url, "/schemas")
+}
+
+test_unsafe_schema_name_never_reaches_filter_expression if {
+	result := row_filters.result with data.backends.trino as {"data_permissions": ["DATASET_PAYLOAD_READ"]}
+		with http.send as mock_send_tenant_reader_with_unsafe_schema
+		with data.config as mock_http.mock_config
+		with input as {
+			"context": {"identity": {"user": "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"}},
+			"action": {"resource": {"table": {"catalogName": "geodata", "schemaName": "information_schema", "tableName": "schemata"}}},
+		}
+	result == [{"expression": "catalog_name = 'geodata' AND schema_name IN ('safe_schema_1538eb3b')"}]
+}
+
+# =============================================================================
+# SCHEMA LISTINGS FOR READERS ON DATASET AND DATA POOL LEVEL
+# =============================================================================
+
+_listing_request(catalog, table) := {
+	"context": {"identity": {"user": "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"}},
+	"action": {"resource": {"table": {"catalogName": catalog, "schemaName": "information_schema", "tableName": table}}},
+}
+
+_dataset_attributes := {"status_code": 200, "body": {
+	"datasetId": _dataset_id,
+	"schemaName": _dataset_schema,
+	"poolId": "pool-1",
+	"openDataAccess": false,
+	"available": true,
+}}
+
+mock_send_dataset_reader(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "DATASET", _dataset_id)} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_dataset_reader(req) := _dataset_attributes if {
+	endswith(req.url, concat("/", ["dataset-pool", _dataset_id]))
+}
+
+mock_send_pool_reader(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "DATAPOOL", "pool-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_pool_reader(req) := {"status_code": 200, "body": {"datasetIds": [_dataset_id]}} if {
+	endswith(req.url, "/dataset-pool/datasets")
+	req.body.poolIds == {"pool-1"}
+}
+
+mock_send_pool_reader(req) := _dataset_attributes if {
+	endswith(req.url, concat("/", ["dataset-pool", _dataset_id]))
+}
+
+mock_send_tenant_reader_without_schemas(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_PAYLOAD_READ"], "TENANT", "tenant-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_tenant_reader_without_schemas(req) := {"status_code": 200, "body": []} if {
+	endswith(req.url, "/schemas")
+}
+
+test_dataset_reader_lists_only_the_schema_of_the_dataset if {
+	every catalog in {"geodata", "sensordata"} {
+		result := row_filters.result with data.backends.trino as _enforced_data
+			with http.send as mock_send_dataset_reader
+			with data.config as mock_http.mock_config
+			with input as _listing_request(catalog, "schemata")
+		result == [{"expression": concat("", ["catalog_name = '", catalog, "' AND schema_name IN ('", _dataset_schema, "')"])}]
+	}
+}
+
+test_pool_reader_lists_the_schemas_of_the_pool if {
+	every catalog in {"geodata", "sensordata"} {
+		result := row_filters.result with data.backends.trino as _enforced_data
+			with http.send as mock_send_pool_reader
+			with data.config as mock_http.mock_config
+			with input as _listing_request(catalog, "tables")
+		result == [{"expression": concat("", ["table_catalog = '", catalog, "' AND table_schema IN ('", _dataset_schema, "')"])}]
+	}
+}
+
+test_reader_without_datasets_lists_nothing if {
+	every catalog in {"geodata", "sensordata"} {
+		result := row_filters.result with data.backends.trino as _enforced_data
+			with http.send as mock_send_no_permissions
+			with data.config as mock_http.mock_config
+			with input as _listing_request(catalog, "schemata")
+		result == [{"expression": "false"}]
+	}
+}
+
+# A tenant-wide reader sees no schema when CORE has none, in both catalogs.
+test_tenant_reader_without_dataset_schemas_lists_nothing if {
+	every catalog in {"geodata", "sensordata"} {
+		result := row_filters.result with data.backends.trino as _enforced_data
+			with http.send as mock_send_tenant_reader_without_schemas
+			with data.config as mock_http.mock_config
+			with input as _listing_request(catalog, "schemata")
+		result == [{"expression": "false"}]
+	}
+}

@@ -1,0 +1,663 @@
+/**
+ * <p>This work and the accompanying materials are made available under the terms of the European Union Public License (EU-PL) 1.2 which is available at https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * <p>SPDX-License-Identifier: EUPL-1.2
+ *
+ * <p>This project doesn't require a CLA (Contributor License Agreement). The copyright belongs to all the individual contributors:
+ * Copyright (c) 2026 Civitas Connect e. V. and others.
+ *
+ */
+package de.civitascore.configadapter.superset;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import jakarta.ws.rs.client.Client;
+import jakarta.ws.rs.client.ClientBuilder;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+
+class SupersetResourceClientTest {
+
+  @Test
+  void restoreDashboard_restoresADeletedDashboardByItsUuid() throws Exception {
+    String coreId = "94da2a04-f1c9-4cdf-903f-9458f3507917";
+    AtomicReference<String> restoredPath = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          int status = 404;
+          if ("POST".equals(exchange.getRequestMethod()) && path.endsWith("/restore")) {
+            restoredPath.set(path);
+            status = path.contains(coreId) ? 200 : 404;
+          }
+          byte[] body = "{\"message\":\"OK\"}".getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.sendResponseHeaders(status, body.length);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write(body);
+          }
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      assertTrue(resources.restoreDashboard(coreId));
+      assertEquals("/api/v1/dashboard/" + coreId + "/restore", restoredPath.get());
+      assertFalse(resources.restoreDashboard("0e1a6a5e-9a4f-4c55-9a39-4f3c1b0d2f11"));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void ensureDatasetCreatorRole_keepsTheExistingPermissionOfTheRole() throws Exception {
+    AtomicReference<String> grantedBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          String body;
+          if (path.equals("/api/v1/security/roles/")) {
+            body =
+                "{\"count\":1,\"result\":[{\"id\":5,\"name\":\"CORE Dashboard Dataset Creator\"}]}";
+          } else if (path.equals("/api/v1/database/7")) {
+            body = "{\"result\":{\"id\":7,\"perm\":\"[CORE].(id:7)\"}}";
+          } else if (path.equals("/api/v1/security/permissions-resources/")) {
+            body =
+                "{\"count\":2,\"result\":["
+                    + "{\"id\":11,\"permission\":{\"name\":\"database_access\"},"
+                    + "\"view_menu\":{\"name\":\"[CORE].(id:7)\"}},"
+                    + "{\"id\":12,\"permission\":{\"name\":\"can_write\"},"
+                    + "\"view_menu\":{\"name\":\"Dataset\"}}]}";
+          } else if (path.equals("/api/v1/security/roles/5/permissions/")) {
+            body = "{\"result\":[{\"id\":12}]}";
+          } else if (path.equals("/api/v1/security/roles/5/permissions")
+              && "POST".equals(exchange.getRequestMethod())) {
+            grantedBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            body = "{}";
+          } else {
+            body = "{\"count\":0,\"result\":[]}";
+          }
+          byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, bytes.length);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write(bytes);
+          }
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      resources.ensureDatasetCreatorRole(7);
+
+      assertEquals(
+          List.of(12, 11),
+          new ObjectMapper()
+              .convertValue(
+                  new ObjectMapper().readTree(grantedBody.get()).path("permission_view_menu_ids"),
+                  List.class));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void createDashboard_withCoreUuid_setsStableSupersetUuid() throws Exception {
+    String coreId = "94da2a04-f1c9-4cdf-903f-9458f3507917";
+    AtomicReference<String> createdBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          byte[] body;
+          if ("POST".equals(exchange.getRequestMethod())) {
+            createdBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            body = "{\"id\":42}".getBytes(StandardCharsets.UTF_8);
+          } else {
+            body = "{\"result\":[]}".getBytes(StandardCharsets.UTF_8);
+          }
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write(body);
+          }
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      assertEquals(
+          42,
+          resources.createDashboard(coreId, "Dashboard", null, List.of(), List.of(), false, null));
+      assertEquals(coreId, new ObjectMapper().readTree(createdBody.get()).path("uuid").asText());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void createDashboard_withCoreUuid_reusesExistingDashboard() throws Exception {
+    AtomicInteger posts = new AtomicInteger();
+    AtomicInteger updates = new AtomicInteger();
+    AtomicReference<String> updateBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          byte[] body;
+          if (path.endsWith("/42") && "GET".equals(exchange.getRequestMethod())) {
+            body = "{\"result\":{\"id\":42}}".getBytes(StandardCharsets.UTF_8);
+          } else if (path.endsWith("/42") && "PUT".equals(exchange.getRequestMethod())) {
+            updates.incrementAndGet();
+            updateBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            body = "{\"result\":{\"id\":42}}".getBytes(StandardCharsets.UTF_8);
+          } else if ("POST".equals(exchange.getRequestMethod())) {
+            posts.incrementAndGet();
+            body = "{\"id\":43}".getBytes(StandardCharsets.UTF_8);
+          } else {
+            body = "{\"result\":[{\"id\":42}]}".getBytes(StandardCharsets.UTF_8);
+          }
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write(body);
+          }
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      assertEquals(
+          42,
+          resources.createDashboard(
+              "94da2a04-f1c9-4cdf-903f-9458f3507917",
+              "Dashboard",
+              null,
+              List.of(),
+              List.of(),
+              false,
+              null));
+      assertEquals(1, updates.get());
+      assertEquals(0, posts.get());
+      assertFalse(new ObjectMapper().readTree(updateBody.get()).has("published"));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void createDashboard_writesTheCorePublicationState() throws Exception {
+    AtomicReference<String> createdBody = new AtomicReference<>();
+    AtomicReference<String> updateBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          String method = exchange.getRequestMethod();
+          byte[] body;
+          if (path.endsWith("/42") && "GET".equals(method)) {
+            body = "{\"result\":{\"id\":42}}".getBytes(StandardCharsets.UTF_8);
+          } else if (path.endsWith("/42") && "PUT".equals(method)) {
+            updateBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            body = "{\"result\":{\"id\":42}}".getBytes(StandardCharsets.UTF_8);
+          } else if ("POST".equals(method)) {
+            createdBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            body = "{\"id\":43}".getBytes(StandardCharsets.UTF_8);
+          } else {
+            body = "{\"result\":[]}".getBytes(StandardCharsets.UTF_8);
+          }
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write(body);
+          }
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+      ObjectMapper mapper = new ObjectMapper();
+
+      assertEquals(
+          43,
+          resources.createDashboard(
+              "94da2a04-f1c9-4cdf-903f-9458f3507917",
+              "Dashboard",
+              null,
+              List.of(),
+              List.of(),
+              false,
+              true));
+      assertTrue(mapper.readTree(createdBody.get()).path("published").asBoolean());
+
+      assertTrue(
+          resources.syncDashboardAccess(42, "Dashboard", null, List.of(), List.of(), false, false));
+      assertTrue(mapper.readTree(updateBody.get()).has("published"));
+      assertFalse(mapper.readTree(updateBody.get()).path("published").asBoolean());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void unpublishDashboard_withdrawsPublicationAndRemovesOnlyThePublicViewer() throws Exception {
+    AtomicReference<String> updateBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          String path = exchange.getRequestURI().getPath();
+          String method = exchange.getRequestMethod();
+          byte[] body;
+          if (path.endsWith("/42") && "GET".equals(method)) {
+            body =
+                ("{\"result\":{\"id\":42,\"published\":true,\"viewers\":["
+                        + "{\"id\":7,\"label\":\"Public\",\"type\":2},"
+                        + "{\"id\":8,\"label\":\"Leser\",\"type\":3}]}}")
+                    .getBytes(StandardCharsets.UTF_8);
+          } else if (path.endsWith("/42") && "PUT".equals(method)) {
+            updateBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            body = "{\"result\":{\"id\":42}}".getBytes(StandardCharsets.UTF_8);
+          } else {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+            return;
+          }
+          respond(exchange, body);
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+      ObjectMapper mapper = new ObjectMapper();
+
+      assertTrue(resources.unpublishDashboard(42));
+      var update = mapper.readTree(updateBody.get());
+      assertFalse(update.path("published").asBoolean(true));
+      assertEquals(List.of(8), mapper.convertValue(update.path("viewers"), List.class));
+
+      assertFalse(resources.unpublishDashboard(99));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void findPostgisDatasetsByCivitasId_withMultiplePages_findsLaterDataset() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    AtomicInteger requests = new AtomicInteger();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dataset/",
+        exchange -> {
+          String query =
+              URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
+          int page = query.contains("page:1") ? 1 : 0;
+          requests.incrementAndGet();
+          String datasetId = page == 0 ? "other" : "target";
+          byte[] body =
+              mapper.writeValueAsBytes(
+                  Map.of(
+                      "count",
+                      2,
+                      "result",
+                      List.of(
+                          Map.of(
+                              "id",
+                              page + 1,
+                              "table_name",
+                              "table_" + page,
+                              "extra",
+                              mapper.writeValueAsString(Map.of("civitasDatasetId", datasetId))))));
+          exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, body.length);
+          try (var responseBody = exchange.getResponseBody()) {
+            responseBody.write(body);
+          }
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      assertEquals(Map.of("table_1", 2), resources.findPostgisDatasetsByCivitasId("target"));
+      assertEquals(2, requests.get());
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  private static void respond(com.sun.net.httpserver.HttpExchange exchange, byte[] body)
+      throws java.io.IOException {
+    exchange.getResponseHeaders().set("Content-Type", "application/json");
+    exchange.sendResponseHeaders(200, body.length);
+    try (var responseBody = exchange.getResponseBody()) {
+      responseBody.write(body);
+    }
+  }
+
+  private static final String GROUP_A = "11111111-1111-1111-1111-111111111111";
+  private static final String GROUP_B = "22222222-2222-2222-2222-222222222222";
+
+  /** Answers the editor-subject lookup for CORE groups A (subject 31) and B (subject 32). */
+  private static void serveEditorSubjects(HttpServer server, ObjectMapper mapper) {
+    server.createContext(
+        "/api/v1/dashboard/related/editors",
+        exchange ->
+            respond(
+                exchange,
+                mapper.writeValueAsBytes(
+                    Map.of(
+                        "result",
+                        List.of(
+                            Map.of(
+                                "value",
+                                31,
+                                "extra",
+                                Map.of(
+                                    "secondary_label",
+                                    "Managed by CIVITAS CORE; group id=" + GROUP_A)),
+                            Map.of(
+                                "value",
+                                32,
+                                "extra",
+                                Map.of(
+                                    "secondary_label",
+                                    "Managed by CIVITAS CORE; group id=" + GROUP_B)))))));
+  }
+
+  @Test
+  void reconcileDatasetCreatorGroups_grantsAndRevokesAcrossAllGroupPages() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    Map<String, String> puts = new ConcurrentHashMap<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    serveEditorSubjects(server, mapper);
+    server.createContext(
+        "/api/v1/security/roles/",
+        exchange ->
+            respond(
+                exchange,
+                mapper.writeValueAsBytes(
+                    Map.of(
+                        "count",
+                        1,
+                        "result",
+                        List.of(Map.of("id", 5, "name", "CORE Dashboard Dataset Creator"))))));
+    server.createContext(
+        "/api/v1/security/groups/",
+        exchange -> {
+          if ("PUT".equals(exchange.getRequestMethod())) {
+            puts.put(
+                exchange.getRequestURI().getPath(),
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, "{}".getBytes(StandardCharsets.UTF_8));
+            return;
+          }
+          String query =
+              URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
+          List<Map<String, Object>> page =
+              query.contains("page:1")
+                  ? List.of(
+                      Map.of("id", 3, "name", "manual-group", "roles", List.of(Map.of("id", 9))))
+                  : List.of(
+                      Map.of("id", 1, "name", "core-" + GROUP_A, "roles", List.of(Map.of("id", 9))),
+                      Map.of(
+                          "id",
+                          2,
+                          "name",
+                          "core-" + GROUP_B,
+                          "roles",
+                          List.of(Map.of("id", 5), Map.of("id", 9))));
+          respond(exchange, mapper.writeValueAsBytes(Map.of("count", 3, "result", page)));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      resources.reconcileDatasetCreatorGroups(List.of(GROUP_A));
+
+      assertEquals(
+          List.of(9, 5),
+          mapper.convertValue(
+              mapper.readTree(puts.get("/api/v1/security/groups/1")).path("roles"),
+              new com.fasterxml.jackson.core.type.TypeReference<List<Integer>>() {}));
+      assertEquals(
+          List.of(9),
+          mapper.convertValue(
+              mapper.readTree(puts.get("/api/v1/security/groups/2")).path("roles"),
+              new com.fasterxml.jackson.core.type.TypeReference<List<Integer>>() {}));
+      assertFalse(puts.containsKey("/api/v1/security/groups/3"));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void syncDatasetEditors_replacesEditorsWithCoreGroups() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    AtomicReference<String> putBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    serveEditorSubjects(server, mapper);
+    server.createContext(
+        "/api/v1/dataset/",
+        exchange -> {
+          if ("PUT".equals(exchange.getRequestMethod())) {
+            putBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          }
+          // A manually assigned editor (subject 99) must not survive the sync.
+          respond(
+              exchange,
+              mapper.writeValueAsBytes(
+                  Map.of("result", Map.of("editors", List.of(Map.of("id", 99))))));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      resources.syncDatasetEditors(7, List.of(GROUP_B));
+
+      assertEquals(
+          List.of(32),
+          mapper.convertValue(
+              mapper.readTree(putBody.get()).path("editors"),
+              new com.fasterxml.jackson.core.type.TypeReference<List<Integer>>() {}));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void syncDatasetEditors_resolvesAllCoreGroupsWithOneLookup() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    AtomicInteger lookups = new AtomicInteger();
+    AtomicReference<String> putBody = new AtomicReference<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    serveEditorSubjects(server, mapper);
+    server.removeContext("/api/v1/dashboard/related/editors");
+    server.createContext(
+        "/api/v1/dashboard/related/editors",
+        exchange -> {
+          lookups.incrementAndGet();
+          respond(
+              exchange,
+              mapper.writeValueAsBytes(
+                  Map.of(
+                      "result",
+                      List.of(
+                          Map.of(
+                              "value",
+                              31,
+                              "extra",
+                              Map.of(
+                                  "secondary_label",
+                                  "Managed by CIVITAS CORE; group id=" + GROUP_A)),
+                          Map.of(
+                              "value",
+                              32,
+                              "extra",
+                              Map.of(
+                                  "secondary_label",
+                                  "Managed by CIVITAS CORE; group id=" + GROUP_B))))));
+        });
+    server.createContext(
+        "/api/v1/dataset/",
+        exchange -> {
+          if ("PUT".equals(exchange.getRequestMethod())) {
+            putBody.set(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          }
+          respond(
+              exchange, mapper.writeValueAsBytes(Map.of("result", Map.of("editors", List.of()))));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+
+      resources.syncDatasetEditors(7, List.of(GROUP_A, GROUP_B));
+      resources.syncDatasetEditors(8, List.of(GROUP_B));
+
+      assertEquals(1, lookups.get());
+      assertEquals(
+          List.of(32),
+          mapper.convertValue(
+              mapper.readTree(putBody.get()).path("editors"),
+              new com.fasterxml.jackson.core.type.TypeReference<List<Integer>>() {}));
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void rateLimitedRequestIsSentAgainAfterRetryAfter() throws Exception {
+    AtomicInteger calls = new AtomicInteger();
+    List<Long> pauses = new java.util.ArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/api/v1/dashboard/",
+        exchange -> {
+          if (calls.incrementAndGet() <= 2) {
+            exchange.getResponseHeaders().set("Retry-After", "2");
+            exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+            return;
+          }
+          respond(exchange, "{\"result\":[{\"id\":42}]}".getBytes(StandardCharsets.UTF_8));
+        });
+    server.start();
+    try (Client client = ClientBuilder.newClient()) {
+      SupersetSession session = mock(SupersetSession.class);
+      when(session.getAccessToken()).thenReturn("test-token");
+      SupersetResourceClient resources =
+          new SupersetResourceClient(
+              client, session, "http://127.0.0.1:" + server.getAddress().getPort(), 1);
+      resources.setSleeper(pauses::add);
+
+      assertEquals(42, resources.findDashboardByUuid("94da2a04-f1c9-4cdf-903f-9458f3507917"));
+      assertEquals(3, calls.get());
+      assertEquals(List.of(2000L, 2000L), pauses);
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void rateLimitPauseGrowsWithoutRetryAfterAndHasALimit() {
+    for (int retry = 0; retry < SupersetResourceClient.MAX_RATE_LIMIT_RETRIES; retry++) {
+      long base = Math.min(500L << retry, 30_000L);
+      long delay = SupersetResourceClient.rateLimitDelayMs(null, retry);
+      assertTrue(delay >= base / 2 && delay <= base, "retry " + retry + ": " + delay);
+    }
+    assertEquals(30_000L, SupersetResourceClient.rateLimitDelayMs("120", 0));
+    assertEquals(0L, SupersetResourceClient.rateLimitDelayMs("-1", 0));
+  }
+
+  private static SupersetResourceClient.TrinoDatabaseConfig trinoConfig(String password) {
+    return new SupersetResourceClient.TrinoDatabaseConfig(
+        "CORE",
+        URI.create("https://trino:8443"),
+        "superset_trino",
+        password,
+        "geodata",
+        "information_schema",
+        "https",
+        true);
+  }
+
+  @Test
+  void trinoConfigFingerprint_detectsRotatedPasswordWithoutStoringIt() throws Exception {
+    ObjectMapper mapper = new ObjectMapper();
+    Map<String, Object> payload = trinoConfig("old-secret").toSupersetPayload();
+    String extra = (String) payload.get("extra");
+    var stored =
+        mapper.readTree(extra).path(SupersetResourceClient.TrinoDatabaseConfig.FINGERPRINT_KEY);
+
+    assertTrue(trinoConfig("old-secret").matches(stored));
+    assertFalse(trinoConfig("new-secret").matches(stored));
+    assertFalse(trinoConfig("old-secret").matches(null));
+    assertFalse(extra.contains("old-secret"));
+  }
+}

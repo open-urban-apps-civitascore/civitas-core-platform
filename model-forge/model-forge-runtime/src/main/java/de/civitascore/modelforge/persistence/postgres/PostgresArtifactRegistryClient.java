@@ -144,6 +144,12 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     }
 
     @Override
+    public String storeDashboard(String id, JsonNode dashboard, VersionAssignment assignment) {
+        return writeArtifact(id, RegistryMapping.TYPE_DASHBOARD, RegistryMapping.FORMAT_CORE_JSON,
+            RegistryMapping.CONTENT_TYPE_JSON, writeJson(dashboard), null, List.of(), assignment, null, null);
+    }
+
+    @Override
     public String storeDataSet(String urn, JsonNode manifest, VersionAssignment assignment) {
         return writeArtifact(UrnParser.logicalUrn(urn), RegistryMapping.TYPE_DATASET, RegistryMapping.FORMAT_CORE_JSON,
             RegistryMapping.CONTENT_TYPE_JSON, writeJson(manifest), null, ReferenceExtraction.dataSetRefs(manifest), assignment, null, null);

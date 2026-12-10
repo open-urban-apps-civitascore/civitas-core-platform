@@ -167,6 +167,49 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
   }
 
   @Test
+  void ensureReadableViewsFollowsAChangedTable() throws Exception {
+    Map<String, Object> trigger = new HashMap<>(postgisSinkTrigger());
+    trigger.put("staticName", "sink_view_it");
+    assertEquals("STEP_COMPLETED", handler.handle(execute("PROVISION_SINK", trigger)).type());
+    assertTrue(viewColumns("sink_view_it", "observations").contains("geom"));
+
+    // A column change that CREATE OR REPLACE VIEW rejects ("cannot drop columns from view").
+    try (Connection connection = DriverManager.getConnection(jdbcUrl(), username(), password());
+        Statement statement = connection.createStatement()) {
+      statement.execute("DROP VIEW sink_view_it.observations");
+      statement.execute("ALTER TABLE sink_it.observations DROP COLUMN geom");
+      statement.execute("ALTER TABLE sink_it.observations ADD COLUMN reading DOUBLE PRECISION");
+      statement.execute(
+          "CREATE VIEW sink_view_it.observations AS SELECT id, reading AS geom, reading"
+              + " FROM sink_it.observations");
+    }
+
+    SagaCommandResult ensured = handler.handle(execute("ENSURE_READABLE_VIEWS", trigger));
+
+    assertEquals("STEP_COMPLETED", ensured.type(), ensured.error());
+    assertEquals(List.of("id", "reading"), viewColumns("sink_view_it", "observations"));
+    handler.handle(compensate("DEPROVISION_SINK", trigger));
+  }
+
+  private static List<String> viewColumns(String schema, String view) throws SQLException {
+    List<String> columns = new ArrayList<>();
+    try (Connection connection = DriverManager.getConnection(jdbcUrl(), username(), password());
+        var statement =
+            connection.prepareStatement(
+                "SELECT column_name FROM information_schema.columns"
+                    + " WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position")) {
+      statement.setString(1, schema);
+      statement.setString(2, view);
+      try (ResultSet rs = statement.executeQuery()) {
+        while (rs.next()) {
+          columns.add(rs.getString(1));
+        }
+      }
+    }
+    return columns;
+  }
+
+  @Test
   void compensatingAReProvisionKeepsTheTableAndItsRows() throws Exception {
     Map<String, Object> trigger = sinkTrigger("reuse-it", "kept");
     handler.handle(execute("PROVISION_SINK", trigger));
@@ -179,6 +222,72 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
 
     assertEquals("COMPENSATION_COMPLETED", compensated.type());
     assertEquals(1, rowCount("reuse_it", "kept"));
+  }
+
+  @Test
+  void compensatingAReProvisionKeepsTheReadableSchemaOfTheKeptTable() throws Exception {
+    Map<String, Object> trigger = new HashMap<>(sinkTrigger("reuse-view-it", "kept"));
+    trigger.put("staticName", "reuse_view_it_static");
+    handler.handle(execute("PROVISION_SINK", trigger));
+
+    SagaCommandResult reProvisioned = handler.handle(execute("PROVISION_SINK", trigger));
+    SagaCommandResult compensated =
+        handler.handle(
+            compensate("DEPROVISION_SINK", withCompensationData(trigger, reProvisioned)));
+
+    assertEquals("COMPENSATION_COMPLETED", compensated.type(), compensated.error());
+    assertTrue(tableExists("reuse_view_it", "kept"));
+    assertTrue(schemaExists("reuse_view_it_static"));
+    assertFalse(viewColumns("reuse_view_it_static", "kept").isEmpty());
+  }
+
+  @Test
+  void deprovisionDropsTheViewAndTheReadableSchema() throws Exception {
+    Map<String, Object> trigger = new HashMap<>(sinkTrigger("delete-view-it", "doomed"));
+    trigger.put("staticName", "delete_view_it_static");
+    handler.handle(execute("PROVISION_SINK", trigger));
+    assertFalse(viewColumns("delete_view_it_static", "doomed").isEmpty());
+
+    SagaCommandResult deleted = handler.handle(execute("DEPROVISION_SINK", trigger));
+
+    assertEquals("STEP_COMPLETED", deleted.type(), deleted.error());
+    assertFalse(tableExists("delete_view_it", "doomed"));
+    assertFalse(schemaExists("delete_view_it_static"));
+    assertFalse(schemaExists("delete_view_it"));
+  }
+
+  @Test
+  void unprovisionSinksKeepsTheReadableSchemaWithTheViewOfTheActiveSink() throws Exception {
+    Map<String, Object> activeSink = sinkWithReadRole("active_v", "unprov_view_it_active_geo");
+    Map<String, Object> pendingSink = sinkWithReadRole("pending_v", "unprov_view_it_pending_geo");
+    handler.handle(
+        execute(
+            "PROVISION_SINK",
+            Map.of(
+                "datasetId",
+                "unprov-view-it",
+                "staticName",
+                "unprov_view_it_static",
+                "datasinks",
+                List.of(activeSink, pendingSink))));
+
+    SagaCommandResult result =
+        handler.handle(
+            execute(
+                "UNPROVISION_SINKS",
+                Map.of(
+                    "datasetId",
+                    "unprov-view-it",
+                    "staticName",
+                    "unprov_view_it_static",
+                    "datasinks",
+                    List.of(activeSink),
+                    "pendingUnprovisionDatasinks",
+                    List.of(pendingSink))));
+
+    assertEquals("STEP_COMPLETED", result.type(), result.error());
+    assertTrue(viewColumns("unprov_view_it_static", "pending_v").isEmpty());
+    assertFalse(viewColumns("unprov_view_it_static", "active_v").isEmpty());
   }
 
   @Test

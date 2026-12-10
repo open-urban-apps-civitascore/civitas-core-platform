@@ -3,6 +3,7 @@ package de.civitascore.portal.messaging.saga;
 import de.civitascore.portal.model.embedded.PipelineRuntimeSource;
 import de.civitascore.portal.model.embedded.PipelineRuntimeState;
 import de.civitascore.portal.model.embedded.SagaResultType;
+import de.civitascore.portal.service.DashboardCleanupService;
 import de.civitascore.portal.service.DataSetService;
 import de.civitascore.portal.service.PipelineRuntimeStatusService;
 import java.time.DateTimeException;
@@ -21,7 +22,8 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Kafka listener for dataset saga result messages. Consumes {@code SAGA_COMPLETED} and {@code
  * SAGA_FAILED} messages from the saga result topic and delegates to {@link DataSetService} to
- * update dataset state with infrastructure IDs or record failure information.
+ * update dataset state with infrastructure IDs or record failure information. A result for a
+ * deleted dataset with a pending dashboard cleanup goes to {@link DashboardCleanupService}.
  */
 @Slf4j
 @Component
@@ -32,14 +34,17 @@ public class DataSetSagaResultListener {
   private final DataSetService dataSetService;
   private final ObjectMapper objectMapper;
   private final PipelineRuntimeStatusService pipelineRuntimeStatusService;
+  private final DashboardCleanupService dashboardCleanupService;
 
   public DataSetSagaResultListener(
       DataSetService dataSetService,
       ObjectMapper objectMapper,
-      PipelineRuntimeStatusService pipelineRuntimeStatusService) {
+      PipelineRuntimeStatusService pipelineRuntimeStatusService,
+      DashboardCleanupService dashboardCleanupService) {
     this.dataSetService = dataSetService;
     this.objectMapper = objectMapper;
     this.pipelineRuntimeStatusService = pipelineRuntimeStatusService;
+    this.dashboardCleanupService = dashboardCleanupService;
   }
 
   /**
@@ -107,6 +112,10 @@ public class DataSetSagaResultListener {
       return;
     }
 
+    if (dashboardCleanupService.handlesResult(datasetId)) {
+      dashboardCleanupService.handleCompleted(datasetId, result.sagaId());
+      return;
+    }
     log.info("Saga completed for dataset {}", datasetId);
     dataSetService.handleSagaCompleted(datasetId, result);
   }
@@ -122,6 +131,10 @@ public class DataSetSagaResultListener {
       return;
     }
 
+    if (dashboardCleanupService.handlesResult(datasetId)) {
+      dashboardCleanupService.handleFailed(datasetId, result.sagaId(), result.error());
+      return;
+    }
     log.info(
         "Saga failed for dataset {}: step={}, error={}, compensated={}",
         datasetId,
@@ -133,7 +146,8 @@ public class DataSetSagaResultListener {
         datasetId,
         result.failedStep(),
         result.error(),
-        result.compensated() != null && result.compensated());
+        result.compensated() != null && result.compensated(),
+        Boolean.TRUE.equals(result.dashboardSyncFailed()));
     applyPipelineStatus(result.pipelineStatus());
   }
 

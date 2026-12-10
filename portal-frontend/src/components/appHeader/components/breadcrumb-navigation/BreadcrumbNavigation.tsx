@@ -100,7 +100,9 @@ export const BreadcrumbNavigation = () => {
     })
     .filter((crumb, index) => {
       const segment = segments[index]
-      return !hiddenIntermediateSegments.includes(segment) || crumb.isLast
+      // The visualizations of a dataset have no page of their own; the dataset page lists them.
+      const isDatasetVisualizations = segment === 'visualizations' && segments[0] === 'datasets'
+      return (!hiddenIntermediateSegments.includes(segment) && !isDatasetVisualizations) || crumb.isLast
     })
     .map((crumb, index, arr) => ({ ...crumb, isLast: index === arr.length - 1 }))
 

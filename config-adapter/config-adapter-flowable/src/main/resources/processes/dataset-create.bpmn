@@ -160,7 +160,17 @@
       </extensionElements>
       <incoming>flow-pipeline-error</incoming>
       <incoming>flow-prune-comp-pipelines</incoming>
+      <incoming>flow-superset-error</incoming>
       <outgoing>flow-comp-pipelines-gateway</outgoing>
+    </serviceTask>
+    <serviceTask id="compensate-superset" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaCompensationDelegate" name="Compensate: Deregister Superset Dataset">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="superset"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="DEREGISTER_DATASET"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="register-superset"/>
+      </extensionElements>
+      <incoming>flow-superset-error</incoming>
+      <outgoing>flow-superset-comp-pipelines</outgoing>
     </serviceTask>
     <exclusiveGateway id="pipeline-comp-gateway" name="Compensate GeoServer?" default="flow-pipeline-comp-apisix">
       <incoming>flow-comp-pipelines-gateway</incoming>
@@ -342,10 +352,30 @@
       <extensionElements>
         <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="success"/>
       </extensionElements>
-      <incoming>flow-pending-ngsild-skip</incoming>
-      <incoming>flow-pending-ngsild-success</incoming>
+      <incoming>flow-superset-success</incoming>
+      <incoming>flow-dashboard-skip</incoming>
+      <incoming>flow-superset-comp-pipelines</incoming>
       <outgoing>flow-publish-success-end</outgoing>
     </serviceTask>
+    <exclusiveGateway id="dashboard-gateway" name="Has Dashboard?" default="flow-dashboard-skip">
+      <incoming>flow-pending-ngsild-skip</incoming>
+      <incoming>flow-pending-ngsild-success</incoming>
+      <outgoing>flow-dashboard-register</outgoing>
+      <outgoing>flow-dashboard-skip</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="register-superset" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Register Superset Dataset">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="superset"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="REGISTER_DATASET"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="register-superset"/>
+      </extensionElements>
+      <incoming>flow-dashboard-register</incoming>
+      <outgoing>flow-superset-success</outgoing>
+    </serviceTask>
+    <boundaryEvent id="superset-error" name="Step Failed" attachedToRef="register-superset">
+      <outgoing>flow-superset-error</outgoing>
+      <errorEventDefinition errorRef="stepFailedError"/>
+    </boundaryEvent>
     <serviceTask id="publish-failure" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Failure Result">
       <extensionElements>
         <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="failure"/>
@@ -410,9 +440,16 @@
     <sequenceFlow id="flow-pending-ngsild-delete" name="yes" sourceRef="pending-ngsild-gateway" targetRef="delete-pending-ngsild">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_ngsild_pending">${execution.getVariable('hasPendingNgsiLdSink') == true and execution.getVariable('hasNgsiLdSink') != true}</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="flow-pending-ngsild-skip" name="no" sourceRef="pending-ngsild-gateway" targetRef="publish-success"/>
-    <sequenceFlow id="flow-pending-ngsild-success" sourceRef="delete-pending-ngsild" targetRef="publish-success"/>
+    <sequenceFlow id="flow-pending-ngsild-skip" name="no" sourceRef="pending-ngsild-gateway" targetRef="dashboard-gateway"/>
+    <sequenceFlow id="flow-pending-ngsild-success" sourceRef="delete-pending-ngsild" targetRef="dashboard-gateway"/>
     <sequenceFlow id="flow-delete-pending-ngsild-error" sourceRef="delete-pending-ngsild-error" targetRef="prune-comp-gateway"/>
+    <sequenceFlow id="flow-dashboard-register" name="yes" sourceRef="dashboard-gateway" targetRef="register-superset">
+      <conditionExpression xsi:type="tFormalExpression">${execution.getVariable('hasDashboards') == true}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow-dashboard-skip" name="no" sourceRef="dashboard-gateway" targetRef="publish-success"/>
+    <sequenceFlow id="flow-superset-success" sourceRef="register-superset" targetRef="publish-success"/>
+    <sequenceFlow id="flow-superset-error" sourceRef="superset-error" targetRef="compensate-superset"/>
+    <sequenceFlow id="flow-superset-comp-pipelines" sourceRef="compensate-superset" targetRef="publish-success"/>
     <sequenceFlow id="flow-prune-error" sourceRef="prune-error" targetRef="prune-comp-gateway"/>
     <sequenceFlow id="flow-prune-comp-pipelines" name="pipelines" sourceRef="prune-comp-gateway" targetRef="compensate-pipelines">
       <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_8">${hasPipelines == true}</conditionExpression>
@@ -559,9 +596,9 @@
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_ServiceTask_10" bpmnElement="publish-success">
-        <dc:Bounds height="50.0" width="110.0" x="3323.0" y="400.0"/>
+        <dc:Bounds height="50.0" width="110.0" x="3763.0" y="400.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_14" labelStyle="BPMNLabelStyle_1">
-          <dc:Bounds height="28.0" width="99.0" x="3328.0" y="411.0"/>
+          <dc:Bounds height="28.0" width="99.0" x="3768.0" y="411.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_ServiceTask_11" bpmnElement="publish-failure">
@@ -571,9 +608,9 @@
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_EndEvent_1" bpmnElement="end">
-        <dc:Bounds height="36.0" width="36.0" x="3483.0" y="407.0"/>
+        <dc:Bounds height="36.0" width="36.0" x="3923.0" y="407.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_16" labelStyle="BPMNLabelStyle_1">
-          <dc:Bounds height="28.0" width="60.0" x="3471.0" y="443.0"/>
+          <dc:Bounds height="28.0" width="60.0" x="3911.0" y="443.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_EndEvent_2" bpmnElement="error-end">
@@ -664,6 +701,30 @@
         <dc:Bounds height="50.0" width="50.0" x="2173.0" y="663.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_72" labelStyle="BPMNLabelStyle_1">
           <dc:Bounds height="14.0" width="80.0" x="2233.0" y="700.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_RegisterSuperset" bpmnElement="register-superset">
+        <dc:Bounds height="50.0" width="110.0" x="3433.0" y="320.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_RegisterSuperset" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="28.0" width="110.0" x="2525.0" y="261.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_DashboardGateway" bpmnElement="dashboard-gateway" isMarkerVisible="true">
+        <dc:Bounds height="50.0" width="50.0" x="3323.0" y="400.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_DashboardGateway" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="28.0" width="72.0" x="2439.0" y="375.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_SupersetError" bpmnElement="superset-error">
+        <dc:Bounds height="36.0" width="36.0" x="3520.0" y="352.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_SupersetError" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="14.0" width="62.0" x="2594.0" y="318.0"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_CompensateSuperset" bpmnElement="compensate-superset">
+        <dc:Bounds height="50.0" width="110.0" x="3483.0" y="500.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_CompensateSuperset" labelStyle="BPMNLabelStyle_1">
+          <dc:Bounds height="42.0" width="110.0" x="2080.0" y="574.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_BoundaryEvent_7" bpmnElement="prune-error">
@@ -857,9 +918,9 @@
         <bpmndi:BPMNLabel id="BPMNLabel_39"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_23" bpmnElement="flow-publish-success-end" sourceElement="BPMNShape_ServiceTask_10" targetElement="BPMNShape_EndEvent_1">
-        <di:waypoint xsi:type="dc:Point" x="3433.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3458.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3483.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3873.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3898.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3923.0" y="425.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_40"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_24" bpmnElement="flow-publish-failure-end" sourceElement="BPMNShape_ServiceTask_11" targetElement="BPMNShape_EndEvent_2">
@@ -923,6 +984,34 @@
         <di:waypoint xsi:type="dc:Point" x="2278.0" y="425.0"/>
         <di:waypoint xsi:type="dc:Point" x="2303.0" y="425.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_70"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_DashboardRegister" bpmnElement="flow-dashboard-register" sourceElement="BPMNShape_DashboardGateway" targetElement="BPMNShape_RegisterSuperset">
+        <di:waypoint xsi:type="dc:Point" x="3348.0" y="400.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3348.0" y="345.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3433.0" y="345.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_DashboardRegister"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_DashboardSkip" bpmnElement="flow-dashboard-skip" sourceElement="BPMNShape_DashboardGateway" targetElement="BPMNShape_ServiceTask_10">
+        <di:waypoint xsi:type="dc:Point" x="3348.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3818.0" y="425.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_DashboardSkip"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_SupersetSuccess" bpmnElement="flow-superset-success" sourceElement="BPMNShape_RegisterSuperset" targetElement="BPMNShape_ServiceTask_10">
+        <di:waypoint xsi:type="dc:Point" x="3488.0" y="345.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3488.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3818.0" y="425.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_SupersetSuccess"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_SupersetError" bpmnElement="flow-superset-error" sourceElement="BPMNShape_SupersetError" targetElement="BPMNShape_CompensateSuperset">
+        <di:waypoint xsi:type="dc:Point" x="3538.0" y="388.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3538.0" y="500.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_SupersetErrorEdge"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_SupersetCompensation" bpmnElement="flow-superset-comp-pipelines" sourceElement="BPMNShape_CompensateSuperset" targetElement="BPMNShape_ServiceTask_10">
+        <di:waypoint xsi:type="dc:Point" x="3538.0" y="525.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3538.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3818.0" y="425.0"/>
+        <bpmndi:BPMNLabel id="BPMNLabel_SupersetCompensation"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_SequenceFlow_38" bpmnElement="flow-prune-error" sourceElement="BPMNShape_BoundaryEvent_7" targetElement="BPMNShape_ExclusiveGateway_8">
         <di:waypoint xsi:type="dc:Point" x="2198.0" y="468.0"/>
@@ -1191,18 +1280,16 @@
           <dc:Bounds height="14.0" width="19.0" x="3115.0" y="426.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_skip" bpmnElement="flow-pending-ngsild-skip" sourceElement="BPMNShape_pending_ngsild_gateway" targetElement="BPMNShape_ServiceTask_10">
-        <di:waypoint xsi:type="dc:Point" x="3088.0" y="450.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3088.0" y="510.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3378.0" y="510.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3378.0" y="450.0"/>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_skip" bpmnElement="flow-pending-ngsild-skip" sourceElement="BPMNShape_pending_ngsild_gateway" targetElement="BPMNShape_DashboardGateway">
+        <di:waypoint xsi:type="dc:Point" x="3088.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3348.0" y="425.0"/>
         <bpmndi:BPMNLabel id="BPMNLabel_flow_pending_ngsild_skip">
-          <dc:Bounds height="14.0" width="14.0" x="3123.0" y="511.0"/>
+          <dc:Bounds height="14.0" width="14.0" x="3218.0" y="511.0"/>
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_success" bpmnElement="flow-pending-ngsild-success" sourceElement="BPMNShape_delete_pending_ngsild" targetElement="BPMNShape_ServiceTask_10">
-        <di:waypoint xsi:type="dc:Point" x="3273.0" y="425.0"/>
-        <di:waypoint xsi:type="dc:Point" x="3323.0" y="425.0"/>
+      <bpmndi:BPMNEdge id="BPMNEdge_flow_pending_ngsild_success" bpmnElement="flow-pending-ngsild-success" sourceElement="BPMNShape_delete_pending_ngsild" targetElement="BPMNShape_DashboardGateway">
+        <di:waypoint xsi:type="dc:Point" x="3218.0" y="425.0"/>
+        <di:waypoint xsi:type="dc:Point" x="3348.0" y="425.0"/>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_flow_delete_pending_ngsild_error" bpmnElement="flow-delete-pending-ngsild-error" sourceElement="BPMNShape_delete_pending_ngsild_error" targetElement="BPMNShape_ExclusiveGateway_8">
         <di:waypoint xsi:type="dc:Point" x="3218.0" y="468.0"/>

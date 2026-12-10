@@ -8,6 +8,7 @@
    - [Authentication (NextAuth / Auth.js)](#11-authentication-nextauth--authjs)
    - [Keycloak](#12-keycloak)
    - [API Gateway (APISIX)](#13-api-gateway-apisix)
+   - [Dashboards](#14-dashboards)
 2. [Optional / Tuning](#2-optional--tuning)
    - [Server](#21-server)
    - [Logging](#22-logging)
@@ -50,6 +51,14 @@
 |---|---|---|
 | `API_BASE_URL` | `http://apisix` | Base URL of the APISIX gateway (host only, no port, no path). Combined with `API_PORT` to form `API_BASE_URL:API_PORT/v1`. In Kubernetes, point to the APISIX service. |
 | `API_PORT` | `9080` | Port of the APISIX gateway. |
+
+---
+
+### 1.4 Dashboards
+
+| Env Var | Example Value | Description |
+|---|---|---|
+| `DASHBOARD_PUBLIC_URL` | `https://dashboards.example.com` | Browser-accessible base URL of the dashboard service, without a trailing path. The portal links each dashboard to `<DASHBOARD_PUBLIC_URL>/dashboard/<id>/`. The server reads it at runtime, so one image serves every operator. Without it, the dashboard cards have no link. |
 
 ---
 
@@ -129,7 +138,7 @@ Next.js treats environment variables differently based on their prefix:
 | `NEXT_PUBLIC_*` | **Build time** (`pnpm build`) | No — baked into the client JS bundle |
 | All others | **Runtime** (server-side only) | Yes — inject via `docker run -e` or k8s `env:` |
 
-**Implication:** `NEXT_PUBLIC_TENANT_NAME` must be known at build time. All secrets (`NEXTAUTH_SECRET`, `KEYCLOAK_CLIENT_SECRET`) and API coordinates (`API_BASE_URL`, `API_PORT`) are runtime-only and never sent to the browser.
+**Implication:** `NEXT_PUBLIC_TENANT_NAME` must be known at build time. All secrets (`NEXTAUTH_SECRET`, `KEYCLOAK_CLIENT_SECRET`) and API coordinates (`API_BASE_URL`, `API_PORT`) are runtime-only and never sent to the browser. `DASHBOARD_PUBLIC_URL` is also runtime-only: the server reads it and passes it to the dashboard cards.
 
 ---
 

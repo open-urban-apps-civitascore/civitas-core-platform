@@ -31,6 +31,18 @@ the incoming metadata, with CloudEvent type `de.civitascore.data.sql.processing.
 | `CREATE_ROLE` | `roleConfig` | `DROP_ROLE` | `{role}` |
 | `PROVISION_SINK` | `datasinks`, `datasetId` | `DEPROVISION_SINK` | `datasinks`, `datasetId`, `createdTables`, `createdSchema` |
 | `UNPROVISION_SINKS` | `pendingUnprovisionDatasinks`, `datasinks`, `datasetId` | — | — |
+| `ENSURE_READABLE_VIEWS` | `datasinks`, `datasetId`, `staticName` | — | — |
+
+**Readable views.** When the payload carries the dataset's `staticName`, `PROVISION_SINK` also
+creates a schema with that name and one view `SELECT * FROM <uuid schema>.<table>` per sink table.
+Trino and Superset read the data through these views; GeoServer and NiFi keep the physical schema,
+which is named after the dataset UUID. `ENSURE_READABLE_VIEWS` creates the views again for an
+existing dataset, for example in the update saga before the Superset step. Both drop and create each
+view in the same transaction: PostgreSQL expands `SELECT *` when it creates a view, and `CREATE OR
+REPLACE VIEW` cannot drop, rename or reorder columns. When `postgis.trino.reader-role` is set, the
+role gets `USAGE` on the readable schema and `SELECT` on each view. Only CORE generates the
+`staticName`; the adapter never derives it from the dataset name, and `ENSURE_READABLE_VIEWS` fails
+without it.
 
 Each nested config map carries its `resourceType` discriminator, exactly as the config travels inside
 CloudEvents. Every `CREATE_*` returns its identifiers as compensation data, which the orchestrator flattens

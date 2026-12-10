@@ -253,7 +253,8 @@
     "datastructures": "Datenstrukturen",
     "access-management": "Zugriffsmanagement",
     "apis": "APIs",
-    "datapools": "Datenpools"
+    "datapools": "Datenpools",
+    "visualizations": "Visualisierungen"
   },
   "datasets": {
     "title": "Datensätze",
@@ -456,7 +457,7 @@
               "persistencePlaceholder": "Persistenz auswählen",
               "slug": "Slug",
               "urlPreview": "URL-Vorschau",
-              "name": "Bezeichnung",
+              "name": "Titel",
               "nameHint": "Beschreibt, welche Daten diese API bereitstellt.",
               "description": "Beschreibung",
               "descriptionHint": "max. 150 Zeichen, optional",
@@ -600,6 +601,107 @@
                 "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
               },
               "allowlistEmpty": "Keine Ziel-URLs. Neue Subscriptions über diese API werden abgelehnt."
+            }
+          }
+        },
+        "visualizations": {
+          "title": "Visualisierungen",
+          "accessPending": "Geänderte Rechte sind noch nicht vollständig an die Dashboards übertragen. Der Zugriff auf Dashboards und Daten folgt trotzdem schon den aktuellen Rechten.",
+          "empty": "Noch keine Visualisierungen vorhanden",
+          "noDescription": "Keine Beschreibung vorhanden",
+          "addButton": "Visualisierung hinzufügen",
+          "dashboard": "Dashboard",
+          "dashboardSubtitle": "Diagramme",
+          "card": {
+            "actions": {
+              "edit": "Bearbeiten",
+              "view": "Öffnen",
+              "delete": "Löschen",
+              "openDashboard": "Dashboard öffnen",
+              "copyUrl": "URL kopieren"
+            },
+            "notYetProvisionedTooltip": "Das Dashboard ist noch nicht verfügbar.",
+            "draftBadge": "Nicht veröffentlicht",
+            "syncFailedBadge": "Synchronisierung fehlgeschlagen",
+            "deleteConfirm": {
+              "title": "Dashboard löschen",
+              "description": "Möchtest du das Dashboard \"{name}\" wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+              "confirm": "Löschen"
+            },
+            "messages": {
+              "deleteSuccess": "Dashboard wurde erfolgreich gelöscht.",
+              "deleteError": "Beim Löschen des Dashboards ist ein Fehler aufgetreten. Bitte versuche es erneut.",
+              "copySuccess": "URL wurde in die Zwischenablage kopiert.",
+              "syncError": "Das Dashboard \"{name}\" konnte nicht an den Dashboard-Dienst übertragen werden."
+            },
+            "menuLabel": "Aktionen für {name}",
+            "provisioningBadge": "Wird eingerichtet",
+            "provisioningTooltip": "Das Dashboard wird im Dashboard-Dienst eingerichtet. Das dauert meist nur wenige Sekunden.",
+            "syncFailedTooltip": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die nächste Änderung am Datensatz oder an seinen Dashboards versucht es erneut."
+          },
+          "config": {
+            "title": {
+              "dashboard": "Neues Dashboard"
+            },
+            "type": {
+              "dashboard": "Dashboard"
+            },
+            "protectedBadge": "Geschützt",
+            "protectedBadgeTooltip": "Der Zugriff auf dieses Dashboard ist eingeschränkt und erfordert entsprechende Berechtigungen.",
+            "openDataBadge": "Open Data",
+            "tabs": {
+              "basicInfo": "Basisinformationen",
+              "options": "Optionen"
+            },
+            "options": {
+              "standalone": {
+                "title": "Darstellung",
+                "description": "Lege fest, welche Elemente um das Dashboard herum erscheinen.",
+                "label": "Dashboard-Ansicht",
+                "values": {
+                  "0": "Normale Dashboard-Ansicht",
+                  "1": "Obere Navigation ausblenden",
+                  "2": "Obere Navigation und Titel ausblenden",
+                  "3": "Obere Navigation, Titel und Tabs ausblenden"
+                }
+              },
+              "publication": {
+                "title": "Veröffentlichung",
+                "description": "Lege fest, ob Benutzer mit Leserecht das Dashboard sehen. Den Status kannst du nur hier ändern.",
+                "releasedLabel": "Dashboard veröffentlichen",
+                "releasedDescription": "Ein nicht veröffentlichtes Dashboard ist nur für Benutzer mit Bearbeitungsrecht sichtbar. Ein veröffentlichtes Dashboard eines Open-Data-Datensatzes ist öffentlich."
+              },
+              "filters": {
+                "title": "Filter",
+                "description": "Steuere die Filterleiste und ihren Anfangszustand.",
+                "showLabel": "Filterleiste anzeigen",
+                "showDescription": "Wenn deaktiviert, öffnet sich das Dashboard ohne Filterleiste.",
+                "expansionLabel": "Anfangszustand der Filterleiste",
+                "expansionValues": {
+                  "DEFAULT": "Standard",
+                  "COLLAPSED": "Eingeklappt",
+                  "EXPANDED": "Ausgeklappt"
+                }
+              }
+            },
+            "form": {
+              "sectionTitle": "Basisinformationen",
+              "type": "Typ",
+              "title": "Titel",
+              "titlePlaceholder": "",
+              "description": "Beschreibung",
+              "descriptionHint": "max. 150 Zeichen, optional",
+              "descriptionPlaceholder": "Optionale Beschreibung, falls später benötigt."
+            },
+            "messages": {
+              "createSuccess": "Dashboard wurde erfolgreich erstellt.",
+              "updateSuccess": "Dashboard wurde erfolgreich gespeichert.",
+              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte versuche es erneut."
+            },
+            "errors": {
+              "title": {
+                "required": "Titel ist erforderlich"
+              }
             }
           }
         }
@@ -957,6 +1059,7 @@
       }
     },
     "permissionsTab": {
+      "dashboardWithoutPayloadHint": "Dashboard-Rechte öffnen nur das Dashboard. Damit Diagramme Daten anzeigen, wird zusätzlich „Datensatz-Payload: Lesen“ benötigt (außer bei offenen Daten).",
       "heading": "Berechtigungen",
       "searchPermissions": "Berechtigung suchen...",
       "selectedPersmissions": "{count} ausgewählt",
@@ -970,6 +1073,7 @@
       "dataPermissions": {
         "dataset": "Datensatz",
         "datasetPayload": "Datensatz-Payload",
+        "datasetDashboard": "Datensatz-Dashboard",
         "datasource": "Datenquelle",
         "datastructure": "Datenstruktur",
         "datapool": "Datenpool",

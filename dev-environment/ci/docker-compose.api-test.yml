@@ -19,7 +19,7 @@ x-variables:
   geoserver-environment: &gs_common_env
     SPRING_PROFILES_ACTIVE: standalone,pgconfig
     GEOWEBCACHE_CACHE_DIR: /data/geowebcache
-    PGCONFIG_HOST: geoserverdb
+    PGCONFIG_HOST: postgis-dev-env
     PGCONFIG_PORT: 5432
     PGCONFIG_DATABASE: geoserver
     PGCONFIG_USERNAME: geoserver
@@ -40,7 +40,7 @@ x-variables:
 x-gs-dependencies: &gs_dependencies
   rabbitmq:
     condition: service_healthy
-  geoserverdb:
+  postgis-dev-env:
     condition: service_healthy
 
 # The probe is the one the images carry; only the start period differs, because the 30s they
@@ -55,12 +55,14 @@ x-gs-healthcheck: &gs_healthcheck
 services:
   # ── Databases ──────────────────────────────────────────────
 
+  # The one PostgreSQL server of the stack, as in the local dev environment. It holds every
+  # database: portal_backend, flowable, keycloak, sensorthings (FROST), geosink (PostGIS sinks),
+  # geoserver (GeoServer catalog) and superset. postgres/initdb creates them on an empty volume.
   postgis-dev-env:
-    build:
-      context: .
-      dockerfile_inline: |
-        FROM postgres:16-alpine
-        RUN echo "CREATE DATABASE flowable OWNER admin;" > /docker-entrypoint-initdb.d/20-flowable.sql
+    image: postgis/postgis:16-3.5-alpine@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
+    platform: linux/amd64
+    volumes:
+      - ./postgres/initdb/20-databases.sql:/docker-entrypoint-initdb.d/20-databases.sql:ro
     environment:
       POSTGRES_DB: portal_backend
       POSTGRES_USER: admin
@@ -73,47 +75,55 @@ services:
       timeout: 5s
       retries: 10
 
-  postgres-keycloak:
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
-    environment:
-      POSTGRES_DB: keycloak
-      POSTGRES_USER: keycloak
-      POSTGRES_PASSWORD: keycloak
+  # Superset must use the same Trino data plane as the application stack. The two catalogs expose
+  # the PostGIS sink database and FROST's scoped views. This CI-only Trino has no host port and is
+  # reachable only inside api-test-net.
+  trino:
+    image: trinodb/trino:484@sha256:2704eb53935af5e582d63d6033e9bf99d20c325e9b0e30b1016ef59a4773979f
+    volumes:
+      - ./trino/catalog:/etc/trino/catalog:ro
+    depends_on:
+      postgis-dev-env:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      test: ["CMD-SHELL", "bash -lc 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 30
+      start_period: 30s
 
-  postgres-frost:
-    image: postgis/postgis:16-3.5-alpine@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
-    platform: linux/amd64
+  # FROST creates its schema lazily on startup. Add the scoped views before Superset registers
+  # virtual datasets that query them through Trino.
+  trino-frost-bootstrap:
+    # This is a one-shot migration. Keep it out of the normal `up --wait` stack;
+    # CI runs it explicitly after the persistent services are healthy.
+    profiles: [seed]
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
     environment:
-      POSTGRES_DB: sensorthings
-      POSTGRES_USER: sensorthings
-      POSTGRES_PASSWORD: frost-ci-password
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -d sensorthings -U sensorthings"]
-      interval: 2s
-      timeout: 2s
-      retries: 10
-
-  # Dedicated PostGIS sink for the NiFi pipeline adapter (mirrors the dev `civitas-geoserver-db`).
-  # The PostGIS saga handler provisions the typed sink table here; the deployed NiFi flow's
-  # PutDatabaseRecord writes rows into it. The postgis image auto-creates the PostGIS extension in
-  # the default database, so geometry columns work out of the box.
-  postgres-sink:
-    image: postgis/postgis:16-3.5-alpine@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
-    platform: linux/amd64
-    environment:
-      POSTGRES_DB: geosink
-      POSTGRES_USER: geosink
-      POSTGRES_PASSWORD: geosink
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -d geosink -U geosink"]
-      interval: 2s
-      timeout: 2s
-      retries: 10
+      # The migration creates a role, so it runs as the admin of the central server (as locally).
+      PGPASSWORD: admin
+      FROST_TRINO_READER_PASSWORD: frost-ci-trino-reader
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        attempt=0
+        until psql -v ON_ERROR_STOP=1 -h postgis-dev-env -U admin -d sensorthings \
+          -v frost_trino_reader_password="$${FROST_TRINO_READER_PASSWORD}" \
+          -f /migrations/01-create-scoped-views.sql; do
+          attempt=$$((attempt + 1))
+          if [ "$$attempt" -ge 10 ]; then
+            echo "FROST scoped-view migration failed after $$attempt attempts" >&2
+            exit 1
+          fi
+          sleep 3
+        done
+    volumes:
+      - ../frost/migrations/01-create-scoped-views.sql:/migrations/01-create-scoped-views.sql:ro
+    depends_on:
+      frost:
+        condition: service_healthy
+    restart: "no"
 
   # ── Identity ───────────────────────────────────────────────
 
@@ -121,12 +131,12 @@ services:
     build:
       context: ../keycloak
       dockerfile_inline: |
-        FROM quay.io/keycloak/keycloak:26.6.4
+        FROM quay.io/keycloak/keycloak:26.6.4@sha256:0aae0de7fca85525f727d3354df17896092de8bb26ae4c12d89c77e5df8cbce4
         COPY realm-export.json /opt/keycloak/data/import/realm-export.json
     command: start-dev --import-realm
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://postgis-dev-env:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: keycloak
       KC_HTTP_ENABLED: "true"
@@ -136,7 +146,7 @@ services:
       KC_HOSTNAME: http://keycloak:8080
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     depends_on:
-      postgres-keycloak:
+      postgis-dev-env:
         condition: service_healthy
     networks:
       default:
@@ -267,7 +277,7 @@ services:
         COPY providers /staging/providers
         COPY data/backends /staging/data/backends
         RUN mkdir -p /staging/data/config && \
-            printf '{"authz_repository_url":"http://authz-repository:8091/api/v1/user-context","dataset_pool_membership_url":"http://authz-repository:8091/api/v1/dataset-pool","datasource_structure_version_url":"http://authz-repository:8091/api/v1/datasource-structure-version","structure_version_url":"http://authz-repository:8091/api/v1/structure-version","authz_cache_duration_seconds":0}\n'\
+            printf '{"authz_repository_url":"http://authz-repository:8091/api/v1/user-context","dataset_pool_membership_url":"http://authz-repository:8091/api/v1/dataset-pool","datasource_structure_version_url":"http://authz-repository:8091/api/v1/datasource-structure-version","structure_version_url":"http://authz-repository:8091/api/v1/structure-version","dashboard_dataset_url":"http://authz-repository:8091/api/v1/dashboard-dataset","authz_cache_duration_seconds":0}\n'\
             > /staging/data/config/config.json
         FROM openpolicyagent/opa:1.21.1-static
         COPY --from=prep /staging/policies /policies
@@ -318,12 +328,12 @@ services:
       - http_cors_enable=true
       - http_cors_allowed_origins=*
       - persistence_db_driver=org.postgresql.Driver
-      - persistence_db_url=jdbc:postgresql://postgres-frost:5432/sensorthings
+      - persistence_db_url=jdbc:postgresql://postgis-dev-env:5432/sensorthings
       - persistence_db_username=sensorthings
       - persistence_db_password=frost-ci-password
       - persistence_autoUpdateDatabase=true
     depends_on:
-      postgres-frost:
+      postgis-dev-env:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8080/FROST-Server/v1.1"]
@@ -421,26 +431,11 @@ services:
 
   # ── GeoServer Cloud (minimal: catalog REST for the PostGIS-sink saga) ─────
   # A POSTGIS sink triggers the saga's CREATE_WORKSPACE/CREATE_DATASTORE (GeoServer REST). Minimal
-  # set for those catalog ops (rest needs no wfs/wms): geoserverdb (pgconfig) + rabbitmq + gateway +
+  # set for those catalog ops (rest needs no wfs/wms): the geoserver database (pgconfig) + rabbitmq + gateway +
   # restconfig. Mirrors dev-environment/geoserver/docker-compose.yaml, single-network/ephemeral.
   # The standalone profile removes service discovery and the config server, so every service reads
   # the catalog backend directly. The service name rabbitmq is load-bearing (images resolve it by
   # bare hostname); the :8081 probe at x-gs-healthcheck drives `up --wait`.
-
-  # pgconfig catalog DB for GeoServer Cloud — separate from postgres-sink (the DATA db the
-  # datastore reads). The postgis image auto-creates the PostGIS extension.
-  geoserverdb:
-    image: postgis/postgis:16-3.5-alpine@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
-    platform: linux/amd64
-    environment:
-      POSTGRES_DB: geoserver
-      POSTGRES_USER: geoserver
-      POSTGRES_PASSWORD: geoserver
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U geoserver -d geoserver"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
   rabbitmq:
     image: rabbitmq:4.4.0-alpine@sha256:7b77c3d3a996c7fcca1ca8bf53ce1557ff43c13b8ca2c132df6031781b209ef2
@@ -470,6 +465,45 @@ services:
     environment: *gs_common_env
     depends_on: *gs_dependencies
     healthcheck: *gs_healthcheck
+
+  # ── Superset 7 (dataset/dashboard registration through the shared Trino layer) ──────────
+  # config-adapter's "superset" saga handler registers PostGIS and FROST datasets against Trino.
+  superset:
+    build:
+      context: ./superset
+      args:
+        SUPERSET_BASE_IMAGE: ${SUPERSET_BASE_IMAGE:-apache/superset:7.0.0rc2@sha256:4256ab7d7e8e72e351896297fe25610d137ab56163b6ca360379b8c30c57fa64}
+      dockerfile_inline: |
+        ARG SUPERSET_BASE_IMAGE=apache/superset:7.0.0rc2@sha256:4256ab7d7e8e72e351896297fe25610d137ab56163b6ca360379b8c30c57fa64
+        FROM $${SUPERSET_BASE_IMAGE}
+        USER root
+        ENV PATH="/app/.venv/bin:${PATH}"
+        RUN uv pip install --python /app/.venv/bin/python 'trino[sqlalchemy]==0.337.0'
+        COPY superset_config.py /app/pythonpath/superset_config.py
+        COPY bootstrap-superset-ci.py start-superset-ci.sh /app/civitas/
+        RUN chmod 755 /app/civitas/start-superset-ci.sh \
+          && chown -R superset:superset /app/civitas /app/pythonpath
+        USER superset
+    entrypoint: ["/bin/bash", "/app/civitas/start-superset-ci.sh"]
+    environment:
+      PYTHONPATH: /app/pythonpath
+      SUPERSET_SECRET_KEY: dev-only-ci-superset-secret-key
+      SUPERSET_DB_HOST: postgis-dev-env
+      SUPERSET_DB_PORT: "5432"
+      SUPERSET_DB_NAME: superset
+      SUPERSET_DB_USER: superset
+      SUPERSET_DB_PASSWORD: superset
+      SUPERSET_ADMIN_USERNAME: admin
+      SUPERSET_ADMIN_PASSWORD: admin
+    depends_on:
+      postgis-dev-env:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8088/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
 
   # ── Application ──────────────────────────────────────────
 
@@ -511,8 +545,8 @@ services:
     image: ${CI_REGISTRY_IMAGE}/config-adapter:${IMAGE_TAG:-develop}
     environment:
       HEALTHCHECK_PORT: 8088
-      # ConfigAdapter names only — SagaCommandHandlers (nifi among them) are discovered from the
-      # classpath independently, so listing a handler-only module here aborts the boot.
+      # ConfigAdapter names only — SagaCommandHandlers (including NiFi and Superset) are discovered
+      # from the classpath independently, so listing a handler-only module here aborts the boot.
       ADAPTERS: keycloak,apisix,frost,postgis,geoserver
       EVENTHANDLER_NAME: kafka
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
@@ -565,33 +599,44 @@ services:
       NIFI_FROST_URL: http://civitas-frost:8080/FROST-Server/v1.1
       NIFI_TOPICS: de.civitascore.data.pipeline.created,de.civitascore.data.pipeline.updated,de.civitascore.data.pipeline.deleted
       # PostGIS sink (mirrors dev): the NiFi adapter's platform DBCP (PutDatabaseRecord target) and
-      # the PostGIS saga handler's DDL connection both point at the dedicated geo sink DB.
-      NIFI_POSTGIS_URL: jdbc:postgresql://postgres-sink:5432/geosink
+      # the PostGIS saga handler's DDL connection both point at the geosink database.
+      NIFI_POSTGIS_URL: jdbc:postgresql://postgis-dev-env:5432/geosink
       NIFI_POSTGIS_USER: geosink
       NIFI_POSTGIS_PASSWORD: geosink
-      POSTGIS_JDBC_URL: jdbc:postgresql://postgres-sink:5432/geosink
+      POSTGIS_JDBC_URL: jdbc:postgresql://postgis-dev-env:5432/geosink
       POSTGIS_JDBC_USER: geosink
       POSTGIS_JDBC_PASSWORD: geosink
+      # Must match the database identity Trino uses for the geodata catalog.
+      # Trino's least-privilege role (postgres/initdb/20-databases.sql), not the DDL user.
+      POSTGIS_TRINO_READER_ROLE: postgis_trino_reader
       FLOWABLE_JDBC_URL: jdbc:postgresql://postgis-dev-env:5432/flowable
       FLOWABLE_JDBC_USERNAME: admin
       FLOWABLE_JDBC_PASSWORD: admin
       # GeoServer Cloud REST (via the gateway): the dataset saga runs CREATE_WORKSPACE /
       # CREATE_DATASTORE for any POSTGIS sink. The datastore points GeoServer at the
-      # postgres-sink data DB (the same DB the NiFi flow writes to).
+      # geosink database (the same DB the NiFi flow writes to).
       GEOSERVER_URL: http://civitas-geoserver:8080/geoserver
       GEOSERVER_ADMIN_USER: admin
       GEOSERVER_ADMIN_PASSWORD: geoserver
-      GEOSERVER_POSTGIS_HOST: postgres-sink
+      GEOSERVER_POSTGIS_HOST: postgis-dev-env
       GEOSERVER_POSTGIS_PORT: 5432
       GEOSERVER_POSTGIS_DATABASE: geosink
       GEOSERVER_POSTGIS_USER: geosink
       GEOSERVER_POSTGIS_PASSWORD: geosink
+      # Superset saga step (register-superset): registers a dataset/dashboard per POSTGIS sink.
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_SERVICE_USERNAME: admin
+      SUPERSET_SERVICE_PASSWORD: admin
+      SUPERSET_TRINO_DATABASE_NAME: CORE
+      SUPERSET_TRINO_URL: http://trino:8080
+      SUPERSET_TRINO_USERNAME: trino
+      SUPERSET_TRINO_CATALOG: geodata
+      SUPERSET_TRINO_SCHEMA: information_schema
+      SUPERSET_TRINO_HTTP_SCHEME: http
+      SUPERSET_TRINO_TLS_VERIFY: "false"
     depends_on:
-      # Flowable's JDBC URL targets postgis-dev-env — wait until it is healthy before boot.
+      # Flowable and the PostGIS saga handler connect at init — wait for the database server.
       postgis-dev-env:
-        condition: service_healthy
-      # The PostGIS saga handler opens its DDL connection at init — wait for the sink DB.
-      postgres-sink:
         condition: service_healthy
       kafka:
         condition: service_healthy
@@ -601,6 +646,9 @@ services:
       gateway:
         condition: service_healthy
       restconfig:
+        condition: service_healthy
+      # The saga's register-superset step (POSTGIS sinks) authenticates against Superset.
+      superset:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8088/health/ready"]

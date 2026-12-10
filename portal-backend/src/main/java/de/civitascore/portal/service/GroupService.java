@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.configadapter.Topics;
+import de.civitascore.configadapter.model.ConfigResultEvent;
 import de.civitascore.configadapter.model.ConfigValue;
 import de.civitascore.configadapter.model.idm.GroupConfig;
 import de.civitascore.portal.configuration.EventProperties;
@@ -12,6 +13,7 @@ import de.civitascore.portal.model.entity.User;
 import de.civitascore.portal.model.input.GroupInputDTO;
 import de.civitascore.portal.model.input.assignment.AssignmentGroupInputDTO;
 import de.civitascore.portal.repository.GroupRepository;
+import de.civitascore.portal.util.InvalidInputException;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -28,6 +30,7 @@ public class GroupService extends EventPublishingService<Group, GroupInputDTO> {
   private final UserService userService;
   private final AssignmentFactory assignmentFactory;
   private final KeycloakProperties keycloakProperties;
+  private final DashboardAccessSyncService dashboardAccessSyncService;
 
   public GroupService(
       ConfigEventPublisherService configEventPublisher,
@@ -36,13 +39,15 @@ public class GroupService extends EventPublishingService<Group, GroupInputDTO> {
       UserService userService,
       AssignmentFactory assignmentFactory,
       KeycloakProperties keycloakProperties,
-      EventProperties eventProperties) {
+      EventProperties eventProperties,
+      DashboardAccessSyncService dashboardAccessSyncService) {
     super(configEventPublisher, eventProperties);
     this.groupRepository = groupRepository;
     this.groupMapper = groupMapper;
     this.userService = userService;
     this.assignmentFactory = assignmentFactory;
     this.keycloakProperties = keycloakProperties;
+    this.dashboardAccessSyncService = dashboardAccessSyncService;
   }
 
   @Override
@@ -64,6 +69,16 @@ public class GroupService extends EventPublishingService<Group, GroupInputDTO> {
     return super.postConvertToEntity(entity, input);
   }
 
+  /** Deleting a group revokes the dashboard rights of all its assignments. */
+  @Override
+  protected Group preProcessDelete(UUID id) {
+    Group group = super.preProcessDelete(id);
+    if (group != null) {
+      dashboardAccessSyncService.assignmentsChanged(group.getAssignments());
+    }
+    return group;
+  }
+
   @Transactional
   public Group replaceAssignments(UUID groupId, Set<AssignmentGroupInputDTO> assignmentInputs) {
     Group group = findByIdOrThrow(groupId);
@@ -71,6 +86,9 @@ public class GroupService extends EventPublishingService<Group, GroupInputDTO> {
     Set<Assignment> newAssignments =
         assignmentInputs.stream().map(assignmentFactory::build).collect(Collectors.toSet());
 
+    // Both the replaced and the new assignments may change dashboard rights in the engine.
+    dashboardAccessSyncService.assignmentsChanged(group.getAssignments());
+    dashboardAccessSyncService.assignmentsChanged(newAssignments);
     group.setAssignments(newAssignments);
 
     return save(group);
@@ -80,6 +98,21 @@ public class GroupService extends EventPublishingService<Group, GroupInputDTO> {
   protected ConfigValue toConfigValuePostSave(
       Group entity, GroupInputDTO input, ConfigValue preSaveConfigValue) {
     return buildGroupConfig(entity);
+  }
+
+  @Override
+  protected ConfigResultEvent preValidateWithExternalSystem(
+      Group entity, GroupInputDTO input, String operation, ConfigValue preSaveConfigValue) {
+    if (requiresExistingKeycloakGroup(operation)
+        && (entity.getExternalId() == null || entity.getExternalId().isBlank())) {
+      throw new InvalidInputException(
+          "Group", entity.getId(), "Group has not been synced to Keycloak yet; retry shortly.");
+    }
+    return super.preValidateWithExternalSystem(entity, input, operation, preSaveConfigValue);
+  }
+
+  private boolean requiresExistingKeycloakGroup(String operation) {
+    return "update".equalsIgnoreCase(operation) || "delete".equalsIgnoreCase(operation);
   }
 
   /**

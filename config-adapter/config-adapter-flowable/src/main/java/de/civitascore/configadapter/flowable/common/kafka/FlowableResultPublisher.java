@@ -81,6 +81,9 @@ public class FlowableResultPublisher implements SagaResultPublisher, PipelineSta
     if (failure.pipelineStatus() != null) {
       message.put("pipelineStatus", failure.pipelineStatus());
     }
+    if (failure.dashboardSyncFailed()) {
+      message.put("dashboardSyncFailed", true);
+    }
     message.put("staleResources", List.of());
     message.put("cleanedResources", List.of());
 

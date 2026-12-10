@@ -32,6 +32,7 @@ import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.Assignment;
+import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
@@ -45,6 +46,7 @@ import de.civitascore.portal.model.input.DataSetMoveInputDTO;
 import de.civitascore.portal.model.input.NamedApiInputDTO;
 import de.civitascore.portal.model.input.assignment.AssignmentScopedInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
@@ -95,10 +97,13 @@ import org.springframework.transaction.support.TransactionSynchronizationUtils;
 class DataSetServiceTest {
 
   @Mock private DataSetRepository dataSetRepository;
+  @Mock private DashboardAccessSyncService dashboardAccessSyncService;
+  @Mock private DashboardCleanupService dashboardCleanupService;
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private LayerRepository layerRepository;
   @Mock private DataSetMapper dataSetMapper;
   @Mock private DataPoolRepository dataPoolRepository;
+  @Mock private DashboardRepository dashboardRepository;
   @Mock private AssignmentFactory assignmentFactory;
   @Mock private AssignmentChangeAuthorizer assignmentChangeAuthorizer;
   @Mock private DataSetSagaPublisher sagaPublisher;
@@ -120,7 +125,7 @@ class DataSetServiceTest {
     // Persisting a dataset creates its Model Forge manifest; return a dummy pin so tests exercising
     // create/update do not NPE (lenient — not every test triggers a persist).
     lenient()
-        .when(modelRegistryGateway.createDataSetManifest(any(), any()))
+        .when(modelRegistryGateway.createDataSetManifest(any(), any(), any()))
         .thenReturn(
             new ModelRegistryGateway.ModelPin(
                 "urn:core:platform:civitas:dataset:common:83ebca2a-bf11-88fe-8a5b-692d06529fd7",
@@ -132,6 +137,7 @@ class DataSetServiceTest {
         layerRepository,
         dataSetMapper,
         dataPoolRepository,
+        dashboardRepository,
         assignmentFactory,
         assignmentChangeAuthorizer,
         sagaPublisher,
@@ -149,7 +155,9 @@ class DataSetServiceTest {
             dataSinkRepository,
             layerRepository,
             modelRegistryGateway,
-            new DataSinkTableNames(modelRegistryGateway)));
+            new DataSinkTableNames(modelRegistryGateway)),
+        dashboardAccessSyncService,
+        dashboardCleanupService);
   }
 
   private DataSet readyDataSet(UUID id) {
@@ -1795,6 +1803,10 @@ class DataSetServiceTest {
 
       createService().handleSagaCompleted(id, result);
 
+      // The row is locked before it is read, so the save cannot undo a concurrent stale mark.
+      InOrder lockFirst = inOrder(dataSetRepository);
+      lockFirst.verify(dataSetRepository).lockAndReadPendingSagaType(id);
+      lockFirst.verify(dataSetRepository).findById(id);
       ArgumentCaptor<DataSet> saved = ArgumentCaptor.forClass(DataSet.class);
       verify(dataSetRepository).save(saved.capture());
       DataSet persisted = saved.getValue();
@@ -1832,7 +1844,145 @@ class DataSetServiceTest {
 
     private SagaResultPayload ngsiLdResult(UUID id, String slug) {
       return new SagaResultPayload(
-          id.toString(), null, null, null, null, null, null, null, null, null, null, null, slug);
+          id.toString(),
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          slug);
+    }
+
+    @Test
+    @DisplayName("UPDATE: a successful dashboard sync clears the pending dashboard deletions")
+    void updateClearsDeletedDashboardIds() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      ds.setDeletedDashboardIds(List.of("42"));
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService().handleSagaCompleted(id, sagaResult(id, false));
+
+      assertThat(ds.getDeletedDashboardIds()).isNull();
+    }
+
+    @Test
+    @DisplayName("UPDATE: a failed dashboard sync keeps the pending dashboard deletions")
+    void updateKeepsDeletedDashboardIdsWhenSyncFailed() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      ds.setDeletedDashboardIds(List.of("42"));
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService().handleSagaCompleted(id, sagaResult(id, true));
+
+      assertThat(ds.getDeletedDashboardIds()).containsExactly("42");
+    }
+
+    @Test
+    @DisplayName("UPDATE: a failed dashboard sync marks the dashboard access for a retry")
+    void updateWithFailedDashboardSyncMarksAccessAfterTheWaitingSync() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService().handleSagaCompleted(id, sagaResult(id, true));
+
+      InOrder order = inOrder(dashboardAccessSyncService);
+      order.verify(dashboardAccessSyncService).syncIfStale(ds);
+      order.verify(dashboardAccessSyncService).accessNotDelivered(ds);
+    }
+
+    @Test
+    @DisplayName("UPDATE: a successful dashboard sync sets no retry mark")
+    void updateWithSuccessfulDashboardSyncSetsNoMark() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService().handleSagaCompleted(id, sagaResult(id, false));
+
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+    }
+
+    private SagaResultPayload sagaResult(UUID id, boolean dashboardSyncFailed) {
+      return new SagaResultPayload(
+          id.toString(),
+          null,
+          null,
+          null,
+          Map.of(),
+          null,
+          null,
+          List.of(),
+          null,
+          null,
+          null,
+          null,
+          List.of(),
+          dashboardSyncFailed);
+    }
+
+    @Test
+    @DisplayName("Dashboard results bind only dashboards of the saga's own dataset")
+    void dashboardResultsBindOnlyOwnDashboards() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyDataSet(id);
+      ds.setDataSetStatus(DataSetStatus.AVAILABLE);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      DataSet otherDataSet = readyDataSet(UUID.randomUUID());
+
+      Dashboard own = new Dashboard();
+      own.setId(UUID.randomUUID());
+      own.setDataSet(ds);
+      Dashboard foreign = new Dashboard();
+      foreign.setId(UUID.randomUUID());
+      foreign.setDataSet(otherDataSet);
+
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dashboardRepository.findById(own.getId())).thenReturn(Optional.of(own));
+      when(dashboardRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
+
+      SagaResultPayload result =
+          new SagaResultPayload(
+              id.toString(),
+              "proj-1",
+              "https://frost.example.com",
+              Map.of(),
+              "svc-1",
+              "https://public.example.com",
+              List.of(),
+              null,
+              null,
+              null,
+              null,
+              List.of(
+                  new SagaResultPayload.DashboardResult(own.getId().toString(), "11"),
+                  new SagaResultPayload.DashboardResult(foreign.getId().toString(), "12")));
+
+      createService().handleSagaCompleted(id, result);
+
+      assertThat(own.getExternalDashboardId()).isEqualTo("11");
+      assertThat(foreign.getExternalDashboardId()).isNull();
     }
 
     @Test
@@ -2374,6 +2524,99 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("DELETE with a failed dashboard step: keeps the dashboard ids for the cleanup")
+    void deleteWithFailedDashboardStepRecordsTheCleanup() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.DELETE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(sagaPublisher.externalDashboardIds(ds)).thenReturn(List.of("13"));
+
+      createService()
+          .handleSagaCompleted(
+              id,
+              new SagaResultPayload(
+                  id.toString(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  true,
+                  null));
+
+      verify(dashboardCleanupService).record(id, List.of("13"));
+      verify(dataSetRepository).delete(ds);
+    }
+
+    @Test
+    @DisplayName("DELETE without a failed dashboard step: records no cleanup")
+    void deleteWithoutFailedDashboardStepRecordsNoCleanup() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.DELETE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService()
+          .handleSagaCompleted(
+              id,
+              new SagaResultPayload(
+                  id.toString(), null, null, null, null, null, null, null, null, null));
+
+      verify(dashboardCleanupService, never()).record(any(), any());
+    }
+
+    @Test
+    @DisplayName("DASHBOARD_SYNC: stores the dashboard ids and keeps the infrastructure fields")
+    void dashboardSyncStoresDashboardIdsOnly() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.DASHBOARD_SYNC);
+      UUID dashboardId = UUID.randomUUID();
+      Dashboard dashboard = new Dashboard();
+      dashboard.setId(dashboardId);
+      dashboard.setDataSet(ds);
+      dashboard.setSyncFailed(true);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+      when(dashboardRepository.findByDataSetId(id)).thenReturn(List.of(dashboard));
+
+      createService()
+          .handleSagaCompleted(
+              id,
+              new SagaResultPayload(
+                  id.toString(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  List.of(new SagaResultPayload.DashboardResult(dashboardId.toString(), "42"))));
+
+      assertThat(dashboard.getExternalDashboardId()).isEqualTo("42");
+      assertThat(dashboard.isSyncFailed()).isFalse();
+      assertThat(ds.getPendingSagaType()).isNull();
+      assertThat(ds.getPipelineIds()).containsExactly("pipe-1");
+      assertThat(ds.getServiceId()).isEqualTo("svc-1");
+      assertThat(ds.getProjectId()).isEqualTo("proj-1");
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+    }
+
+    @Test
     @DisplayName("CREATE: marks the dataset provisioned")
     void createMarksProvisioned() {
       UUID id = UUID.randomUUID();
@@ -2528,7 +2771,20 @@ class DataSetServiceTest {
 
     private static SagaResultPayload projectDeletedResult(UUID id) {
       return new SagaResultPayload(
-          id.toString(), null, null, true, null, null, null, null, null, null, null, null);
+          id.toString(),
+          null,
+          null,
+          true,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
     }
 
     @Test
@@ -2690,6 +2946,87 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("UPDATE failure with dashboards: marks the dashboard access for a retry")
+    void updateFailureWithDashboardsMarksAccessAfterTheWaitingSync() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dashboardRepository.findByDataSetId(id)).thenReturn(List.of(new Dashboard()));
+
+      createService().handleSagaFailed(id, "sync-superset", "dashboard service down", false, true);
+
+      InOrder order = inOrder(dashboardAccessSyncService);
+      order.verify(dashboardAccessSyncService).syncIfStale(ds);
+      order.verify(dashboardAccessSyncService).accessNotDelivered(ds);
+    }
+
+    @Test
+    @DisplayName("UPDATE failure after a completed dashboard step: sets no retry mark")
+    void updateFailureWithoutDashboardsSetsNoMark() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService().handleSagaFailed(id, "update-route", "APISIX timeout", false, false);
+
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+      verify(dashboardRepository, never()).findByDataSetId(any());
+    }
+
+    @Test
+    @DisplayName("UPDATE failure before the dashboard step: marks the dashboards as not synced")
+    void updateFailureBeforeTheDashboardStepMarksTheDashboards() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.UPDATE);
+      Dashboard dashboard = new Dashboard();
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dashboardRepository.findByDataSetId(id)).thenReturn(List.of(dashboard));
+
+      createService().handleSagaFailed(id, "update-pipelines", "NiFi down", true, true);
+
+      assertThat(dashboard.isSyncFailed()).isTrue();
+      assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
+      verify(dashboardAccessSyncService).accessNotDelivered(ds);
+    }
+
+    @Test
+    @DisplayName("DASHBOARD_SYNC failure: marks the dashboards and frees the dataset")
+    void dashboardSyncFailureMarksTheDashboards() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.DASHBOARD_SYNC);
+      Dashboard dashboard = new Dashboard();
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dashboardRepository.findByDataSetId(id)).thenReturn(List.of(dashboard));
+
+      createService().handleSagaFailed(id, "sync-superset", "dashboard service down", false, true);
+
+      assertThat(dashboard.isSyncFailed()).isTrue();
+      assertThat(ds.getPendingSagaType()).isNull();
+      assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
+      InOrder order = inOrder(dashboardAccessSyncService);
+      order.verify(dashboardAccessSyncService).syncIfStale(ds);
+      order.verify(dashboardAccessSyncService).accessNotDelivered(ds);
+    }
+
+    @Test
+    @DisplayName("CREATE failure: leaves the dashboards to the next release")
+    void createFailureDoesNotMarkTheDashboards() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.CREATE);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+
+      createService().handleSagaFailed(id, "create-route", "APISIX down", true, true);
+
+      verify(dashboardRepository, never()).findByDataSetId(any());
+      verify(dashboardAccessSyncService, never()).accessNotDelivered(any());
+    }
+
+    @Test
     @DisplayName("no pending saga: skips save (duplicate delivery)")
     void noPendingSagaSkipsSave() {
       UUID id = UUID.randomUUID();
@@ -2775,6 +3112,23 @@ class DataSetServiceTest {
       assertThatThrownBy(() -> createService().create(input))
           .isInstanceOf(ResourceNotFoundException.class);
       verify(dataSetRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("create generates the static name and writes it into the Model Forge manifest")
+    void createGeneratesTheStaticName() {
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setName("test-dataset");
+
+      DataSet entity = draftDataSet(UUID.fromString("5b3f7428-9004-4b76-becc-1538eb3b8388"));
+      when(dataSetMapper.toEntity(any())).thenReturn(entity);
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSet saved = createService().create(input);
+
+      assertThat(saved.getStaticName()).isEqualTo("test_dataset_eb3b8388");
+      verify(modelRegistryGateway)
+          .createDataSetManifest(entity.getId(), "test-dataset", "test_dataset_eb3b8388");
     }
   }
 
@@ -2938,6 +3292,8 @@ class DataSetServiceTest {
       verify(requestFactsVerifier).requirePresentUuid("/datapoolId", poolB.getId());
       verify(dataSetRepository, times(2)).findById(id);
       verify(dataSetRepository, never()).save(any());
+      // The Data pool decides which DATAPOOL assignments give dashboard rights.
+      verify(dashboardAccessSyncService).dataSetAccessChanged(id);
     }
 
     @Test
@@ -3168,6 +3524,47 @@ class DataSetServiceTest {
 
       verify(dataSetRepository).delete(ds);
       verify(sagaPublisher, never()).publishDeleteRequested(any());
+    }
+
+    @Test
+    void deleteById_withDashboard_deletesDashboardBeforeDataset() {
+      UUID id = UUID.randomUUID();
+      DataSet dataset = readyDataSet(id);
+      dataset.setProvisioned(false);
+      Dashboard dashboard = new Dashboard();
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(dataset));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of());
+      when(dashboardRepository.findByDataSetId(id)).thenReturn(List.of(dashboard));
+
+      createService().deleteById(id);
+
+      InOrder order = inOrder(dashboardRepository, dataSetRepository);
+      order.verify(dashboardRepository).deleteAll(List.of(dashboard));
+      order.verify(dashboardRepository).flush();
+      order.verify(dataSetRepository).delete(dataset);
+    }
+
+    @Test
+    void deleteById_withDashboard_removesTheDashboardModelAfterTheManifest() {
+      UUID id = UUID.randomUUID();
+      DataSet dataset = readyDataSet(id);
+      dataset.setProvisioned(false);
+      dataset.setManifestLogicalUrn("urn:core:platform:civitas:dataset:common:test");
+      Dashboard dashboard = new Dashboard();
+      dashboard.setModelUrn("urn:core:platform:civitas:dashboard:common:test");
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(dataset));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of());
+      when(dashboardRepository.findByDataSetId(id)).thenReturn(List.of(dashboard));
+
+      createService().deleteById(id);
+
+      InOrder order = inOrder(modelRegistryGateway);
+      order
+          .verify(modelRegistryGateway)
+          .deleteArtifact("urn:core:platform:civitas:dataset:common:test", true);
+      order
+          .verify(modelRegistryGateway)
+          .deleteArtifact("urn:core:platform:civitas:dashboard:common:test", false);
     }
 
     private static final String PIPELINE_URN =

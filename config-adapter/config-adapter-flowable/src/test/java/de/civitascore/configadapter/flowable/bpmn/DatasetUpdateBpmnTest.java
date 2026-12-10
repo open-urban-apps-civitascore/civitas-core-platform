@@ -10,6 +10,8 @@
 package de.civitascore.configadapter.flowable.bpmn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.inOrder;
@@ -23,7 +25,9 @@ import de.civitascore.configadapter.adapter.SagaCommandHandler;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.flowable.FlowableTestSupport;
+import de.civitascore.configadapter.flowable.common.SagaFailure;
 import de.civitascore.configadapter.flowable.common.SagaHandlerRegistry;
+import de.civitascore.configadapter.flowable.common.kafka.FlowableResultPublisher;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +50,9 @@ class DatasetUpdateBpmnTest {
   private SagaCommandHandler apisixHandler;
   private SagaCommandHandler pipelineHandler;
   private SagaCommandHandler geoserverHandler;
+  private SagaCommandHandler supersetHandler;
+  private SagaCommandHandler postgisHandler;
+  private FlowableResultPublisher resultPublisher;
 
   @BeforeEach
   void setUp() {
@@ -53,18 +60,27 @@ class DatasetUpdateBpmnTest {
     apisixHandler = mock(SagaCommandHandler.class);
     pipelineHandler = mock(SagaCommandHandler.class);
     geoserverHandler = mock(SagaCommandHandler.class);
+    supersetHandler = mock(SagaCommandHandler.class);
+    postgisHandler = mock(SagaCommandHandler.class);
     when(frostHandler.adapter()).thenReturn("frost");
     when(apisixHandler.adapter()).thenReturn("apisix");
     when(pipelineHandler.adapter()).thenReturn("nifi");
     when(geoserverHandler.adapter()).thenReturn("geoserver");
+    when(supersetHandler.adapter()).thenReturn("superset");
+    when(postgisHandler.adapter()).thenReturn("postgis");
 
     SagaHandlerRegistry registry = new SagaHandlerRegistry();
     registry.register(frostHandler);
     registry.register(apisixHandler);
     registry.register(pipelineHandler);
     registry.register(geoserverHandler);
+    registry.register(supersetHandler);
+    registry.register(postgisHandler);
 
-    processEngine = FlowableTestSupport.createTestEngine(Map.of("sagaHandlerRegistry", registry));
+    resultPublisher = mock(FlowableResultPublisher.class);
+    processEngine =
+        FlowableTestSupport.createTestEngine(
+            Map.of("sagaHandlerRegistry", registry, "resultPublisher", resultPublisher));
     runtimeService = processEngine.getRuntimeService();
     historyService = processEngine.getHistoryService();
 
@@ -86,6 +102,7 @@ class DatasetUpdateBpmnTest {
   void shouldCompleteHappyPathWithPipelines() {
     stubFrostSuccess();
     stubApisixSuccess();
+    stubSupersetSuccess();
     stubPipelineSuccess();
 
     ProcessInstance instance = startProcess(true);
@@ -103,6 +120,7 @@ class DatasetUpdateBpmnTest {
   void shouldPruneFeatureTypesAfterTheLastFailableStep() {
     stubFrostSuccess();
     stubApisixSuccess();
+    stubSupersetSuccess();
     stubPipelineSuccess();
     stubGeoserverSuccess();
 
@@ -130,6 +148,7 @@ class DatasetUpdateBpmnTest {
   void shouldReportSuccessWhenOnlyTheFeatureTypePruneFails() {
     stubFrostSuccess();
     stubApisixSuccess();
+    stubSupersetSuccess();
     stubPipelineSuccess();
     when(geoserverHandler.handle(
             argThat(cmd -> cmd != null && "UPDATE_WORKSPACE".equals(cmd.operation()))))
@@ -156,6 +175,7 @@ class DatasetUpdateBpmnTest {
   void shouldSkipPruneWhenDatasetHasNoGeoSink() {
     stubFrostSuccess();
     stubApisixSuccess();
+    stubSupersetSuccess();
     stubPipelineSuccess();
 
     ProcessInstance instance = startProcess(true, false);
@@ -168,6 +188,7 @@ class DatasetUpdateBpmnTest {
   @Test
   void shouldSkipFrostUpdateWhenDatasetHasNoFrostSink() {
     stubApisixSuccess();
+    stubSupersetSuccess();
 
     ProcessInstance instance = startProcess(false, false, false);
     executeAllJobs();
@@ -175,6 +196,51 @@ class DatasetUpdateBpmnTest {
     assertProcessCompleted(instance.getId());
     verify(frostHandler, never()).handle(any());
     verify(apisixHandler).handle(any());
+  }
+
+  @Test
+  void shouldPreparePostgisViewsBeforeSupersetRegistration() {
+    stubApisixSuccess();
+    stubGeoserverSuccess();
+    stubSupersetSuccess();
+    when(postgisHandler.handle(any()))
+        .thenReturn(
+            SagaCommandResult.success(
+                "saga-test-123", "ensure-readable-views", Map.of(), Map.of()));
+    Map<String, Object> variables = updateVariables(false, true, false);
+    variables.put("hasDashboards", true);
+
+    ProcessInstance instance =
+        runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    executeAllJobs();
+
+    assertProcessCompleted(instance.getId());
+    var order = inOrder(postgisHandler, supersetHandler);
+    order
+        .verify(postgisHandler)
+        .handle(argThat(cmd -> "ENSURE_READABLE_VIEWS".equals(cmd.operation())));
+    order
+        .verify(supersetHandler)
+        .handle(argThat(cmd -> "REGISTER_DATASET".equals(cmd.operation())));
+  }
+
+  @Test
+  void shouldCallSupersetWhenTheLastDashboardWasDeleted() {
+    stubApisixSuccess();
+    stubSupersetSuccess();
+
+    Map<String, Object> variables = updateVariables(false, false, false);
+    variables.put("hasDashboards", true);
+    variables.put("dashboards", List.of());
+    variables.put("deletedDashboardIds", List.of("10"));
+
+    ProcessInstance instance =
+        runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    executeAllJobs();
+
+    assertProcessCompleted(instance.getId());
+    verify(supersetHandler)
+        .handle(argThat(cmd -> cmd != null && "REGISTER_DATASET".equals(cmd.operation())));
   }
 
   @Test
@@ -195,6 +261,7 @@ class DatasetUpdateBpmnTest {
   void shouldSkipPipelineWhenNoPipelines() {
     stubFrostSuccess();
     stubApisixSuccess();
+    stubSupersetSuccess();
 
     ProcessInstance instance = startProcess(false);
     executeAllJobs();
@@ -205,6 +272,101 @@ class DatasetUpdateBpmnTest {
     inOrder.verify(frostHandler).handle(any());
     inOrder.verify(apisixHandler).handle(any());
     verify(pipelineHandler, never()).handle(any());
+  }
+
+  @Test
+  void shouldContinuePipelineUpdateWhenSupersetSyncFails() {
+    stubFrostSuccess();
+    stubApisixSuccess();
+    stubPipelineSuccess();
+    when(supersetHandler.handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type()))))
+        .thenReturn(
+            SagaCommandResult.retryableFailure(
+                "saga-test-123", "sync-superset", "Superset unavailable"));
+
+    Map<String, Object> variables = updateVariables(true, false, true);
+    variables.put("hasDashboards", true);
+    ProcessInstance instance =
+        runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    executeAllJobs();
+
+    assertProcessCompleted(instance.getId());
+    verify(supersetHandler, times(4))
+        .handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type())));
+    verify(pipelineHandler)
+        .handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type())));
+    verify(pipelineHandler, never())
+        .handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type())));
+  }
+
+  @Test
+  void shouldReportTheLaterFailureWhenSupersetSyncFailedBefore() {
+    stubFrostSuccess();
+    stubApisixSuccess();
+    stubPipelineFailure("Pipeline update failed");
+    when(supersetHandler.handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type()))))
+        .thenReturn(
+            SagaCommandResult.failure("saga-test-123", "sync-superset", "Superset unavailable"));
+    when(pipelineHandler.handle(
+            argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
+        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-pipelines"));
+    when(apisixHandler.handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
+        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-route"));
+    when(frostHandler.handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
+        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-project"));
+
+    Map<String, Object> variables = updateVariables(true, false, true);
+    variables.put("hasDashboards", true);
+    ProcessInstance instance =
+        runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    executeAllJobs();
+
+    assertProcessFinished(instance.getId());
+    assertEquals("update-pipelines", historicVariable(instance.getId(), "failedStep"));
+    assertEquals("Pipeline update failed", historicVariable(instance.getId(), "sagaError"));
+    // The failure result tells the portal that Superset did not get the dashboards.
+    assertTrue(publishedFailure().dashboardSyncFailed());
+  }
+
+  @Test
+  void shouldNotReportTheDashboardsWhenSupersetSyncCompletedBeforeTheFailure() {
+    stubFrostSuccess();
+    stubApisixSuccess();
+    stubSupersetSuccess();
+    stubPipelineFailure("Pipeline update failed");
+    when(pipelineHandler.handle(
+            argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
+        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-pipelines"));
+    when(apisixHandler.handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
+        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-route"));
+    when(frostHandler.handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
+        .thenReturn(SagaCommandResult.compensationSuccess("saga-test-123", "update-project"));
+
+    Map<String, Object> variables = updateVariables(true, false, true);
+    variables.put("hasDashboards", true);
+    ProcessInstance instance =
+        runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    executeAllJobs();
+
+    assertProcessFinished(instance.getId());
+    // No compensation removes the dashboard sync, so Superset has the current dashboards.
+    assertFalse(publishedFailure().dashboardSyncFailed());
+  }
+
+  private SagaFailure publishedFailure() {
+    ArgumentCaptor<SagaFailure> failure = ArgumentCaptor.forClass(SagaFailure.class);
+    verify(resultPublisher).publishFailed(failure.capture());
+    return failure.getValue();
+  }
+
+  private Object historicVariable(String processInstanceId, String name) {
+    var variable =
+        historyService
+            .createHistoricVariableInstanceQuery()
+            .processInstanceId(processInstanceId)
+            .variableName(name)
+            .singleResult();
+    return variable == null ? null : variable.getValue();
   }
 
   @Test
@@ -237,6 +399,7 @@ class DatasetUpdateBpmnTest {
   void shouldCompensateInReverseOrderWhenPipelineFails() {
     stubFrostSuccess();
     stubApisixSuccess();
+    stubSupersetSuccess();
     stubPipelineFailure("Pipeline update failed");
     when(pipelineHandler.handle(
             argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type()))))
@@ -282,6 +445,12 @@ class DatasetUpdateBpmnTest {
 
   private ProcessInstance startProcess(
       boolean hasPipelines, boolean hasGeoSink, boolean hasFrostSink) {
+    return runtimeService.startProcessInstanceByKey(
+        "dataset-update", updateVariables(hasPipelines, hasGeoSink, hasFrostSink));
+  }
+
+  private Map<String, Object> updateVariables(
+      boolean hasPipelines, boolean hasGeoSink, boolean hasFrostSink) {
     Map<String, Object> variables = new HashMap<>();
     variables.put("sagaId", "saga-test-123");
     variables.put("datasetId", "ds-456");
@@ -298,7 +467,7 @@ class DatasetUpdateBpmnTest {
       variables.put("artifacts", Map.of());
       variables.put("pipelineIds", List.of("p-1"));
     }
-    return runtimeService.startProcessInstanceByKey("dataset-update", variables);
+    return variables;
   }
 
   private void executeAllJobs() {
@@ -335,6 +504,16 @@ class DatasetUpdateBpmnTest {
                 "update-route",
                 Map.of("routeId", "r-1", "serviceId", "s-1"),
                 Map.of("routeId", "r-1", "serviceId", "s-1")));
+  }
+
+  private void stubSupersetSuccess() {
+    when(supersetHandler.handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type()))))
+        .thenReturn(
+            SagaCommandResult.success(
+                "saga-test-123",
+                "sync-superset",
+                Map.of(),
+                Map.of("datasetIds", List.of(), "dashboardIds", List.of())));
   }
 
   private void stubPipelineSuccess() {

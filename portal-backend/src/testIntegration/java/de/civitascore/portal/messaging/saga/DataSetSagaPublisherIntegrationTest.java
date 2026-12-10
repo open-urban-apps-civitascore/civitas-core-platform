@@ -21,11 +21,16 @@ import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
+import de.civitascore.portal.repository.AssignmentRepository;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.dto.PrincipalUserDetails;
+import de.civitascore.portal.service.DashboardModelStore;
+import de.civitascore.portal.service.DataSetStaticNames;
 import de.civitascore.portal.service.NgsiLdContextService;
+import de.civitascore.portal.service.initializer.DataSetStaticNameBackfill;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +63,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private ModelRegistryGateway modelRegistryGateway;
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DashboardRepository dashboardRepository;
+  @Autowired private AssignmentRepository assignmentRepository;
   @Autowired private ObjectMapper objectMapper;
   @Autowired private SagaProperties sagaProperties;
   @Autowired private PipelineClosureValidationProperties closureProperties;
@@ -99,9 +106,13 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             objectMapper,
             sagaProperties,
             dataSinkRepository,
+            dashboardRepository,
+            assignmentRepository,
             modelRegistryGateway,
+            new DashboardModelStore(modelRegistryGateway, dashboardRepository),
             closureProperties,
-            ngsiLdContextService);
+            ngsiLdContextService,
+            new DataSetStaticNames(dataSetRepository, modelRegistryGateway));
     transactionTemplate.executeWithoutResult(status ->
         publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
     return objectMapper.readTree(trigger.getValue());
@@ -303,5 +314,49 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(currentSource).isEqualTo(firstSource);
     assertThat(List.copyOf(artifacts.propertyNames()))
         .containsExactlyInAnyOrder(currentSource, released.getModelUrn());
+  }
+
+  @Test
+  @DisplayName("the static name is stored with the first trigger and survives a rename")
+  void staticNameStaysAfterRename() {
+    DataSet dataSet = portalData.dataSet(b -> b.name("Temperature Readings"));
+    String expected =
+        de.civitascore.portal.model.dataset.DatasetSchemaNames.fromDataset(
+            "Temperature Readings", dataSet.getId());
+
+    assertThat(publishCreate(dataSet.getId()).path("staticName").asText()).isEqualTo(expected);
+    assertThat(dataSetRepository.findStaticName(dataSet.getId())).contains(expected);
+    assertThat(manifestStaticName(dataSet)).isEqualTo(expected);
+
+    transactionTemplate.executeWithoutResult(status -> {
+      DataSet stored = dataSetRepository.findById(dataSet.getId()).orElseThrow();
+      stored.setName("Renamed Readings");
+      dataSetRepository.save(stored);
+    });
+
+    assertThat(publishCreate(dataSet.getId()).path("staticName").asText()).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("the start of the backend gives a dataset without a static name its name")
+  void backfillAssignsTheStaticName() {
+    DataSet dataSet = portalData.dataSet(b -> b.name("Old Readings"));
+    String expected =
+        de.civitascore.portal.model.dataset.DatasetSchemaNames.fromDataset(
+            "Old Readings", dataSet.getId());
+    assertThat(dataSetRepository.findStaticName(dataSet.getId())).isEmpty();
+
+    new DataSetStaticNameBackfill(
+            dataSetRepository, new DataSetStaticNames(dataSetRepository, modelRegistryGateway))
+        .run(null);
+
+    assertThat(dataSetRepository.findStaticName(dataSet.getId())).contains(expected);
+    assertThat(manifestStaticName(dataSet)).isEqualTo(expected);
+  }
+
+  private Object manifestStaticName(DataSet dataSet) {
+    String manifest =
+        dataSetRepository.findById(dataSet.getId()).orElseThrow().getManifestLogicalUrn();
+    return modelRegistryGateway.fetchPayload(manifest).orElseThrow().content().get("staticName");
   }
 }

@@ -138,7 +138,7 @@
       "distributions": [
         {
           "id": "8",
-          "accessURL": "https://superset.de"
+          "accessURL": "https://dashboards.example.com"
         }
       ],
       "pipelines": [

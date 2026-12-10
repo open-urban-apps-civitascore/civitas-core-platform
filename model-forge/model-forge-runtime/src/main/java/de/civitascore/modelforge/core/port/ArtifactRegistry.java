@@ -149,6 +149,13 @@ public interface ArtifactRegistry {
     /** @return the concrete versioned URN (pin) the write resolved to */
     String storeDataSink(String id, JsonNode sink, VersionAssignment assignment);
 
+    default String storeDashboard(String id, JsonNode dashboard, VersionBump bump) {
+        return storeDashboard(id, dashboard, new VersionAssignment.Bump(bump, null));
+    }
+
+    /** @return the concrete versioned URN (pin) the write resolved to */
+    String storeDashboard(String id, JsonNode dashboard, VersionAssignment assignment);
+
     default String storeDataSet(String urn, JsonNode manifest) {
         return storeDataSet(urn, manifest, VersionBump.PATCH);
     }

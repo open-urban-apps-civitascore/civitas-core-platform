@@ -74,6 +74,14 @@ public class DataSet extends BaseDataEntity {
   @Column(name = "frost_base_url", length = 500)
   private String frostBaseUrl;
 
+  /**
+   * Name of the readable SQL schema (PostGIS view schema, FROST dataset schema) that Trino and the
+   * dashboard service use for this dataset. Generated once from the dataset name and id when the
+   * first saga runs, then stable: a rename of the dataset does not change it. Null until then.
+   */
+  @Column(name = "static_name", length = 63)
+  private String staticName;
+
   @Column(name = "service_id")
   private String serviceId;
 
@@ -89,6 +97,23 @@ public class DataSet extends BaseDataEntity {
 
   @Column(name = "pipeline_ids", columnDefinition = "text[]")
   private List<String> pipelineIds;
+
+  /**
+   * External ids of deleted dashboards that the dashboard service still has. The next release,
+   * update or delete saga removes them; a successful dashboard sync clears the list. A dashboard
+   * deleted while no saga can run (the dataset is not released) would else stay in the dashboard
+   * service forever.
+   */
+  @Column(name = "deleted_dashboard_ids", columnDefinition = "text[]")
+  private List<String> deletedDashboardIds;
+
+  /**
+   * A change of dashboard rights has not reached the dashboard engine yet. An update saga brings it
+   * there; while another saga runs, the flag waits for the end of that saga.
+   */
+  @Column(name = "dashboard_access_stale", nullable = false)
+  @Builder.Default
+  private boolean dashboardAccessStale = false;
 
   /**
    * Named API endpoints exposed by this dataset. Each entry produces one APISIX route after

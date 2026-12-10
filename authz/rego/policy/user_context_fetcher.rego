@@ -124,11 +124,25 @@ external_id := decoded_userinfo.sub if {
 # When cache_duration_seconds > 0, OPA also caches across evaluations
 # using force_cache/force_cache_duration_seconds.
 
-# Uncached path (default): fresh fetch every evaluation
-fetched_user_context := response.body if {
+# Parameterized fetch — supply any Keycloak sub as ext_id.
+# Used by the APISIX path (external_id from X-Userinfo), the dashboard-service path (input.user) and the
+# Trino path (input.context.identity.user) so all share one code path.
+#
+# ext_id comes from caller-controlled input (e.g. a Trino principal), so it is validated before it
+# becomes part of a URL: it must start with an alphanumeric character (rules out "." and ".."
+# path segments) and contain only characters that a Keycloak subject uses. It is URL-encoded on
+# top, so a "/" can never introduce a new path segment.
+_safe_external_id_pattern := `^[A-Za-z0-9][A-Za-z0-9:._-]{0,254}$`
+
+is_safe_external_id(ext_id) if {
+	is_string(ext_id)
+	regex.match(_safe_external_id_pattern, ext_id)
+}
+
+fetch_context(ext_id) := response.body if {
 	cache_duration_seconds == 0
-	external_id
-	url := concat("", [authz_repository_url, "/", external_id])
+	is_safe_external_id(ext_id)
+	url := concat("", [authz_repository_url, "/", urlquery.encode(ext_id)])
 	response := http.send({
 		"method": "GET",
 		"url": url,
@@ -138,11 +152,10 @@ fetched_user_context := response.body if {
 	response.status_code == 200
 }
 
-# Cached path: reuse response across evaluations for cache_duration_seconds
-fetched_user_context := response.body if {
+fetch_context(ext_id) := response.body if {
 	cache_duration_seconds > 0
-	external_id
-	url := concat("", [authz_repository_url, "/", external_id])
+	is_safe_external_id(ext_id)
+	url := concat("", [authz_repository_url, "/", urlquery.encode(ext_id)])
 	response := http.send({
 		"method": "GET",
 		"url": url,
@@ -152,6 +165,10 @@ fetched_user_context := response.body if {
 		"force_cache_duration_seconds": cache_duration_seconds,
 	})
 	response.status_code == 200
+}
+
+fetched_user_context := fetch_context(external_id) if {
+	external_id
 }
 
 # =============================================================================

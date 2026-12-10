@@ -6,7 +6,9 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import de.civitascore.portal.service.DashboardCleanupService;
 import de.civitascore.portal.service.DataSetService;
 import de.civitascore.portal.service.PipelineRuntimeStatusService;
 import java.util.List;
@@ -28,6 +30,7 @@ class DataSetSagaResultListenerTest {
 
   @Mock private DataSetService dataSetService;
   @Mock private PipelineRuntimeStatusService pipelineRuntimeStatusService;
+  @Mock private DashboardCleanupService dashboardCleanupService;
 
   private final ObjectMapper objectMapper = new JsonMapper();
   private DataSetSagaResultListener listener;
@@ -35,7 +38,8 @@ class DataSetSagaResultListenerTest {
   @BeforeEach
   void setUp() {
     listener =
-        new DataSetSagaResultListener(dataSetService, objectMapper, pipelineRuntimeStatusService);
+        new DataSetSagaResultListener(
+            dataSetService, objectMapper, pipelineRuntimeStatusService, dashboardCleanupService);
   }
 
   private String completedPayload(UUID datasetId) throws Exception {
@@ -214,7 +218,8 @@ class DataSetSagaResultListenerTest {
           failedPayload(datasetId.toString(), "FROST", "connection refused", true));
 
       verify(dataSetService)
-          .handleSagaFailed(eq(datasetId), eq("FROST"), eq("connection refused"), eq(true));
+          .handleSagaFailed(
+              eq(datasetId), eq("FROST"), eq("connection refused"), eq(true), eq(false));
     }
 
     @Test
@@ -233,7 +238,7 @@ class DataSetSagaResultListenerTest {
       listener.handleSagaResult(payload);
 
       verify(dataSetService)
-          .handleSagaFailed(eq(datasetId), eq("APISIX"), eq("timeout"), eq(false));
+          .handleSagaFailed(eq(datasetId), eq("APISIX"), eq("timeout"), eq(false), eq(false));
     }
 
     @Test
@@ -255,11 +260,77 @@ class DataSetSagaResultListenerTest {
 
       verifyNoServiceCalls();
     }
+
+    @Test
+    @DisplayName("passes the dashboard sync flag to the service")
+    void passesTheDashboardSyncFlag() throws Exception {
+      UUID datasetId = UUID.randomUUID();
+      String payload =
+          objectMapper.writeValueAsString(
+              Map.of(
+                  "type",
+                  "SAGA_FAILED",
+                  "datasetId",
+                  datasetId.toString(),
+                  "failedStep",
+                  "update-pipelines",
+                  "error",
+                  "NiFi down",
+                  "compensated",
+                  true,
+                  "dashboardSyncFailed",
+                  true));
+
+      listener.handleSagaResult(payload);
+
+      verify(dataSetService)
+          .handleSagaFailed(
+              eq(datasetId), eq("update-pipelines"), eq("NiFi down"), eq(true), eq(true));
+    }
+
+    @Test
+    @DisplayName("hands the failure of a dashboard cleanup to the cleanup service")
+    void handsCleanupFailureToTheCleanupService() throws Exception {
+      UUID datasetId = UUID.randomUUID();
+      when(dashboardCleanupService.handlesResult(datasetId)).thenReturn(true);
+      String payload =
+          objectMapper.writeValueAsString(
+              Map.of(
+                  "type", "SAGA_FAILED",
+                  "sagaId", "saga-1",
+                  "datasetId", datasetId.toString(),
+                  "failedStep", "deregister-superset",
+                  "error", "down"));
+
+      listener.handleSagaResult(payload);
+
+      verify(dashboardCleanupService).handleFailed(datasetId, "saga-1", "down");
+      verifyNoServiceCalls();
+    }
+  }
+
+  @Test
+  @DisplayName("hands the result of a dashboard cleanup to the cleanup service")
+  void handsCleanupResultToTheCleanupService() throws Exception {
+    UUID datasetId = UUID.randomUUID();
+    when(dashboardCleanupService.handlesResult(datasetId)).thenReturn(true);
+    String payload =
+        objectMapper.writeValueAsString(
+            Map.of(
+                "type",
+                "SAGA_COMPLETED",
+                "result",
+                Map.of("sagaId", "saga-1", "datasetId", datasetId.toString())));
+
+    listener.handleSagaResult(payload);
+
+    verify(dashboardCleanupService).handleCompleted(datasetId, "saga-1");
+    verify(dataSetService, never()).handleSagaCompleted(any(), any());
   }
 
   private void verifyNoServiceCalls() {
     verify(dataSetService, never()).handleSagaCompleted(any(), any());
-    verify(dataSetService, never()).handleSagaFailed(any(), any(), any(), eq(false));
-    verify(dataSetService, never()).handleSagaFailed(any(), any(), any(), eq(true));
+    verify(dataSetService, never()).handleSagaFailed(any(), any(), any(), eq(false), eq(false));
+    verify(dataSetService, never()).handleSagaFailed(any(), any(), any(), eq(true), eq(false));
   }
 }

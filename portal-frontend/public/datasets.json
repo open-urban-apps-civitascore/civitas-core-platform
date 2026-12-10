@@ -24,7 +24,7 @@
     "dataSteward": "Mehmet Yilmaz",
     "lastUpdated": "2025-08-20T12:30:00Z",
     "status": "closed",
-    "distribution": "Superset"
+    "distribution": "Dashboard"
   },
   {
     "id": 4,
@@ -51,7 +51,7 @@
     "dataSteward": "Clara Fischer",
     "lastUpdated": "2025-08-30T11:45:00Z",
     "status": "open",
-    "distribution": "Superset"
+    "distribution": "Dashboard"
   },
   {
     "id": 7,
@@ -78,7 +78,7 @@
     "dataSteward": "Fatima Özdemir",
     "lastUpdated": "2025-09-05T05:00:00Z",
     "status": "open",
-    "distribution": "Superset"
+    "distribution": "Dashboard"
   },
   {
     "id": 10,

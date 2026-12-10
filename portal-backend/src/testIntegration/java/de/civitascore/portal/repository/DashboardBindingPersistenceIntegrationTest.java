@@ -1,0 +1,124 @@
+package de.civitascore.portal.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
+import de.civitascore.portal.model.entity.Dashboard;
+import de.civitascore.portal.model.entity.DataSet;
+import jakarta.persistence.EntityManager;
+import jakarta.validation.ConstraintViolationException;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+
+@DisplayName("Dashboard Binding Persistence Tests")
+class DashboardBindingPersistenceIntegrationTest extends BaseKeycloakIntegrationTest {
+
+  @Autowired private DashboardRepository dashboardRepository;
+  @Autowired private DataSetRepository dataSetRepository;
+  @Autowired private EntityManager entityManager;
+
+  @AfterEach
+  void cleanup() {
+    dashboardRepository.deleteAllInBatch();
+    dataSetRepository.deleteAllInBatch();
+  }
+
+  private DataSet newDataSet() {
+    DataSet ds = new DataSet();
+    ds.setName("dataset-" + UUID.randomUUID().toString().substring(0, 8));
+    return dataSetRepository.saveAndFlush(ds);
+  }
+
+  private Dashboard newDashboard(DataSet dataSet) {
+    Dashboard dashboard = new Dashboard();
+    dashboard.setExternalDashboardId("dash-" + UUID.randomUUID().toString().substring(0, 8));
+    dashboard.setName("Dashboard");
+    dashboard.setDataSet(dataSet);
+    return dashboard;
+  }
+
+  @Test
+  @DisplayName("Dashboard persists with active defaulting to true")
+  void dashboardPersistsWithDefaults() {
+    UUID id = dashboardRepository.saveAndFlush(newDashboard(newDataSet())).getId();
+    entityManager.clear();
+
+    Dashboard loaded = dashboardRepository.findById(id).orElseThrow();
+    assertThat(loaded.isActive()).isTrue();
+  }
+
+  @Test
+  @DisplayName("A dashboard requires a dataset (the FK is mandatory)")
+  void dashboardRequiresDataSet() {
+    Dashboard dashboard = newDashboard(null);
+
+    assertThatThrownBy(() -> dashboardRepository.saveAndFlush(dashboard))
+        .isInstanceOf(ConstraintViolationException.class)
+        .hasMessageContaining("dataSet");
+  }
+
+  @Test
+  @DisplayName("Duplicate external dashboard id is rejected by the unique constraint")
+  void duplicateExternalDashboardIdIsRejected() {
+    DataSet ds = newDataSet();
+    Dashboard first = newDashboard(ds);
+    first.setExternalDashboardId("dash-fixed");
+    dashboardRepository.saveAndFlush(first);
+
+    Dashboard second = newDashboard(ds);
+    second.setExternalDashboardId("dash-fixed");
+
+    assertThatThrownBy(() -> dashboardRepository.saveAndFlush(second))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("uk_dashboards_external_dashboard_id");
+  }
+
+  @Test
+  @DisplayName("findByDataSetId returns the dashboards of a platform dataset")
+  void findByDataSetIdReturnsDashboards() {
+    DataSet dsA = newDataSet();
+    DataSet dsB = newDataSet();
+    Dashboard a1 = newDashboard(dsA);
+    Dashboard a2 = newDashboard(dsA);
+    Dashboard b1 = newDashboard(dsB);
+    dashboardRepository.saveAllAndFlush(List.of(a1, a2, b1));
+    entityManager.clear();
+
+    assertThat(dashboardRepository.findByDataSetId(dsA.getId()))
+        .extracting(Dashboard::getExternalDashboardId)
+        .containsExactlyInAnyOrder(a1.getExternalDashboardId(), a2.getExternalDashboardId());
+  }
+
+  @Test
+  @DisplayName("Dashboard lookups by external dashboard id resolve and existence checks work")
+  void dashboardExternalIdLookups() {
+    Dashboard dashboard = newDashboard(newDataSet());
+    dashboard.setExternalDashboardId("dash-lookup");
+    dashboardRepository.saveAndFlush(dashboard);
+    entityManager.clear();
+
+    assertThat(dashboardRepository.findByExternalDashboardId("dash-lookup")).isPresent();
+    assertThat(dashboardRepository.findByExternalDashboardId("missing")).isEmpty();
+    assertThat(dashboardRepository.existsByExternalDashboardId("dash-lookup")).isTrue();
+    assertThat(dashboardRepository.existsByExternalDashboardId("missing")).isFalse();
+  }
+
+  @Test
+  @DisplayName("Several dashboards may await engine confirmation with a null external id at once")
+  void multipleDashboardsMayHaveNullExternalId() {
+    Dashboard first = newDashboard(newDataSet());
+    first.setExternalDashboardId(null);
+    Dashboard second = newDashboard(newDataSet());
+    second.setExternalDashboardId(null);
+
+    dashboardRepository.saveAndFlush(first);
+    assertThatCode(() -> dashboardRepository.saveAndFlush(second)).doesNotThrowAnyException();
+  }
+}

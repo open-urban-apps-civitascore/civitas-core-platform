@@ -1,0 +1,372 @@
+package de.civitascore.portal.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import de.civitascore.portal.mapper.DashboardMapper;
+import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
+import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.PendingSagaType;
+import de.civitascore.portal.model.entity.Dashboard;
+import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.input.DashboardInputDTO;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway.ModelPin;
+import de.civitascore.portal.modelregistry.PayloadKind;
+import de.civitascore.portal.repository.DashboardRepository;
+import de.civitascore.portal.repository.DataSetRepository;
+import de.civitascore.portal.util.InvalidInputException;
+import de.civitascore.portal.util.ResourceInUseException;
+import de.civitascore.portal.util.ResourceNotFoundException;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class DashboardServiceTest {
+
+  @Mock private DashboardRepository dashboardRepository;
+  @Mock private DashboardMapper dashboardMapper;
+  @Mock private DataSetRepository dataSetRepository;
+  @Mock private DataSetSagaPublisher sagaPublisher;
+  @Mock private ModelRegistryGateway modelRegistryGateway;
+  private DashboardService service;
+
+  private UUID dataSetId;
+  private DataSet dataSet;
+
+  @BeforeEach
+  void setUp() {
+    service =
+        new DashboardService(
+            dashboardRepository,
+            dashboardMapper,
+            dataSetRepository,
+            sagaPublisher,
+            modelRegistryGateway,
+            new DashboardModelStore(modelRegistryGateway, dashboardRepository));
+    dataSetId = UUID.randomUUID();
+    dataSet = new DataSet();
+    dataSet.setId(dataSetId);
+    dataSet.setManifestLogicalUrn("urn:core:platform:civitas:dataset:common:test");
+    lenient()
+        .when(
+            modelRegistryGateway.storePayload(
+                eq(PayloadKind.DASHBOARD), any(), any(), any(), any(), any(), any()))
+        .thenReturn(
+            new ModelPin(
+                "urn:core:platform:civitas:dashboard:common:test",
+                "urn:core:platform:civitas:dashboard:common:test:1.0.0",
+                "1.0.0"));
+  }
+
+  @Test
+  void postConvertToEntityResolvesDataSet() {
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setName("Traffic");
+    input.setDataSetId(dataSetId);
+    when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
+
+    Dashboard result = service.postConvertToEntity(new Dashboard(), input);
+
+    assertThat(result.getDataSet()).isEqualTo(dataSet);
+    assertThat(result.isActive()).isTrue();
+  }
+
+  @Test
+  void postConvertToEntityOnUpdatePreservesActiveState() {
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setName("Traffic");
+    input.setDataSetId(dataSetId);
+    when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
+    Dashboard existing = new Dashboard();
+    existing.setId(UUID.randomUUID()); // non-null id => update path
+    existing.setActive(false);
+
+    Dashboard result = service.postConvertToEntity(existing, input);
+
+    // An update must not reset active back to true — the engine-sync flow owns that flag.
+    assertThat(result.isActive()).isFalse();
+  }
+
+  @Test
+  void postConvertToEntityThrowsWhenDataSetMissing() {
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setName("Traffic");
+    input.setDataSetId(dataSetId);
+    when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.postConvertToEntity(new Dashboard(), input))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void findByIdAndDataSetThrowsOnMismatch() {
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    assertThatThrownBy(() -> service.findByIdAndDataSetOrThrow(dashboardId, UUID.randomUUID()))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void findByIdAndDataSetReturnsWhenDataSetMatches() {
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    assertThat(service.findByIdAndDataSetOrThrow(dashboardId, dataSetId)).isSameAs(dashboard);
+  }
+
+  @Test
+  void findByIdAndDataSetThrowsWhenDashboardHasNoDataSet() {
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId); // dataSet left null
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    assertThatThrownBy(() -> service.findByIdAndDataSetOrThrow(dashboardId, dataSetId))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void preProcessUpdateRejectsRebindingToAnotherDataSet() {
+    Dashboard existing = new Dashboard();
+    existing.setId(UUID.randomUUID());
+    existing.setDataSet(dataSet);
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setDataSetId(UUID.randomUUID()); // a dataSet other than the one the dashboard is bound to
+
+    assertThatThrownBy(() -> service.preProcessUpdateInput(input, existing))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void preProcessUpdateAcceptsSameDataSet() {
+    Dashboard existing = new Dashboard();
+    existing.setId(UUID.randomUUID());
+    existing.setDataSet(dataSet);
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setDataSetId(dataSetId); // matches the bound dataSet (the controller injects this)
+
+    assertThat(service.preProcessUpdateInput(input, existing)).isSameAs(input);
+  }
+
+  @Test
+  void postSaveFiresSyncSagaWhenDataSetIsAvailable() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setProjectId("apisix-project-1"); // has engine infrastructure
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    service.postSave(dashboard, new DashboardInputDTO());
+
+    assertThat(dataSet.getPendingSagaType()).isEqualTo(PendingSagaType.DASHBOARD_SYNC);
+    verify(dataSetRepository).save(dataSet);
+    verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void postSaveSkipsSagaForDraftDataSet() {
+    dataSet.setDataSetStatus(DataSetStatus.DRAFT);
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    service.postSave(dashboard, new DashboardInputDTO());
+
+    assertThat(dataSet.getPendingSagaType()).isNull();
+    verify(sagaPublisher, never()).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void postSaveRejectsDataSetWithoutManifestAsInvalidInput() {
+    dataSet.setManifestLogicalUrn(null);
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
+        .isInstanceOf(InvalidInputException.class);
+    verify(modelRegistryGateway, never())
+        .storePayload(eq(PayloadKind.DASHBOARD), any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void postSaveStartsSagaForAvailableDatasetWithoutFrostProject() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    // projectId left null: a dataset with only PostGIS sinks has no FROST project, but its
+    // dashboards exist in the engine and must be synced.
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    service.postSave(dashboard, new DashboardInputDTO());
+
+    assertThat(dataSet.getPendingSagaType()).isEqualTo(PendingSagaType.DASHBOARD_SYNC);
+    verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void postSaveRejectsChangeWhileSagaInFlight() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setProjectId("apisix-project-1");
+    dataSet.setPendingSagaType(PendingSagaType.CREATE); // a saga is already running
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
+        .isInstanceOf(ResourceInUseException.class);
+    verify(modelRegistryGateway, never())
+        .storePayload(eq(PayloadKind.DASHBOARD), any(), any(), any(), any(), any(), any());
+    verify(sagaPublisher, never()).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void createLocksTheDataSetBeforeTheDashboardIsInserted() {
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setDataSetId(dataSetId);
+
+    service.preProcessCreateInput(input);
+
+    verify(dataSetRepository).lockAndReadPendingSagaType(dataSetId);
+    verify(dashboardRepository, never()).save(any());
+  }
+
+  @Test
+  void createIsRejectedBeforeTheInsertWhileSagaInFlight() {
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setDataSetId(dataSetId);
+    when(dataSetRepository.lockAndReadPendingSagaType(dataSetId)).thenReturn("UPDATE");
+
+    assertThatThrownBy(() -> service.preProcessCreateInput(input))
+        .isInstanceOf(ResourceInUseException.class);
+  }
+
+  @Test
+  void postSaveRejectsChangeWhenConcurrentRequestStartedSaga() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setProjectId("apisix-project-1");
+    // Loaded before the concurrent request committed: the in-memory flag is still empty.
+    dataSet.setPendingSagaType(null);
+    when(dataSetRepository.lockAndReadPendingSagaType(dataSet.getId())).thenReturn("UPDATE");
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
+        .isInstanceOf(ResourceInUseException.class);
+    verify(sagaPublisher, never()).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void deleteFiresSyncSagaWhenDataSetIsAvailable() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setProjectId("apisix-project-1");
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    when(dashboardRepository.existsById(dashboardId)).thenReturn(true);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    service.deleteById(dashboardId);
+
+    verify(dashboardRepository).deleteById(dashboardId);
+    verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void deleteRejectedWhileSagaInFlight() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setProjectId("apisix-project-1");
+    dataSet.setPendingSagaType(PendingSagaType.UPDATE); // a saga is already running
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    when(dashboardRepository.existsById(dashboardId)).thenReturn(true);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    // The guard runs in preProcessDelete, so a refused delete must leave the row intact.
+    assertThatThrownBy(() -> service.deleteById(dashboardId))
+        .isInstanceOf(ResourceInUseException.class);
+    verify(dashboardRepository, never()).deleteById(dashboardId);
+  }
+
+  @Test
+  void deleteDelegatesToRepositoryRemoval() {
+    // The service adds no soft-delete override, so deletion delegates straight to the repository's
+    // physical removal. The hard-delete behaviour itself is pinned by the integration tests.
+    UUID dashboardId = UUID.randomUUID();
+    when(dashboardRepository.existsById(dashboardId)).thenReturn(true);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.empty());
+
+    service.deleteById(dashboardId);
+
+    verify(dashboardRepository).deleteById(dashboardId);
+  }
+
+  @Test
+  void deleteOnUnreleasedDataSetKeepsExternalIdForTheNextSaga() {
+    // An unrelease leaves the dashboard in the dashboard service; no saga can remove it now.
+    dataSet.setDataSetStatus(DataSetStatus.READY);
+    dataSet.setProjectId("apisix-project-1");
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    dashboard.setExternalDashboardId("42");
+    when(dashboardRepository.existsById(dashboardId)).thenReturn(true);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    service.deleteById(dashboardId);
+
+    assertThat(dataSet.getDeletedDashboardIds()).containsExactly("42");
+    verify(dataSetRepository).save(dataSet);
+    verify(sagaPublisher, never()).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void deleteOnAvailableDataSetHandsExternalIdToTheSyncSaga() {
+    dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
+    dataSet.setProjectId("apisix-project-1");
+    dataSet.setDeletedDashboardIds(List.of("41"));
+    UUID dashboardId = UUID.randomUUID();
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(dashboardId);
+    dashboard.setDataSet(dataSet);
+    dashboard.setExternalDashboardId("42");
+    when(dashboardRepository.existsById(dashboardId)).thenReturn(true);
+    when(dashboardRepository.findById(dashboardId)).thenReturn(Optional.of(dashboard));
+
+    service.deleteById(dashboardId);
+
+    assertThat(dataSet.getDeletedDashboardIds()).containsExactly("41", "42");
+    verify(sagaPublisher).publishDashboardSyncRequested(dataSet);
+  }
+
+  @Test
+  void postSaveRejectsChangeWhileUnreleaseInFlight() {
+    // The unrelease already set READY; a change now would race the teardown.
+    dataSet.setDataSetStatus(DataSetStatus.READY);
+    dataSet.setPendingSagaType(PendingSagaType.UNRELEASE);
+    Dashboard dashboard = new Dashboard();
+    dashboard.setDataSet(dataSet);
+
+    assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
+        .isInstanceOf(ResourceInUseException.class);
+  }
+}
