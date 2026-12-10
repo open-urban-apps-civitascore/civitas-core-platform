@@ -191,6 +191,24 @@ class PostgisSagaHandlerIT extends AbstractPostgisIT {
     handler.handle(compensate("DEPROVISION_SINK", trigger));
   }
 
+  @Test
+  void provisionSink_readableSchemaOfAnotherDataset_failsAndKeepsTheOtherViews() throws Exception {
+    Map<String, Object> first = new HashMap<>(sinkTrigger("shared-a-it", "first"));
+    first.put("staticName", "shared_view_it_0000a004");
+    assertEquals("STEP_COMPLETED", handler.handle(execute("PROVISION_SINK", first)).type());
+    Map<String, Object> second = new HashMap<>(sinkTrigger("shared-b-it", "second"));
+    second.put("staticName", "shared_view_it_0000a004");
+
+    SagaCommandResult result = handler.handle(execute("PROVISION_SINK", second));
+    SagaCommandResult retried = handler.handle(execute("PROVISION_SINK", first));
+
+    assertEquals("STEP_FAILED", result.type());
+    assertFalse(result.retryable());
+    assertTrue(viewColumns("shared_view_it_0000a004", "second").isEmpty());
+    assertEquals("STEP_COMPLETED", retried.type(), retried.error());
+    handler.handle(compensate("DEPROVISION_SINK", first));
+  }
+
   private static List<String> viewColumns(String schema, String view) throws SQLException {
     List<String> columns = new ArrayList<>();
     try (Connection connection = DriverManager.getConnection(jdbcUrl(), username(), password());

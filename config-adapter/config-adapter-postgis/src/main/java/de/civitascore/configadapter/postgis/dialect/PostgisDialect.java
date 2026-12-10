@@ -282,6 +282,23 @@ public final class PostgisDialect implements SqlDialect {
   }
 
   @Override
+  public String foreignReadableObjectsQuery() {
+    // Every relation except a view, and every view that reads a relation outside the physical
+    // schema. The rewrite rule of a view depends on each relation it reads, and on the view itself.
+    return "SELECT c.relname FROM pg_catalog.pg_class c"
+        + " JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"
+        + " WHERE n.nspname = ? AND c.relkind IN ('r', 'p', 'v', 'm', 'f')"
+        + " AND (c.relkind <> 'v' OR EXISTS ("
+        + "SELECT 1 FROM pg_catalog.pg_rewrite r"
+        + " JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_rewrite'::regclass"
+        + " AND d.objid = r.oid AND d.refclassid = 'pg_catalog.pg_class'::regclass"
+        + " JOIN pg_catalog.pg_class t ON t.oid = d.refobjid"
+        + " JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace"
+        + " WHERE r.ev_class = c.oid AND t.oid <> c.oid AND tn.nspname <> ?))"
+        + " ORDER BY c.relname";
+  }
+
+  @Override
   public boolean isDuplicate(SQLException e) {
     String state = e == null ? null : e.getSQLState();
     return SQLSTATE_DUPLICATE_TABLE.equals(state)

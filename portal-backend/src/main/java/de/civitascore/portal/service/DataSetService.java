@@ -4,7 +4,6 @@ import de.civitascore.portal.configuration.NgsiLdProperties;
 import de.civitascore.portal.mapper.DataSetMapper;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.messaging.saga.SagaResultPayload;
-import de.civitascore.portal.model.dataset.DatasetSchemaNames;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSinkState;
@@ -344,7 +343,8 @@ public class DataSetService
       if ((entity.getStaticName() == null || entity.getStaticName().isBlank())
           && entity.getName() != null
           && !entity.getName().isBlank()) {
-        entity.setStaticName(DatasetSchemaNames.fromDataset(entity.getName(), entity.getId()));
+        entity.setStaticName(
+            DataSetStaticNames.generate(entity.getName(), entity.getId(), dataSetRepository));
       }
       ModelRegistryGateway.ModelPin pin =
           modelRegistryGateway.createDataSetManifest(

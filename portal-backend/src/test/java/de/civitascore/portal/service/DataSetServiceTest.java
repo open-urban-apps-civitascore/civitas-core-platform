@@ -3145,6 +3145,23 @@ class DataSetServiceTest {
       return dataPool;
     }
 
+    @Test
+    void create_staticNameTakenByAnotherDataSet_generatesALongerName() {
+      DataSetInputDTO input = new DataSetInputDTO();
+      input.setName("test-dataset");
+      DataSet entity = draftDataSet(UUID.fromString("5b3f7428-9004-4b76-becc-1538eb3b8388"));
+      when(dataSetMapper.toEntity(any())).thenReturn(entity);
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSetRepository.existsByStaticNameAndIdNot("test_dataset_eb3b8388", entity.getId()))
+          .thenReturn(true);
+
+      DataSet saved = createService().create(input);
+
+      assertThat(saved.getStaticName()).isEqualTo("test_dataset_becc1538_eb3b8388");
+      verify(modelRegistryGateway)
+          .createDataSetManifest(entity.getId(), "test-dataset", "test_dataset_becc1538_eb3b8388");
+    }
+
     private DataSet storedInPool(DataSet ds) {
       ds.setDataPool(pool);
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));

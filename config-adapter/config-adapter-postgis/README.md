@@ -43,6 +43,9 @@ REPLACE VIEW` cannot drop, rename or reorder columns. When `postgis.trino.reader
 role gets `USAGE` on the readable schema and `SELECT` on each view. Only CORE generates the
 `staticName`; the adapter never derives it from the dataset name, and `ENSURE_READABLE_VIEWS` fails
 without it.
+Before it creates the views, each of the two operations checks the readable schema: when it already
+holds an object that is not a view of the dataset's physical schema, for example the views of another
+dataset with the same `staticName`, the step fails without a retry and creates nothing.
 
 Each nested config map carries its `resourceType` discriminator, exactly as the config travels inside
 CloudEvents. Every `CREATE_*` returns its identifiers as compensation data, which the orchestrator flattens

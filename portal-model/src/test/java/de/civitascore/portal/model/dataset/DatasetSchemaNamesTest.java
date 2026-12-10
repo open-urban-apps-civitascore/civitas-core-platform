@@ -1,6 +1,8 @@
 package de.civitascore.portal.model.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,5 +39,31 @@ class DatasetSchemaNamesTest {
     assertEquals(63, DatasetSchemaNames.fromDataset("a".repeat(200), DATASET_ID).length());
     assertEquals(63, DatasetSchemaNames.fromDataset("1".repeat(200), DATASET_ID).length());
     assertEquals(63, DatasetSchemaNames.fromDataset("pg " + "a".repeat(200), DATASET_ID).length());
+  }
+
+  @Test
+  void fromDataset_extraUuidCharacters_addsThemBeforeTheLastEight() {
+    assertEquals(
+        "temperature_readings_becc1538_eb3b8388",
+        DatasetSchemaNames.fromDataset("Temperature Readings", DATASET_ID, 8));
+    assertEquals(
+        "temperature_readings_5b3f742890044b76becc1538_eb3b8388",
+        DatasetSchemaNames.fromDataset("Temperature Readings", DATASET_ID, 24));
+  }
+
+  @Test
+  void fromDataset_extraUuidCharacters_staysAValidPostgresIdentifier() {
+    for (int extra : new int[] {0, 8, 16, 24}) {
+      String name = DatasetSchemaNames.fromDataset("1".repeat(200), DATASET_ID, extra);
+      assertEquals(63, name.length(), name);
+      assertTrue(name.matches("^[a-z][a-z0-9_]*_[0-9a-f]{8}$"), name);
+    }
+  }
+
+  @Test
+  void fromDataset_tooManyExtraUuidCharacters_throws() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> DatasetSchemaNames.fromDataset("Temperature Readings", DATASET_ID, 25));
   }
 }

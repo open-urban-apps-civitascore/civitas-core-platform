@@ -91,6 +91,9 @@ public interface DataSetRepository extends NamedEntityRepository<DataSet, UUID> 
   @Query("UPDATE DataSet d SET d.staticName = :name" + " WHERE d.id = :id AND d.staticName IS NULL")
   int assignStaticName(@Param("id") UUID id, @Param("name") String name);
 
+  /** Whether another dataset already has this static name (readable schema name). */
+  boolean existsByStaticNameAndIdNot(String staticName, UUID id);
+
   /** The static name (readable schema name) of a dataset, if any. */
   @Query("SELECT d.staticName FROM DataSet d WHERE d.id = :id")
   Optional<String> findStaticName(@Param("id") UUID id);

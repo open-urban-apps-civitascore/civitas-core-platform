@@ -16,6 +16,11 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class DataSetStaticNames {
 
+  /** UUID characters that each try adds; the last try holds the full UUID. */
+  private static final int[] EXTRA_UUID_CHARACTERS = {
+    0, 8, 16, DatasetSchemaNames.MAX_EXTRA_UUID_CHARACTERS
+  };
+
   private final DataSetRepository dataSetRepository;
   private final ModelRegistryGateway modelRegistryGateway;
 
@@ -32,7 +37,7 @@ public class DataSetStaticNames {
     String candidate =
         dataSetRepository
             .findStaticName(dataSetId)
-            .orElseGet(() -> DatasetSchemaNames.fromDataset(name, dataSetId));
+            .orElseGet(() -> generate(name, dataSetId, dataSetRepository));
     modelRegistryGateway.ensureDataSetStaticName(manifestLogicalUrn, candidate);
     dataSetRepository.assignStaticName(dataSetId, candidate);
     String stored = dataSetRepository.findStaticName(dataSetId).orElse(candidate);
@@ -40,5 +45,23 @@ public class DataSetStaticNames {
       modelRegistryGateway.ensureDataSetStaticName(manifestLogicalUrn, stored);
     }
     return stored;
+  }
+
+  /**
+   * Generates a static name that no other dataset has. The static name is the readable schema of
+   * the dataset, so two datasets with the same name would share their views. The first try uses the
+   * last 8 characters of the dataset UUID; on a conflict each next try adds more characters of the
+   * UUID. The last try holds the full UUID, which no other dataset can have. The unique index on
+   * the column rejects a name that a concurrent request stores first.
+   */
+  public static String generate(String name, UUID dataSetId, DataSetRepository dataSetRepository) {
+    String candidate = null;
+    for (int extra : EXTRA_UUID_CHARACTERS) {
+      candidate = DatasetSchemaNames.fromDataset(name, dataSetId, extra);
+      if (!dataSetRepository.existsByStaticNameAndIdNot(candidate, dataSetId)) {
+        return candidate;
+      }
+    }
+    return candidate;
   }
 }

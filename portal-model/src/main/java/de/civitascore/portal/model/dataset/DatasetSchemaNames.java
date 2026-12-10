@@ -10,14 +10,42 @@ import java.util.UUID;
  */
 public final class DatasetSchemaNames {
 
-  private static final int MAX_PREFIX_LENGTH = 54; // PostgreSQL identifier limit is 63 bytes.
+  private static final int MAX_LENGTH = 63; // PostgreSQL identifier limit is 63 bytes.
+  private static final int SUFFIX_LENGTH = 8;
+  private static final int UUID_HEX_LENGTH = 32;
+
+  /** The most UUID characters that {@link #fromDataset(String, UUID, int)} can add. */
+  public static final int MAX_EXTRA_UUID_CHARACTERS = UUID_HEX_LENGTH - SUFFIX_LENGTH;
 
   private DatasetSchemaNames() {}
 
+  /** The static name with the last 8 hex characters of the dataset UUID. */
   public static String fromDataset(String datasetName, UUID datasetId) {
+    return fromDataset(datasetName, datasetId, 0);
+  }
+
+  /**
+   * The static name with more characters of the dataset UUID, for when another dataset already has
+   * the shorter name. The extra characters come before the last 8 ones, separated by an underscore,
+   * so the name still ends with "_" and 8 hex characters. With all 24 extra characters the name
+   * holds the full UUID, so no other dataset can have it.
+   *
+   * @param extraUuidCharacters 0 to {@link #MAX_EXTRA_UUID_CHARACTERS} UUID characters to add
+   */
+  public static String fromDataset(String datasetName, UUID datasetId, int extraUuidCharacters) {
     if (datasetName == null || datasetName.isBlank() || datasetId == null) {
       throw new IllegalArgumentException("Dataset name and id are required");
     }
+    if (extraUuidCharacters < 0 || extraUuidCharacters > MAX_EXTRA_UUID_CHARACTERS) {
+      throw new IllegalArgumentException("Extra UUID characters must be 0 to 24");
+    }
+    String uuid = datasetId.toString().replace("-", "");
+    String suffix = "_" + uuid.substring(UUID_HEX_LENGTH - SUFFIX_LENGTH);
+    if (extraUuidCharacters > 0) {
+      int end = UUID_HEX_LENGTH - SUFFIX_LENGTH;
+      suffix = "_" + uuid.substring(end - extraUuidCharacters, end) + suffix;
+    }
+    int maxPrefix = MAX_LENGTH - suffix.length();
 
     StringBuilder normalized = new StringBuilder();
     boolean separator = false;
@@ -42,14 +70,13 @@ public final class DatasetSchemaNames {
     // with "pg_".
     boolean needsPrefix =
         Character.isDigit(prefix.charAt(0)) || prefix.equals("pg") || prefix.startsWith("pg_");
-    int maxPrefixLength = needsPrefix ? MAX_PREFIX_LENGTH - 3 : MAX_PREFIX_LENGTH;
+    int maxPrefixLength = needsPrefix ? maxPrefix - 3 : maxPrefix;
     if (prefix.length() > maxPrefixLength) {
       prefix = prefix.substring(0, maxPrefixLength).replaceAll("_+$", "");
     }
     if (needsPrefix) {
       prefix = "ds_" + prefix;
     }
-    String uuid = datasetId.toString().replace("-", "");
-    return prefix + "_" + uuid.substring(uuid.length() - 8);
+    return prefix + suffix;
   }
 }

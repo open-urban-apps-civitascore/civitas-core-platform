@@ -246,6 +246,7 @@ public class PostgisSagaHandler implements SagaCommandHandler {
     ddl.runDdl(
         connection -> {
           createdSchema.set(!exists(connection, dialect().schemaExistsQuery(), schema));
+          requireOwnReadableSchema(connection, readableSchema, schema, command);
           List<String> statements = new ArrayList<>();
           for (SinkSpec sink : sinks) {
             TableConfig table = sink.table();
@@ -297,15 +298,63 @@ public class PostgisSagaHandler implements SagaCommandHandler {
 
   private SagaCommandResult ensureReadableViews(SagaCommandMessage command) throws SQLException {
     String readableSchema = readableDatasetSchemaName(command);
-    if (readableSchema == null || datasetSchemaName(command) == null) {
+    String schema = datasetSchemaName(command);
+    if (readableSchema == null || schema == null) {
       throw new IllegalArgumentException("Dataset identity is required to create readable views");
     }
-    List<String> statements = new ArrayList<>();
-    for (SinkSpec sink : parseSinks(command, SINKS, false)) {
-      addReadableView(statements, readableSchema, sink.table());
-    }
-    ddl.runDdl(statements, false, false);
+    List<SinkSpec> sinks = parseSinks(command, SINKS, false);
+    ddl.runDdl(
+        connection -> {
+          requireOwnReadableSchema(connection, readableSchema, schema, command);
+          List<String> statements = new ArrayList<>();
+          for (SinkSpec sink : sinks) {
+            addReadableView(statements, readableSchema, sink.table());
+          }
+          return statements;
+        },
+        false,
+        false);
     return done(command, false);
+  }
+
+  /**
+   * Fails the step when the readable schema already holds an object that is not a view of the
+   * physical schema of this dataset. CREATE SCHEMA IF NOT EXISTS keeps a retry idempotent, but
+   * without this check a dataset with the static name of another dataset would put its views into
+   * the readable schema of the other one, and readers of one dataset could read the tables of the
+   * other one. The failure is not retryable: a retry finds the same objects.
+   *
+   * @throws IllegalStateException if the readable schema holds a foreign object
+   */
+  private void requireOwnReadableSchema(
+      Connection connection, String readableSchema, String schema, SagaCommandMessage command)
+      throws SQLException {
+    if (readableSchema == null || schema == null) {
+      return;
+    }
+    List<String> foreign = new ArrayList<>();
+    try (PreparedStatement ps =
+        connection.prepareStatement(dialect().foreignReadableObjectsQuery())) {
+      ps.setString(1, readableSchema);
+      ps.setString(2, schema);
+      try (ResultSet rs = ps.executeQuery()) {
+        while (rs.next()) {
+          foreign.add(rs.getString(1));
+        }
+      }
+    }
+    if (!foreign.isEmpty()) {
+      logger.error(
+          "Readable schema {} holds objects that are not views of schema {}: {}, saga={}",
+          Encode.forJava(readableSchema),
+          Encode.forJava(schema),
+          Encode.forJava(String.valueOf(foreign)),
+          Encode.forJava(command.sagaId()));
+      throw new IllegalStateException(
+          "Readable schema "
+              + readableSchema
+              + " already holds objects of another dataset; the views are not created");
+    }
   }
 
   private void addReadableView(List<String> statements, String readableSchema, TableConfig table) {

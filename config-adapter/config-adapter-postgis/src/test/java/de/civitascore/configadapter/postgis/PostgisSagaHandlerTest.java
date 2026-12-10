@@ -21,11 +21,13 @@ import static org.mockito.Mockito.when;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
+import de.civitascore.configadapter.postgis.dialect.PostgisDialect;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -315,6 +317,66 @@ class PostgisSagaHandlerTest {
 
       assertEquals("STEP_FAILED", result.type());
       assertTrue(result.error() != null && result.error().contains("datasetId"), result.error());
+    }
+
+    private Map<String, Object> withStaticName(Map<String, Object> trigger) {
+      Map<String, Object> withName = new HashMap<>(trigger);
+      withName.put("staticName", "sensors_0000a042");
+      return withName;
+    }
+
+    /** The readable schema already holds the given object of another dataset. */
+    private PreparedStatement foreignObjectInReadableSchema(String name) throws SQLException {
+      PreparedStatement query = mock(PreparedStatement.class);
+      ResultSet rows = mock(ResultSet.class);
+      when(rows.next()).thenReturn(true, false);
+      when(rows.getString(1)).thenReturn(name);
+      when(query.executeQuery()).thenReturn(rows);
+      when(mockConnection.prepareStatement(new PostgisDialect().foreignReadableObjectsQuery()))
+          .thenReturn(query);
+      return query;
+    }
+
+    @Test
+    void provisionSink_readableSchemaHoldsForeignObject_failsWithoutRetryAndCreatesNothing()
+        throws Exception {
+      PreparedStatement query = foreignObjectInReadableSchema("other_table");
+
+      SagaCommandResult result =
+          handler.handle(execute("PROVISION_SINK", withStaticName(postgisSinkTrigger())));
+
+      assertEquals("STEP_FAILED", result.type());
+      assertFalse(result.retryable());
+      assertTrue(result.error().contains("sensors_0000a042"), result.error());
+      verify(query).setString(1, "sensors_0000a042");
+      verify(query).setString(2, "ds_42");
+      verify(mockStatement, never()).execute(anyString());
+      verify(mockConnection, never()).commit();
+    }
+
+    @Test
+    void provisionSink_readableSchemaHoldsOnlyOwnViews_createsTheViews() throws Exception {
+      SagaCommandResult result =
+          handler.handle(execute("PROVISION_SINK", withStaticName(postgisSinkTrigger())));
+
+      assertEquals("STEP_COMPLETED", result.type(), result.error());
+      ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+      verify(mockStatement, org.mockito.Mockito.atLeastOnce()).execute(sql.capture());
+      assertTrue(
+          sql.getAllValues().stream()
+              .anyMatch(s -> s.startsWith("CREATE VIEW \"sensors_0000a042\".\"sensor_readings\"")));
+    }
+
+    @Test
+    void ensureReadableViews_readableSchemaHoldsForeignObject_failsWithoutRetry() throws Exception {
+      foreignObjectInReadableSchema("foreign_view");
+
+      SagaCommandResult result =
+          handler.handle(execute("ENSURE_READABLE_VIEWS", withStaticName(postgisSinkTrigger())));
+
+      assertEquals("STEP_FAILED", result.type());
+      assertFalse(result.retryable());
+      verify(mockStatement, never()).execute(anyString());
     }
 
     @Test

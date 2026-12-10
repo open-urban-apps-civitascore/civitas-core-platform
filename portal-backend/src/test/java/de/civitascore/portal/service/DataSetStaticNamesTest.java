@@ -3,6 +3,7 @@ package de.civitascore.portal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -70,5 +71,32 @@ class DataSetStaticNamesTest {
     assertThatThrownBy(() -> staticNames.assign(DATASET_ID, "Temperature Readings", MANIFEST))
         .isInstanceOf(IllegalStateException.class);
     verify(dataSetRepository, never()).assignStaticName(any(), any());
+  }
+
+  @Test
+  void assign_generatedNameTakenByAnotherDataSet_storesALongerName() {
+    String longer = "temperature_readings_becc1538_eb3b8388";
+    when(dataSetRepository.findStaticName(DATASET_ID))
+        .thenReturn(Optional.empty(), Optional.of(longer));
+    when(dataSetRepository.existsByStaticNameAndIdNot(NAME, DATASET_ID)).thenReturn(true);
+
+    assertThat(staticNames.assign(DATASET_ID, "Temperature Readings", MANIFEST)).isEqualTo(longer);
+
+    verify(modelRegistryGateway).ensureDataSetStaticName(MANIFEST, longer);
+    verify(dataSetRepository).assignStaticName(DATASET_ID, longer);
+  }
+
+  @Test
+  void generate_everyShorterNameTaken_usesTheFullUuid() {
+    when(dataSetRepository.existsByStaticNameAndIdNot(any(), eq(DATASET_ID))).thenReturn(true);
+
+    assertThat(DataSetStaticNames.generate("Temperature Readings", DATASET_ID, dataSetRepository))
+        .isEqualTo("temperature_readings_5b3f742890044b76becc1538_eb3b8388");
+  }
+
+  @Test
+  void generate_nameFree_usesTheLastEightUuidCharacters() {
+    assertThat(DataSetStaticNames.generate("Temperature Readings", DATASET_ID, dataSetRepository))
+        .isEqualTo(NAME);
   }
 }
