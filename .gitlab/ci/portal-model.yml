@@ -10,6 +10,10 @@
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_COMMIT_BRANCH == "develop"
+    # build-authz and dependency-prune-authz run in every MR to a release branch (see
+    # .api-test-stack-changes) and resolve portal-model from the registry, so it has to be
+    # published there as well. Otherwise the MR version -MR-<iid>-SNAPSHOT does not exist.
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^release-/
     # Run on MR only when portal-model files change
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
