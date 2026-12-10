@@ -35,6 +35,10 @@ include:
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_COMMIT_BRANCH == "develop"
+    # Same condition as .only-config-adapter-changes. The config-adapter test and image jobs run in
+    # every MR to a release branch, and they need the jobs of this stack (build-config-adapter,
+    # api-test-backend, ...). Without this rule such an MR fails with "needs ... does not exist".
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^release-/
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - portal-backend/**/*
@@ -112,6 +116,10 @@ variables:
   DS_ENFORCE_NEW_ANALYZER: 'true'
   DS_INCLUDE_DEV_DEPENDENCIES: 'false'
   DS_MAX_DEPTH: 3
+  # Runner of the heavy jobs (gitlab-advanced-sast, api-test-backend), which need about
+  # 4 cores and 16 GB. The default fits forks: GitLab's medium SaaS runner. This project
+  # overrides it with a CI/CD variable (group civitas-core) to run them on its own runners.
+  HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
 
 # ============================================
 # Security & QA Jobs
@@ -124,6 +132,8 @@ secret_detection:
   variables:
     SECRET_DETECTION_EXCLUDED_PATHS: "**/src/test/**,**/src/**/__tests__/**,**/*.test.*"
 
+# The analyzer uses all cores it finds, so it runs on the runner for heavy jobs.
 gitlab-advanced-sast:
+  tags: [$HEAVY_JOB_RUNNER_TAG]
   stage: qa
   needs: []
