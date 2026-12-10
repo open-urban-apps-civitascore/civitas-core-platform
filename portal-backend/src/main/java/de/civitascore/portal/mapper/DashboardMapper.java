@@ -40,15 +40,6 @@ public interface DashboardMapper
   @Mapping(
       target = "released",
       nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
-  @Mapping(
-      target = "standaloneMode",
-      nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
-  @Mapping(
-      target = "showFilters",
-      nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
-  @Mapping(
-      target = "filterExpansion",
-      nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
   @Override
   void updateEntity(@MappingTarget Dashboard entity, DashboardInputDTO input);
 }

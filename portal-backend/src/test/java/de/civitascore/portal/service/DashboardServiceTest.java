@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DashboardMapper;
+import de.civitascore.portal.mapper.DashboardMapperImpl;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
@@ -26,11 +28,13 @@ import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.SagaInFlightException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -376,5 +380,109 @@ class DashboardServiceTest {
 
     assertThatThrownBy(() -> service.postSave(dashboard, new DashboardInputDTO()))
         .isInstanceOf(SagaInFlightException.class);
+  }
+
+  // ── The publication state is the same in the row and in the Dashboard model ──
+
+  private DashboardService serviceWithRealMapper() {
+    lenient().when(dashboardRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+    lenient().when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(dataSet));
+    return new DashboardService(
+        dashboardRepository,
+        new DashboardMapperImpl(),
+        dataSetRepository,
+        sagaPublisher,
+        modelRegistryGateway,
+        new DashboardModelStore(modelRegistryGateway, dashboardRepository));
+  }
+
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> lastStoredModel() {
+    ArgumentCaptor<Map<String, Object>> content = ArgumentCaptor.forClass(Map.class);
+    verify(modelRegistryGateway, atLeastOnce())
+        .storePayload(
+            eq(PayloadKind.DASHBOARD), any(), any(), any(), content.capture(), any(), any());
+    return content.getValue();
+  }
+
+  private static DashboardInputDTO dashboardInput(UUID dataSetId, Boolean released) {
+    DashboardInputDTO input = new DashboardInputDTO();
+    input.setName("Traffic");
+    input.setDataSetId(dataSetId);
+    input.setReleased(released);
+    return input;
+  }
+
+  @Test
+  void create_releasedDashboard_rowAndModelAreReleased() {
+    DashboardService realService = serviceWithRealMapper();
+
+    Dashboard created = realService.create(dashboardInput(dataSetId, true));
+
+    assertThat(created.isReleased()).isTrue();
+    assertThat(lastStoredModel()).containsEntry("released", true);
+  }
+
+  @Test
+  void update_releasedOmitted_rowAndModelKeepTheState() {
+    DashboardService realService = serviceWithRealMapper();
+    Dashboard existing = realService.create(dashboardInput(dataSetId, true));
+    existing.setId(UUID.randomUUID());
+    when(dashboardRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+
+    Dashboard updated = realService.update(existing.getId(), dashboardInput(dataSetId, null));
+
+    assertThat(updated.isReleased()).isTrue();
+    assertThat(lastStoredModel()).containsEntry("released", true);
+  }
+
+  @Test
+  void update_publishAndUnpublish_rowAndModelHaveTheSameState() {
+    DashboardService realService = serviceWithRealMapper();
+    Dashboard existing = realService.create(dashboardInput(dataSetId, false));
+    existing.setId(UUID.randomUUID());
+    when(dashboardRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+
+    Dashboard published = realService.update(existing.getId(), dashboardInput(dataSetId, true));
+    assertThat(published.isReleased()).isTrue();
+    assertThat(lastStoredModel()).containsEntry("released", published.isReleased());
+
+    Dashboard unpublished = realService.update(existing.getId(), dashboardInput(dataSetId, false));
+    assertThat(unpublished.isReleased()).isFalse();
+    assertThat(lastStoredModel()).containsEntry("released", unpublished.isReleased());
+  }
+
+  @Test
+  void update_displayOptionOmitted_keepsTheOptionOfTheStoredModel() {
+    DashboardService realService = serviceWithRealMapper();
+    Dashboard existing = realService.create(dashboardInput(dataSetId, false));
+    existing.setId(UUID.randomUUID());
+    when(dashboardRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+    when(modelRegistryGateway.fetchPayload(existing.getModelUrn()))
+        .thenReturn(
+            Optional.of(
+                new ModelRegistryGateway.RegistryDocument(
+                    Map.of("standaloneMode", 3, "showFilters", true, "filterExpansion", "EXPANDED"),
+                    null)));
+    DashboardInputDTO input = dashboardInput(dataSetId, null);
+    input.setShowFilters(false);
+
+    realService.update(existing.getId(), input);
+
+    assertThat(lastStoredModel())
+        .containsEntry("standaloneMode", 3)
+        .containsEntry("showFilters", false)
+        .containsEntry("filterExpansion", "EXPANDED");
+  }
+
+  @Test
+  void create_noDisplayOptions_storesTheDefaults() {
+    serviceWithRealMapper().create(dashboardInput(dataSetId, false));
+
+    assertThat(lastStoredModel())
+        .containsEntry("title", "Traffic")
+        .containsEntry("standaloneMode", 1)
+        .containsEntry("showFilters", true)
+        .containsEntry("filterExpansion", "DEFAULT");
   }
 }

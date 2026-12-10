@@ -3,7 +3,6 @@ package de.civitascore.portal.service;
 import de.civitascore.portal.mapper.DashboardMapper;
 import de.civitascore.portal.mapper.DtoMapper;
 import de.civitascore.portal.messaging.saga.DataSetSagaPublisher;
-import de.civitascore.portal.model.embedded.DashboardFilterExpansion;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.Dashboard;
@@ -76,11 +75,6 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
             .orElseThrow(() ->
                 new ResourceNotFoundException(DataSet.class.getSimpleName(), input.getDataSetId()));
     entity.setDataSet(dataSet);
-    // MapStruct calls the Lombok builder setter with null for this option, which replaces the
-    // builder default. Restore the domain default before the model is stored.
-    if (entity.getFilterExpansion() == null) {
-      entity.setFilterExpansion(DashboardFilterExpansion.DEFAULT);
-    }
     return super.postConvertToEntity(entity, input);
   }
 
@@ -125,7 +119,7 @@ public class DashboardService extends BaseService<Dashboard, DashboardInputDTO> 
     // path. In particular, do not overwrite the Model Forge model before rejecting a concurrent
     // change to a dataset whose saga is still running.
     guardNoSagaInFlight(entity.getDataSet());
-    dashboardModelStore.store(entity.getDataSet(), entity);
+    dashboardModelStore.store(entity.getDataSet(), entity, input);
     triggerSyncIfReleased(entity.getDataSet());
     return super.postSave(entity, input);
   }
