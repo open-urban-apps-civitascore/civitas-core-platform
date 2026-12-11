@@ -335,7 +335,7 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
       assertThatThrownBy(() -> dataSetService.stage(dataSet.getId()))
           .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("DataSet must contain at least one Pipeline before staging");
+          .hasMessageContaining("DataSet must contain a Pipeline, a Data storage or a named API");
     }
   }
 

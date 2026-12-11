@@ -298,7 +298,7 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("rejects dataset without pipelines")
+    @DisplayName("rejects a dataset without pipeline, data sink and named API")
     void rejectsNoPipelines() {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
@@ -321,8 +321,6 @@ class DataSetServiceTest {
       ds.setNamedApis(new HashSet<>(Set.of(api)));
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSet result = createService().stage(id);
@@ -339,6 +337,8 @@ class DataSetServiceTest {
       removed.markPendingUnprovision();
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of());
       when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION))
           .thenReturn(List.of(removed));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -348,20 +348,14 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("stages dataset without pipelines when a removed table waits for its release")
-    void stagesWithoutPipelinesWhenRemovedTableWaits() {
+    @DisplayName("stages dataset without pipelines when it has a data sink")
+    void stagesWithoutPipelinesWithDataSink() {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
-      DataSink sink = activeSinks(DataSinkType.POSTGIS).getFirst();
-      DataSinkTable table = new DataSinkTable();
-      table.markPendingUnprovision();
-      sink.getTables().add(table);
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION))
-          .thenReturn(List.of());
       when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(List.of(sink));
+          .thenReturn(activeSinks(DataSinkType.FROST));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSet result = createService().stage(id);
@@ -369,20 +363,20 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("rejects dataset without pipelines when its NGSI_LD API has no NGSI_LD sink")
-    void rejectsNgsiLdApiWithoutSinkAndPipelines() {
+    @DisplayName("stages dataset without pipelines when it has a named API")
+    void stagesWithoutPipelinesWithNamedApi() {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
       NamedApi api = new NamedApi();
-      api.setSlug("ngsi-ld");
-      api.setStandard(ApiStandard.NGSI_LD);
+      api.setSlug("weather");
+      api.setStandard(ApiStandard.CUSTOM);
       ds.setNamedApis(new HashSet<>(Set.of(api)));
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      assertThatThrownBy(() -> createService().stage(id))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("Pipeline");
+      DataSet result = createService().stage(id);
+      assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
     }
 
     @Test
@@ -4086,8 +4080,6 @@ class DataSetServiceTest {
       UUID id = UUID.randomUUID();
       when(dataSetRepository.findByIdWithPipelineDataSources(id))
           .thenReturn(Optional.of(draftWithNgsiLdApi(id)));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       assertThat(createService().stage(id).getDataSetStatus()).isEqualTo(DataSetStatus.READY);

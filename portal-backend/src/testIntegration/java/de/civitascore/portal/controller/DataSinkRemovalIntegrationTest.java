@@ -195,6 +195,20 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
+    @DisplayName("of the only Pipeline lets the Dataset stage with its Data storage and API")
+    void onlyPipeline_datasetStagesWithItsSinkAndApi() {
+      MapSurface surface = mapSurface(true);
+      exchange(HttpMethod.DELETE, pipelinePath(), null);
+
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.POST, "/datasets/" + dataSet.getId() + "/stage", null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().get("dataSetStatus").asString()).isEqualTo("READY");
+      assertThat(layerRepository.existsById(surface.layer().getId())).isTrue();
+    }
+
+    @Test
     @DisplayName("keeps an unprovisioned Data storage its definition writes into")
     void unprovisionedSinkTheDefinitionReferences_stays() {
       MapSurface surface = mapSurface(false);
