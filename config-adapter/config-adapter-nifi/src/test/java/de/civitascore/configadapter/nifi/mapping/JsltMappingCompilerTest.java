@@ -121,6 +121,89 @@ class JsltMappingCompilerTest {
   }
 
   @Test
+  void fansOutOverAnArrayOfScalars() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.stationId": "$.stationId", "$.tag": "$.tags[]"}
+            """,
+            """
+            {"stationId": "A", "tags": ["air", "city"]}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"stationId": "A", "tag": "air"}, {"stationId": "A", "tag": "city"}]
+            """),
+        rows);
+  }
+
+  @Test
+  void fansOutOnlyBelowAFixedIndexOfAnOuterArray() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.id": "$.stations[0].readingIds[]", "$.station": "$.stations[0].name"}
+            """,
+            """
+            {"stations": [{"name": "A", "readingIds": [1, 2]},
+                          {"name": "B", "readingIds": [1, 3]}]}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"id": 1, "station": "A"}, {"id": 2, "station": "A"}]
+            """),
+        rows);
+  }
+
+  @Test
+  void readsAFixedElementOfTheForkedArrayOnEveryRow() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.value": "$.readings[].value", "$.latest": "$.readings[0].value"}
+            """,
+            """
+            {"readings": [{"value": 1}, {"value": 2}]}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"value": 1, "latest": 1}, {"value": 2, "latest": 1}]
+            """),
+        rows);
+  }
+
+  @Test
+  void buildsATargetArrayInsideAFanOutFromTheCurrentElement() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.station": "$.stations[].id", "$.vals[].v": "$.stations[].readings[].value"}
+            """,
+            """
+            {"stations": [{"id": "A", "readings": [{"value": 1}, {"value": 2}]},
+                          {"id": "B", "readings": [{"value": 3}]}]}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"station": "A", "vals": [{"v": 1}, {"v": 2}]},
+             {"station": "B", "vals": [{"v": 3}]}]
+            """),
+        rows);
+  }
+
+  @Test
   void failsTheRecordWhenTheFanOutArrayIsEmptyOrMissing() throws Exception {
     JsltMapping mapping =
         compile(READINGS_SCHEMA, "{\"$.value\": \"$.readings[].value\"}", GeometryEncoding.WKT);

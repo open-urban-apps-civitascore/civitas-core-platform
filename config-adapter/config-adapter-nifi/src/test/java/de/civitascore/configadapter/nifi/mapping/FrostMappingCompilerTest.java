@@ -1061,22 +1061,17 @@ class FrostMappingCompilerTest {
   }
 
   @Test
-  void anArrayOfScalarsIsRejectedOnTheFrostRouteToo() throws Exception {
-    // The natural user error on this route: pointing an Observation result at a bare scalar array.
-    // The fan-out reads fields below the array, and a scalar element has none.
+  void anArrayOfScalarsFansOutOnTheFrostRouteToo() throws Exception {
     MappingConfig mapping =
         mapping(
             "$.properties.reference", new CopyNode("$.ref"),
+            "$.datastreams[].properties.reference", new CopyNode("$.ref"),
             "$.datastreams[].observations[].result", new CopyNode("$.temps[]"));
 
-    FatalAdapterException error =
-        assertThrows(
-            FatalAdapterException.class,
-            () ->
-                ForkPlan.forMapping(
-                    compiler.compile(mapping, KEYS, SinkPort.THING_TREE).flatMapping()));
-
-    assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, error.getErrorCode());
+    assertEquals(
+        List.of("temps[]"),
+        ForkPlan.forMapping(compiler.compile(mapping, KEYS, SinkPort.THING_TREE).flatMapping())
+            .forkedArray());
   }
 
   @Test

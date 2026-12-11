@@ -34,11 +34,6 @@ final class JsonPaths {
     List<String> arrayContext() {
       return hasArrayContext() ? segments.subList(0, lastArraySegment + 1) : List.of();
     }
-
-    /** Segments below the innermost array selector. */
-    List<String> suffixWithinArray() {
-      return hasArrayContext() ? segments.subList(lastArraySegment + 1, segments.size()) : segments;
-    }
   }
 
   /**

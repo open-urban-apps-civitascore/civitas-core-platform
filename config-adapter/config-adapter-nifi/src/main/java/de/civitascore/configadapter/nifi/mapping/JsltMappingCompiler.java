@@ -236,10 +236,14 @@ public final class JsltMappingCompiler {
     /** One record per element of the innermost forked array, with every outer level bound. */
     private String fanOut(TargetNode target, List<String> forkedArray, List<Scope> scopes)
         throws FatalAdapterException {
-      if (scopes.size() == forkedArray.size()) {
+      int next = scopes.isEmpty() ? 0 : scopes.getLast().context().size();
+      while (next < forkedArray.size() && !forkedArray.get(next).endsWith(ARRAY_SELECTOR)) {
+        next++;
+      }
+      if (next == forkedArray.size()) {
         return object(target, scopes, null);
       }
-      List<String> context = forkedArray.subList(0, scopes.size() + 1);
+      List<String> context = forkedArray.subList(0, next + 1);
       Access array = arrayField(context, scopes);
       Scope scope = scope(context, array);
       String elements = call("fan-out-elements", array.expression(), quote(describe(context)));

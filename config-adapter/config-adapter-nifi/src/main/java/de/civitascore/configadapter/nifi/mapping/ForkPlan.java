@@ -16,12 +16,10 @@ import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.GeoPointNode;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * The array fan-out a mapping requires: one record per element of the innermost source array, so
@@ -33,9 +31,8 @@ import java.util.stream.Collectors;
  * already carries.
  *
  * <p>The target side contributes no fan-out of its own. A rule whose target keeps its array level
- * builds that array from its own source array, which must therefore survive rather than be
- * flattened. Such a rule can only coexist with a fan-out derived from elsewhere in the mapping if
- * that fan-out leaves it intact — which no fan-out does, so mixing the two is rejected.
+ * builds that array from its own source array; under a fan-out, a forked level of that source array
+ * stands for the current element.
  *
  * <p>Several source paths sharing one hierarchical line (for example {@code stations[].name} and
  * {@code stations[].measurements[].value}) are a single fan-out over the innermost array. Sources
@@ -74,48 +71,21 @@ public record ForkPlan(List<String> forkedArray) {
    * @param mapping the parsed mapping
    * @return the plan, or a plan with {@link #required()} {@code false} if no source selects an
    *     array
-   * @throws FatalAdapterException if the sources span independent arrays, if a rule rewrites an
-   *     array in place that the fan-out would destroy, or if a rule reads a fixed element of the
-   *     forked array — none of which can be resolved without guessing
+   * @throws FatalAdapterException if the sources span independent arrays, whose elements pair in no
+   *     defined order
    */
   public static ForkPlan forMapping(MappingConfig mapping) throws FatalAdapterException {
     Map<List<String>, String> contexts = new LinkedHashMap<>();
-    List<String> inPlaceTargets = new ArrayList<>();
-    List<Read> reads = new ArrayList<>();
     for (Map.Entry<String, ValueNode> field : mapping.fields().entrySet()) {
-      if (keepsItsArrayLevel(field.getKey())) {
-        // Only collected, not decided: whether an in-place rule survives depends on the fan-out the
-        // remaining rules produce, which is not known until they have all been read.
-        inPlaceTargets.add(field.getKey());
-        continue;
+      if (!keepsItsArrayLevel(field.getKey())) {
+        collectArrayContexts(field.getKey(), field.getValue(), contexts);
       }
-      collectArrayContexts(field.getKey(), field.getValue(), contexts, reads);
     }
     if (contexts.isEmpty()) {
       return NONE;
     }
-
-    List<String> innermost = innermostSharedContext(contexts);
-    // Rejected even when the fork is over a different array: that one repeats the in-place array
-    // into every fanned-out record, so the rewrite runs once per record and each copy is written.
-    if (!inPlaceTargets.isEmpty()) {
-      throw new FatalAdapterException(
-          AdapterErrorCode.NIFI_MAPPING_ERROR,
-          "cannot combine the in-place array target(s) "
-              + quoted(inPlaceTargets)
-              + " with the fan-out over source array '"
-              + describe(innermost)
-              + "' (from rule '"
-              + contexts.get(innermost)
-              + "'): the fan-out flattens each record to one element, leaving no array for those"
-              + " targets to rewrite; map the array-valued rules in their own mapping node instead");
-    }
-    rejectIndexedReadsInsideFork(innermost, reads);
-    return new ForkPlan(innermost);
+    return new ForkPlan(innermostSharedContext(contexts));
   }
-
-  /** One source path a rule reads, and the target field the rule writes. */
-  private record Read(String targetPath, String sourcePath) {}
 
   /**
    * The innermost of several array contexts, which must all lie on one hierarchical line — the
@@ -147,32 +117,6 @@ public record ForkPlan(List<String> forkedArray) {
   }
 
   /**
-   * Rejects a source that reads a concrete array index inside the array the fan-out consumes.
-   * {@code ForkRecord} drops the forked array field from the record it emits, so the indexed path
-   * resolves against nothing and the rule writes NULL on every fanned-out record without failing.
-   */
-  private static void rejectIndexedReadsInsideFork(List<String> innermost, List<Read> reads)
-      throws FatalAdapterException {
-    List<String> forkedField = withoutSelectors(innermost);
-    for (Read read : reads) {
-      List<String> segments = withoutSelectors(parse(read.sourcePath()).segments());
-      if (parse(read.sourcePath()).hasArrayContext() || !isPrefixOf(forkedField, segments)) {
-        continue;
-      }
-      throw new FatalAdapterException(
-          AdapterErrorCode.NIFI_MAPPING_ERROR,
-          "source '"
-              + read.sourcePath()
-              + "' (rule '"
-              + read.targetPath()
-              + "') reads a fixed element of '"
-              + describe(innermost)
-              + "', the array the fan-out consumes: the fanned-out record no longer carries that"
-              + " array, so the rule would read nothing; map it in its own mapping node instead");
-    }
-  }
-
-  /**
    * Whether a rule reads at least one source from below the forked array — a value that varies per
    * record the fan-out produces. A source below an outer array is shared by every record forked
    * from the same outer element.
@@ -198,40 +142,25 @@ public record ForkPlan(List<String> forkedArray) {
   }
 
   private static void collectArrayContexts(
-      String targetPath, ValueNode node, Map<List<String>, String> contexts, List<Read> reads)
+      String targetPath, ValueNode node, Map<List<String>, String> contexts)
       throws FatalAdapterException {
     switch (node) {
       case CopyNode copy -> {
-        reads.add(new Read(targetPath, copy.sourcePath()));
         JsonPaths.ParsedPath path = parse(copy.sourcePath());
         if (path.hasArrayContext()) {
-          if (path.suffixWithinArray().isEmpty()) {
-            // The path stops at the array itself, so its elements are values rather than records.
-            // ForkRecord's extract mode only emits RECORD elements and skips anything else without
-            // failing. This catches only the spelling that names the array: '$.temps[].value' also
-            // describes a scalar array and cannot be told apart without the declared source
-            // structure. The zero-record guard on the fork's output is the backstop for the rest.
-            throw new FatalAdapterException(
-                AdapterErrorCode.NIFI_MAPPING_ERROR,
-                "cannot fan out source '"
-                    + copy.sourcePath()
-                    + "': it selects the array itself, so its elements carry no field to map; select"
-                    + " a field below the array instead");
-          }
           contexts.putIfAbsent(path.arrayContext(), targetPath);
         }
       }
       case ConstNode ignored -> {}
       case ConcatNode concat -> {
         for (ValueNode input : concat.inputs()) {
-          collectArrayContexts(targetPath, input, contexts, reads);
+          collectArrayContexts(targetPath, input, contexts);
         }
       }
-      case ConvertNode convert ->
-          collectArrayContexts(targetPath, convert.input(), contexts, reads);
+      case ConvertNode convert -> collectArrayContexts(targetPath, convert.input(), contexts);
       case GeoPointNode geoPoint -> {
-        collectArrayContexts(targetPath, geoPoint.lon(), contexts, reads);
-        collectArrayContexts(targetPath, geoPoint.lat(), contexts, reads);
+        collectArrayContexts(targetPath, geoPoint.lon(), contexts);
+        collectArrayContexts(targetPath, geoPoint.lat(), contexts);
       }
     }
   }
@@ -252,9 +181,8 @@ public record ForkPlan(List<String> forkedArray) {
   }
 
   /**
-   * Whether a target path selects into an array of its own. Such a rule is element-wise in place —
-   * the compiler renders it relative ({@code ../field}) — and a malformed path is left for the
-   * compiler to reject with its own message rather than being second-guessed here.
+   * Whether a target path selects into an array of its own, which the rule builds from its own
+   * source array. A malformed path is left for the compiler to reject with its own message.
    */
   private static boolean keepsItsArrayLevel(String targetPath) {
     try {
@@ -264,16 +192,7 @@ public record ForkPlan(List<String> forkedArray) {
     }
   }
 
-  /** Segments stripped of every selector, so {@code items[]} and {@code items[0]} compare equal. */
-  private static List<String> withoutSelectors(List<String> segments) {
-    return segments.stream().map(segment -> segment.replaceAll("\\[[^]]*]", "")).toList();
-  }
-
   private static String describe(List<String> context) {
     return "$." + String.join(".", context);
-  }
-
-  private static String quoted(List<String> paths) {
-    return paths.stream().map(path -> "'" + path + "'").collect(Collectors.joining(", "));
   }
 }
