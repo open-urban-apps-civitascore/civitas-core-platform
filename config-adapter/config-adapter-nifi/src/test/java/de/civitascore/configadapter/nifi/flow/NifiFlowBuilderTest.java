@@ -26,7 +26,6 @@ import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
-import de.civitascore.configadapter.nifi.flow.stage.transform.JsltMappingGroup;
 import de.civitascore.configadapter.nifi.mapping.CompiledTransform;
 import de.civitascore.configadapter.nifi.mapping.FrostPortPlan;
 import de.civitascore.configadapter.nifi.mapping.JsltMapping;
@@ -439,7 +438,7 @@ class NifiFlowBuilderTest {
         "the default filter drops null fields and empty arrays from every object");
     assertEquals(
         "/" + JsltMappingCompiler.ERROR_FIELD,
-        partition.path("properties").path(JsltMappingGroup.FAILURE_ATTRIBUTE).asText());
+        partition.path("properties").path(JsltMappingCompiler.FAILURE_ATTRIBUTE).asText());
     assertEquals(
         "${mapping.error:isEmpty():not()}", route.path("properties").path("failed").asText());
 
@@ -878,6 +877,7 @@ class NifiFlowBuilderTest {
       String message = log.path("properties").path("log-message").asText();
       assertTrue(
           message.startsWith(BuildContext.DROPPED_RECORD_MESSAGE + ": "), spec + ": " + message);
+      assertTrue(message.contains("${mapping.error}"), spec + ": " + message);
     }
   }
 }

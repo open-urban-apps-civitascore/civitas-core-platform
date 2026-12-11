@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
 import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder.FlowBuildSpec;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.NifiExpressionLanguage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -213,7 +214,7 @@ public final class BuildContext {
   /**
    * Adds the error sink of a Data sink and connects the {@code failure} relationship of each
    * failure source to it. It logs each dropped record as {@value #DROPPED_RECORD_MESSAGE}, followed
-   * by the reason a Mapping gave in {@code mapping.error} and the details.
+   * by the reason a Mapping gave in {@link JsltMappingCompiler#FAILURE_ATTRIBUTE} and the details.
    */
   public Processor addErrorSink(String details, List<Processor> failureSources)
       throws FatalAdapterException {
@@ -221,7 +222,13 @@ public final class BuildContext {
     setExpression(
         errorSink,
         "log-message",
-        DROPPED_RECORD_MESSAGE + ": mapping.error=${mapping.error} " + details);
+        DROPPED_RECORD_MESSAGE
+            + ": "
+            + JsltMappingCompiler.FAILURE_ATTRIBUTE
+            + "=${"
+            + JsltMappingCompiler.FAILURE_ATTRIBUTE
+            + "} "
+            + details);
     addProcessor(errorSink);
     for (Processor failureSource : failureSources) {
       addConnection(failureSource, errorSink, "failure");

@@ -9,6 +9,8 @@
  */
 package de.civitascore.configadapter.nifi.flow.stage.transform;
 
+import static de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler.FAILURE_ATTRIBUTE;
+
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.Fragment;
@@ -25,9 +27,6 @@ import java.util.List;
  * records stay together, so a message reaches the sink as one FlowFile.
  */
 public final class JsltMappingGroup {
-
-  /** The attribute that holds why the Mapping failed, which the error sink logs. */
-  public static final String FAILURE_ATTRIBUTE = "mapping.error";
 
   private static final String GROUP_NAME = "Mapping";
   private static final String FAILED = "failed";

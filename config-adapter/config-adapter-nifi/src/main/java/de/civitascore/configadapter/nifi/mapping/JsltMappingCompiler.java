@@ -54,6 +54,9 @@ public final class JsltMappingCompiler {
   /** The field of a marker record that carries why the Mapping failed for its source record. */
   public static final String ERROR_FIELD = "core_mapping_error";
 
+  /** The FlowFile attribute that {@code PartitionRecord} lifts {@link #ERROR_FIELD} into. */
+  public static final String FAILURE_ATTRIBUTE = "mapping.error";
+
   // A conversion returns a failure object instead of raising error(): JSLT has no try/catch, so an
   // error() fails the whole FlowFile and NiFi logs the value in the exception text. For the same
   // reason every lookup, index and loop checks the type first. JSLT has no value that source data
@@ -146,7 +149,7 @@ public final class JsltMappingCompiler {
       if ($bad != null) $bad else if ($lon == null or $lat == null) null \
       else to-json({"type": "Point", "coordinates": [$lon, $lat]})
       def target-row(row) if (is-object($row)) \
-      {for ($row) .key : .value if (.key != "core_mapping_error")} \
+      {for ($row) .key : .value if (.key != "ERROR_FIELD")} \
       else fail("map", "$", "the value is not an object")
       def table-row(row) {for ($row) .key : if (is-array(.value)) to-json(.value) else .value}
       """;
@@ -638,10 +641,12 @@ public final class JsltMappingCompiler {
 
   /** In the outer class, so that the compiler inlines the function library in no other class. */
   private static String withFunctions(String program) {
-    return FUNCTIONS.replace(
-            "FAILURE_KEY",
-            "core_mapping_failure_"
-                + UUID.nameUUIDFromBytes(program.getBytes(StandardCharsets.UTF_8)))
+    return FUNCTIONS
+            .replace("ERROR_FIELD", ERROR_FIELD)
+            .replace(
+                "FAILURE_KEY",
+                "core_mapping_failure_"
+                    + UUID.nameUUIDFromBytes(program.getBytes(StandardCharsets.UTF_8)))
         + program;
   }
 
