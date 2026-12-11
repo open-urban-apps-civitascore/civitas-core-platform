@@ -1047,17 +1047,16 @@ class FrostMappingCompilerTest {
     MappingConfig mapping =
         mapping(
             "$.properties.reference", new CopyNode("$.ref"),
+            "$.datastreams[].properties.reference", new CopyNode("$.ref"),
             "$.datastreams[].observations[].phenomenonTime", new CopyNode("$.measurements[].ts"),
             "$.datastreams[].observations[].result", new CopyNode("$.alarms[].code"));
+    MappingConfig flat = compiler.compile(mapping, KEYS, SinkPort.THING_TREE).flatMapping();
 
     FatalAdapterException error =
-        assertThrows(
-            FatalAdapterException.class,
-            () ->
-                ForkPlan.forMapping(
-                    compiler.compile(mapping, KEYS, SinkPort.THING_TREE).flatMapping()));
+        assertThrows(FatalAdapterException.class, () -> ForkPlan.forMapping(flat));
 
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, error.getErrorCode());
+    assertTrue(error.getMessage().contains("independent source arrays"), error.getMessage());
   }
 
   @Test
