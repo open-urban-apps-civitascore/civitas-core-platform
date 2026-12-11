@@ -1002,22 +1002,10 @@ public class DataSetService
         .anyMatch(sink -> sink.getDataSinkType() == DataSinkType.NGSI_LD);
   }
 
+  /** Any storage counts, also one that waits for deletion; a removed table has an active one. */
   private boolean hasAnythingToRelease(DataSet dataSet) {
     return !dataSet.getNamedApis().isEmpty()
-        || !dataSinkRepository
-            .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
-            .isEmpty()
-        || hasDataAwaitingRemoval(dataSet);
-  }
-
-  private boolean hasDataAwaitingRemoval(DataSet dataSet) {
-    UUID id = dataSet.getId();
-    return !dataSinkRepository
-            .findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION)
-            .isEmpty()
-        || dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE).stream()
-            .flatMap(sink -> sink.getTables().stream())
-            .anyMatch(table -> !table.isActive());
+        || !dataSinkRepository.findByDataSetId(dataSet.getId()).isEmpty();
   }
 
   private boolean hasSink(DataSet dataSet, DataSinkType type) {

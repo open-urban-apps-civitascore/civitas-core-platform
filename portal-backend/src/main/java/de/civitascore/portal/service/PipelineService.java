@@ -12,7 +12,6 @@ import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.dto.PrincipalUserDetails;
-import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.PreparedDataSinkChange;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
@@ -137,8 +136,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
   @Override
   protected Pipeline postCreate(Pipeline saved, PipelineInputDTO input) {
     PreparedDataSinkChange dataSinkChange =
-        dataSinkRemovalService.prepare(
-            DataSinkChange.linkPipeline(saved, requestedDataSinkIds(input)));
+        dataSinkRemovalService.prepareLinks(saved, requestedDataSinkIds(input));
     storeDefinitionInRegistry(saved, input);
     dataSinkRemovalService.apply(dataSinkChange);
     return super.postCreate(saved, input);
@@ -156,8 +154,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
     Pipeline entity = findByIdOrThrow(id);
     PipelineInputDTO guarded = preProcessUpdateInput(input, entity);
     PreparedDataSinkChange dataSinkChange =
-        dataSinkRemovalService.prepare(
-            DataSinkChange.linkPipeline(entity, requestedDataSinkIds(guarded)));
+        dataSinkRemovalService.prepareLinks(entity, requestedDataSinkIds(guarded));
     Pipeline saved = saveUpdate(entity, guarded);
     dataSinkRemovalService.apply(dataSinkChange);
     return saved;
@@ -325,8 +322,7 @@ public class PipelineService extends DataSetOwnedService<Pipeline, PipelineInput
   @Transactional
   public void deleteById(UUID id) {
     Pipeline pipeline = preProcessDelete(id);
-    PreparedDataSinkChange dataSinkChange =
-        dataSinkRemovalService.prepare(DataSinkChange.deletePipeline(pipeline));
+    PreparedDataSinkChange dataSinkChange = dataSinkRemovalService.prepareLinks(pipeline, Set.of());
     pipelineRepository.deleteById(id);
     postDelete(pipeline);
     dataSinkRemovalService.apply(dataSinkChange);

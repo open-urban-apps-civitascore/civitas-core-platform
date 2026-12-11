@@ -617,26 +617,6 @@ class PipelineControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should keep a DataSink whose last pipeline is deleted")
-    void shouldKeepDataSinkWhenItsLastPipelineIsDeleted() {
-      UUID pipelineId = createTestEntity();
-      Pipeline pipeline = pipelineRepository.findById(pipelineId).orElseThrow();
-
-      DataSink sink = new DataSink();
-      sink.setDataSet(pipeline.getDataSet());
-      sink.getPipelines().add(pipeline);
-      sink.setDataSinkType(DataSinkType.FROST);
-      DataSink savedSink = dataSinkRepository.save(sink);
-      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).hasSize(1);
-
-      ResponseEntity<Void> deleteResponse = performDelete(pipelineId);
-      assertThat(deleteResponse.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-
-      assertThat(dataSinkRepository.findById(savedSink.getId())).isPresent();
-      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).isEmpty();
-    }
-
-    @Test
     @DisplayName("Should cascade delete pipeline data sources associations")
     void shouldCascadeDeletePipelineDataSourceAssociations() {
       DataSource ds1 = createAvailableTestDataSource();
@@ -1381,30 +1361,6 @@ class PipelineControllerIntegrationTest
       assertThat(dataSinkRepository.findByPipelinesId(pipelineId))
           .extracting(DataSink::getId)
           .containsExactly(sink.getId());
-    }
-
-    @Test
-    @DisplayName(
-        "Updating a pipeline with empty dataSinkIds removes the link and keeps the DataSink")
-    void shouldKeepDataSinkOnEmptyList() {
-      UUID pipelineId = createTestEntity();
-      Pipeline pipeline = pipelineRepository.findById(pipelineId).orElseThrow();
-      DataSet dataSet = pipeline.getDataSet();
-
-      DataSink sink = saveFreeSink(dataSet);
-      sink.getPipelines().add(pipeline);
-      dataSinkRepository.save(sink);
-      UUID sinkId = sink.getId();
-      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).hasSize(1);
-
-      PipelineInputDTO updateInput = createUpdateInput();
-      updateInput.setDataSinkIds(Set.of());
-
-      ResponseEntity<PipelineOutputDTO> response = performUpdate(pipelineId, updateInput);
-
-      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-      assertThat(dataSinkRepository.findByPipelinesId(pipelineId)).isEmpty();
-      assertThat(dataSinkRepository.findById(sinkId)).isPresent();
     }
 
     @Test

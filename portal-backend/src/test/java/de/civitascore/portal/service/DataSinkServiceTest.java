@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,7 +22,6 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
-import de.civitascore.portal.service.removal.PreparedDataSinkChange;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
@@ -326,26 +324,22 @@ class DataSinkServiceTest {
     void delegatesToRemovalService() {
       DataSet dataSet = dataSet(UUID.randomUUID());
       DataSink sink = storage(dataSet, DataSinkType.POSTGIS);
-      PreparedDataSinkChange prepared = mock(PreparedDataSinkChange.class);
       when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
-      when(dataSinkRemovalService.prepareDeletion(sink, true)).thenReturn(prepared);
 
       service(true).delete(dataSet.getId(), sink.getId(), true);
 
-      verify(dataSinkRemovalService).apply(prepared);
+      verify(dataSinkRemovalService).delete(sink, true);
     }
 
     @Test
     @DisplayName("Does not confirm data loss on a delete without the flag")
     void deleteByIdDoesNotConfirm() {
       DataSink sink = storage(dataSet(UUID.randomUUID()), DataSinkType.FROST);
-      PreparedDataSinkChange prepared = mock(PreparedDataSinkChange.class);
       when(dataSinkRepository.findByIdWithRelations(sink.getId())).thenReturn(Optional.of(sink));
-      when(dataSinkRemovalService.prepareDeletion(sink, false)).thenReturn(prepared);
 
       service(true).deleteById(sink.getId());
 
-      verify(dataSinkRemovalService).apply(prepared);
+      verify(dataSinkRemovalService).delete(sink, false);
     }
 
     @Test

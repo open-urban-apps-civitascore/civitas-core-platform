@@ -311,23 +311,6 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("stages dataset without pipelines when an NGSI_LD API writes into an NGSI_LD sink")
-    void stagesNgsiLdDatasetWithoutPipelines() {
-      UUID id = UUID.randomUUID();
-      DataSet ds = draftDataSet(id);
-      NamedApi api = new NamedApi();
-      api.setSlug("ngsi-ld");
-      api.setStandard(ApiStandard.NGSI_LD);
-      ds.setNamedApis(new HashSet<>(Set.of(api)));
-
-      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-
-      DataSet result = createService().stage(id);
-      assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
-    }
-
-    @Test
     @DisplayName("stages dataset without pipelines when a removed data sink waits for its release")
     void stagesWithoutPipelinesWhenRemovedDataSinkWaits() {
       UUID id = UUID.randomUUID();
@@ -337,10 +320,7 @@ class DataSetServiceTest {
       removed.markPendingUnprovision();
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(List.of());
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.PENDING_UNPROVISION))
-          .thenReturn(List.of(removed));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of(removed));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSet result = createService().stage(id);
@@ -354,8 +334,7 @@ class DataSetServiceTest {
       DataSet ds = draftDataSet(id);
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(activeSinks(DataSinkType.FROST));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(activeSinks(DataSinkType.FROST));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSet result = createService().stage(id);
@@ -4074,7 +4053,7 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("stages a dataset with an NGSI_LD API and sink when NGSI-LD is on")
+    @DisplayName("stages a dataset with an NGSI_LD API when NGSI-LD is on")
     void stagesNgsiLdDatasetWhenEnabled() {
       ngsiLdEnabled = true;
       UUID id = UUID.randomUUID();

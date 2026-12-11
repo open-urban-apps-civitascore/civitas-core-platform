@@ -27,9 +27,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * Owns the links between Pipelines and Data sinks and the direct delete of a Data sink (see {@link
- * DataSinkRemovalPlan}). The Pipeline create, update and delete and the Data sink delete prepare
- * their change before their first write and {@link #apply} it in the same transaction. A Pipeline
- * change only changes links: a Data sink stays until it is deleted directly.
+ * DataSinkRemovalPlan}). The Pipeline create, update and delete prepare their link change before
+ * their first write and {@link #apply} it in the same transaction. A Pipeline change only changes
+ * links: a Data sink stays until it is deleted directly.
  */
 @Slf4j
 @Service
@@ -43,20 +43,35 @@ public class DataSinkRemovalService {
   /**
    * Checks the link change of a Pipeline. Writes nothing.
    *
+   * @param pipeline the Pipeline, already carrying its id
+   * @param dataSinkIds the full new set of linked Data sinks; empty when the Pipeline is deleted
    * @throws InvalidInputException if a requested Data sink id is unknown, not active or of another
    *     Dataset
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public PreparedDataSinkChange prepare(DataSinkChange change) {
-    return switch (change) {
-      case DataSinkChange.LinkPipeline(Pipeline pipeline, Set<UUID> dataSinkIds) ->
-          prepareLinks(pipeline, dataSinkIds);
-      case DataSinkChange.DeletePipeline(Pipeline pipeline) -> prepareLinks(pipeline, Set.of());
-    };
+  public PreparedDataSinkChange prepareLinks(Pipeline pipeline, Set<UUID> dataSinkIds) {
+    List<DataSink> requested = requireLinkable(pipeline, dataSinkIds);
+    List<DataSink> linked = dataSinkRepository.findByPipelinesId(pipeline.getId());
+    List<DataSink> linksToAdd =
+        requested.stream().filter(sink -> !isLinkedTo(sink, pipeline.getId())).toList();
+    List<DataSink> linksToRemove =
+        linked.stream().filter(sink -> !dataSinkIds.contains(sink.getId())).toList();
+    return new PreparedDataSinkChange(pipeline, linksToAdd, linksToRemove);
+  }
+
+  /** Adds and removes the prepared links. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void apply(PreparedDataSinkChange prepared) {
+    Pipeline pipeline = prepared.pipeline();
+    prepared
+        .linksToRemove()
+        .forEach(sink ->
+            sink.getPipelines().removeIf(linked -> linked.getId().equals(pipeline.getId())));
+    prepared.linksToAdd().forEach(sink -> sink.getPipelines().add(pipeline));
   }
 
   /**
-   * Checks the direct delete of the Data sink and computes what it takes with it. Writes nothing.
+   * Deletes the Data sink with what it takes with it.
    *
    * @param confirmDataLoss whether the caller accepts that stored data goes
    * @throws ResourceInUseException if a Pipeline still links the Data sink
@@ -64,7 +79,12 @@ public class DataSinkRemovalService {
    *     confirmDataLoss}
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public PreparedDataSinkChange prepareDeletion(DataSink sink, boolean confirmDataLoss) {
+  public void delete(DataSink sink, boolean confirmDataLoss) {
+    remove(prepareDeletion(sink, confirmDataLoss));
+  }
+
+  /** Checks the direct delete of the Data sink and computes what it takes with it. */
+  DataSinkRemovalPlan prepareDeletion(DataSink sink, boolean confirmDataLoss) {
     DataSet dataSet = sink.getDataSet();
     List<DataSink> activeDataSinks = activeDataSinksOf(dataSet);
     requireUnlinked(sink);
@@ -78,28 +98,16 @@ public class DataSinkRemovalService {
     if (!confirmDataLoss) {
       requireNoDataLoss(plan);
     }
-    return PreparedDataSinkChange.removalOnly(plan);
+    return plan;
   }
 
   /**
-   * Adds and removes the prepared links, then deletes the planned Layers and deactivates the
-   * planned Data sinks: one that was never provisioned is deleted; a provisioned one keeps its row
-   * as PENDING_UNPROVISION until the next release removes its storage. Either way its Model Forge
-   * configuration is deleted after the commit. Last the planned APIs go.
+   * Deletes the planned Layers and deactivates the planned Data sinks: one that was never
+   * provisioned is deleted; a provisioned one keeps its row as PENDING_UNPROVISION until the next
+   * release removes its storage. Either way its Model Forge configuration is deleted after the
+   * commit. Last the planned APIs go.
    */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void apply(PreparedDataSinkChange prepared) {
-    Pipeline pipeline = prepared.pipeline();
-    prepared
-        .linksToRemove()
-        .forEach(sink ->
-            sink.getPipelines().removeIf(linked -> linked.getId().equals(pipeline.getId())));
-    prepared.linksToAdd().forEach(sink -> sink.getPipelines().add(pipeline));
-
-    DataSinkRemovalPlan plan = prepared.plan();
-    if (plan.isEmpty()) {
-      return;
-    }
+  void remove(DataSinkRemovalPlan plan) {
     plan.layers().forEach(this::deleteLayer);
     plan.deactivatedDataSinks().forEach(this::deactivate);
     plan.dataSet().getNamedApis().removeAll(plan.apis());
@@ -123,17 +131,6 @@ public class DataSinkRemovalService {
     dataSinkRepository
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
         .forEach(sink -> sink.getTables().removeIf(table -> !table.isActive()));
-  }
-
-  private PreparedDataSinkChange prepareLinks(Pipeline pipeline, Set<UUID> dataSinkIds) {
-    List<DataSink> requested = requireLinkable(pipeline, dataSinkIds);
-    List<DataSink> linked = dataSinkRepository.findByPipelinesId(pipeline.getId());
-    List<DataSink> linksToAdd =
-        requested.stream().filter(sink -> !isLinkedTo(sink, pipeline.getId())).toList();
-    List<DataSink> linksToRemove =
-        linked.stream().filter(sink -> !dataSinkIds.contains(sink.getId())).toList();
-    return new PreparedDataSinkChange(
-        DataSinkRemovalPlan.empty(pipeline.getDataSet()), pipeline, linksToAdd, linksToRemove);
   }
 
   private List<DataSink> requireLinkable(Pipeline pipeline, Set<UUID> dataSinkIds) {

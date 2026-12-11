@@ -31,10 +31,6 @@ import java.util.stream.Stream;
 record DataSinkRemovalPlan(
     DataSet dataSet, List<DataSink> deactivatedDataSinks, List<Layer> layers, List<NamedApi> apis) {
 
-  static DataSinkRemovalPlan empty(DataSet dataSet) {
-    return new DataSinkRemovalPlan(dataSet, List.of(), List.of(), List.of());
-  }
-
   /**
    * Computes the plan.
    *
@@ -86,10 +82,6 @@ record DataSinkRemovalPlan(
 
   private static Set<UUID> idsOf(Stream<UUID> ids) {
     return ids.collect(Collectors.toCollection(HashSet::new));
-  }
-
-  boolean isEmpty() {
-    return deactivatedDataSinks.isEmpty() && layers.isEmpty() && apis.isEmpty();
   }
 
   boolean deletesStoredData() {

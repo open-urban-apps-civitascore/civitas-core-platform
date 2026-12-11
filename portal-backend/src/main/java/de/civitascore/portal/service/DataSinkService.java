@@ -227,7 +227,7 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
   @Transactional
   public void deleteById(UUID id, boolean confirmDataLoss) {
     DataSink sink = preProcessDelete(id);
-    dataSinkRemovalService.apply(dataSinkRemovalService.prepareDeletion(sink, confirmDataLoss));
+    dataSinkRemovalService.delete(sink, confirmDataLoss);
   }
 
   @Override

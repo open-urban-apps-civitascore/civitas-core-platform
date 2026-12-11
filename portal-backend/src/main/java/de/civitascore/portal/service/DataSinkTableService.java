@@ -69,8 +69,9 @@ public class DataSinkTableService {
     Map<DataSinkTableInputDTO, DataSinkTable> tables = new IdentityHashMap<>();
     for (DataSinkTableInputDTO entry : entries) {
       if (entry.getId() != null) {
-        tables.put(
-            entry, change(sink, rows.get(entry.getId()), elements.get(entry.getId()), entry));
+        DataSinkTable table = rows.get(entry.getId());
+        change(sink, table, elements.get(entry.getId()), entry);
+        tables.put(entry, table);
       }
     }
     dataSinkTableRepository.flush();
@@ -132,12 +133,12 @@ public class DataSinkTableService {
     return dataSinkTableRepository.save(table);
   }
 
-  private DataSinkTable change(
+  private void change(
       DataSink sink, DataSinkTable table, String currentElement, DataSinkTableInputDTO entry) {
     boolean renamed = !table.getName().equals(entry.getName());
     boolean versionChanged = !Objects.equals(currentElement, entry.getElement());
     if (!renamed && !versionChanged) {
-      return table;
+      return;
     }
     // A table without a version, as the migration can leave it, gets its first one.
     if (table.isProvisioned() && (renamed || currentElement != null)) {
@@ -154,7 +155,6 @@ public class DataSinkTableService {
     if (versionChanged) {
       dataStructureReferences.requireUsable(entry.getElement(), ENTITY, "element");
     }
-    return table;
   }
 
   /**

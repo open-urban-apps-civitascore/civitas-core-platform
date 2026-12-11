@@ -25,7 +25,6 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.security.AllowedScopes;
-import de.civitascore.portal.service.removal.DataSinkChange;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.PreparedDataSinkChange;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
@@ -282,24 +281,22 @@ class PipelineServiceTest {
   class DataSinkChanges {
 
     @Test
-    @DisplayName("Deleting a pipeline deletes its artifact after the row and before the removal")
-    void deletePipelineDeletesItsArtifactBeforeTheRemoval() {
+    @DisplayName("Deleting a pipeline deletes its artifact after the row and removes its links")
+    void deletePipelineDeletesItsArtifactAndItsLinks() {
       UUID pipelineId = UUID.randomUUID();
       DataSet dataSet = draftDataSet(UUID.randomUUID());
       Pipeline existing = pipeline(pipelineId, dataSet);
       String artifactUrn = "urn:core:platform:civitas:pipeline:common:" + pipelineId;
       existing.setModelLogicalUrn(artifactUrn);
       when(pipelineRepository.findById(pipelineId)).thenReturn(Optional.of(existing));
-      when(dataSinkRemovalService.prepare(DataSinkChange.deletePipeline(existing)))
-          .thenReturn(prepared);
+      when(dataSinkRemovalService.prepareLinks(existing, Set.of())).thenReturn(prepared);
 
       pipelineService.deleteById(pipelineId);
 
-      InOrder inOrder = inOrder(dataSinkRemovalService, pipelineRepository, modelRegistryGateway);
-      inOrder.verify(dataSinkRemovalService).prepare(DataSinkChange.deletePipeline(existing));
+      InOrder inOrder = inOrder(pipelineRepository, modelRegistryGateway);
       inOrder.verify(pipelineRepository).deleteById(pipelineId);
       inOrder.verify(modelRegistryGateway).deleteArtifact(artifactUrn, true);
-      inOrder.verify(dataSinkRemovalService).apply(prepared);
+      verify(dataSinkRemovalService).apply(prepared);
     }
 
     @Test
@@ -307,7 +304,7 @@ class PipelineServiceTest {
     void updateRefusesUnlinkableDataSinkBeforeAnyWrite() {
       UUID pipelineId = UUID.randomUUID();
       Pipeline existing = updatedPipelineWithoutDataSinks(pipelineId);
-      when(dataSinkRemovalService.prepare(any()))
+      when(dataSinkRemovalService.prepareLinks(any(), any()))
           .thenThrow(new InvalidInputException("Pipeline", "dataSinkIds", "not found"));
 
       assertThatThrownBy(() -> pipelineService.update(pipelineId, updateInput(existing)))
@@ -336,7 +333,7 @@ class PipelineServiceTest {
             saved.setId(UUID.randomUUID());
             return saved;
           });
-      when(dataSinkRemovalService.prepare(any()))
+      when(dataSinkRemovalService.prepareLinks(any(), any()))
           .thenThrow(new InvalidInputException("Pipeline", "dataSinkIds", "not found"));
 
       assertThatThrownBy(() -> pipelineService.create(input))

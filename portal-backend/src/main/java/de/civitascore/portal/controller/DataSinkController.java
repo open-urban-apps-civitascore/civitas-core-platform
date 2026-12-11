@@ -43,7 +43,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "DataSinks", description = "Data storages of a dataset, one per type")
 public class DataSinkController {
 
-  static final String CONFIRM_DATA_LOSS_DESCRIPTION =
+  private static final String CONFIRM_DATA_LOSS_DESCRIPTION =
       "Must be true when the request removes a provisioned Data storage: its stored data is"
           + " deleted at the next release. Layers and APIs that the request removes need no"
           + " confirmation.";
