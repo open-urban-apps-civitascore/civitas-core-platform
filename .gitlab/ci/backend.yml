@@ -391,7 +391,7 @@ api-test-backend:
     # Provision the NiFi parameter context the MQTT-TLS flows resolve their truststore password from
     - docker compose -p api-test $COMPOSE_FILES run --rm nifi-parameter-contexts
     # Run Bruno API tests from a container on the same Compose network
-    - docker run -d --name bruno-runner --network api-test-net node:22-alpine sleep infinity
+    - docker run -d --name bruno-runner --network api-test-net node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 sleep infinity
     - docker cp api/portal-backend/bruno-api/. bruno-runner:/tests/
     # The NiFi + GeoServer adapters are wired into the CI stack, so the dataset-saga Bruno
     # lifecycles run as the end-to-end acceptance gate.
