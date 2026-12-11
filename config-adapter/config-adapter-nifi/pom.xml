@@ -160,15 +160,6 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- NiFi's own RecordPath parser: lets the compiler tests assert the emitted expression
-             actually parses, catching arity/signature errors at unit time instead of flow deploy. -->
-        <dependency>
-            <groupId>org.apache.nifi</groupId>
-            <artifactId>nifi-record-path</artifactId>
-            <version>${nifi.version}</version>
-            <scope>test</scope>
-        </dependency>
-
         <!-- NiFi's own Expression Language parser: lets the tests assert that a value accepted as
              literal comes out of NiFi's evaluation unchanged. -->
         <dependency>
