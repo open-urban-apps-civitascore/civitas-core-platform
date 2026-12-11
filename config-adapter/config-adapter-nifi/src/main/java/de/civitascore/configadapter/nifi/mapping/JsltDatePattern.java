@@ -103,7 +103,7 @@ record JsltDatePattern(String pattern, String local, String offset) {
           case 2 -> "Z|" + HOURS + MINUTES;
           default -> "Z|" + HOURS + ":" + MINUTES;
         };
-    return "^(" + offset + ")$";
+    return "^(" + offset + ")\\z";
   }
 
   private static FatalAdapterException reject(String pattern, String reason) {

@@ -27,7 +27,6 @@ import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.MappingConfig;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler;
 import de.civitascore.configadapter.nifi.mapping.ValueNode;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,16 +47,9 @@ public final class MappingNodeType implements TransformNodeType {
   private final MappingConfigParser mappingConfigParser;
   private final FrostMappingCompiler frostMappingCompiler;
 
-  /**
-   * Creates the mapping kind.
-   *
-   * @param mappingConfigParser the mapping parser
-   * @param recordPathCompiler the RecordPath compiler
-   */
-  public MappingNodeType(
-      MappingConfigParser mappingConfigParser, RecordPathCompiler recordPathCompiler) {
+  public MappingNodeType(MappingConfigParser mappingConfigParser) {
     this.mappingConfigParser = mappingConfigParser;
-    this.frostMappingCompiler = new FrostMappingCompiler(recordPathCompiler);
+    this.frostMappingCompiler = new FrostMappingCompiler();
   }
 
   @Override
@@ -160,7 +152,7 @@ public final class MappingNodeType implements TransformNodeType {
         throw new FatalAdapterException(
             AdapterErrorCode.NIFI_MAPPING_ERROR,
             "the fan-out over '"
-                + fork.recordPath()
+                + fork.describe()
                 + "' writes one row per element, but every primary-key column ("
                 + String.join(", ", keyColumns)
                 + ") is mapped from outside that array, so all rows would share one key and"

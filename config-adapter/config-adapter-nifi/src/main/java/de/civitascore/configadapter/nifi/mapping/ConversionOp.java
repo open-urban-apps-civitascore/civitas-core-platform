@@ -13,8 +13,7 @@ import java.util.Optional;
 
 /**
  * The conversion operations supported by a CORE Mapping ({@code .../core/mapping/v1}). Each maps to
- * a pure NiFi RecordPath function or to a target-schema-driven coercion — never to in-band
- * scripting.
+ * a generated JSLT function — never to in-band scripting.
  */
 public enum ConversionOp {
   TO_STRING("toString", false),

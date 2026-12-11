@@ -1,0 +1,14 @@
+{
+  "name": "input",
+  "comments": "",
+  "position": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "type": "INPUT_PORT",
+  "concurrentlySchedulableTaskCount": 1,
+  "scheduledState": "ENABLED",
+  "allowRemoteAccess": false,
+  "portFunction": "STANDARD",
+  "componentType": "INPUT_PORT"
+}

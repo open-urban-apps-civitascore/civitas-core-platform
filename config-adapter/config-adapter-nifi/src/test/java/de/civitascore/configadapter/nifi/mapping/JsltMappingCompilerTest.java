@@ -19,7 +19,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.schibsted.spt.data.jslt.JsltException;
 import com.schibsted.spt.data.jslt.Parser;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
@@ -56,6 +55,8 @@ class JsltMappingCompilerTest {
         "pm2.5": {"type": "number"},
         "tags": {"type": "array", "items": {"type": "string"}}}}
       """;
+
+  private static final String TO_INT_RULE = "{\"$.out\": {\"op\": \"toInt\", \"input\": \"$.v\"}}";
 
   @Test
   void writesNestedTargetsAndDropsUndeclaredSourceFields() throws Exception {
@@ -124,8 +125,8 @@ class JsltMappingCompilerTest {
     JsltMapping mapping =
         compile(READINGS_SCHEMA, "{\"$.value\": \"$.readings[].value\"}", GeometryEncoding.WKT);
 
-    assertThrows(JsltException.class, () -> apply(mapping, "{\"readings\": []}"));
-    assertThrows(JsltException.class, () -> apply(mapping, "{}"));
+    assertRecordFails(mapping, "{\"readings\": []}", "the array is empty or missing");
+    assertRecordFails(mapping, "{}", "the array is empty or missing");
   }
 
   @Test
@@ -174,7 +175,10 @@ class JsltMappingCompilerTest {
             """);
 
     assertEquals(expected.toString(), apply(mapping, record).toString());
-    assertThrows(JsltException.class, () -> apply(mapping, "{\"count\": \"42.7\"}"));
+    assertRecordFails(
+        mapping,
+        "{\"count\": \"42.7\"}",
+        "toInt failed for target '$.count': the value is not a whole number");
   }
 
   @Test
@@ -192,6 +196,188 @@ class JsltMappingCompilerTest {
                 .get(0)
                 .get("geo")
                 .asText()));
+  }
+
+  @Test
+  void writesNoGeoJsonPointWhenACoordinateIsMissing() throws Exception {
+    String fields =
+        """
+        {"$.geo": {"op": "geoPoint", "lon": "$.lon", "lat": "$.lat"}}
+        """;
+
+    JsonNode rows = apply(compile(null, fields, GeometryEncoding.GEOJSON), "{\"lon\": 7.62}");
+
+    assertTrue(rows.get(0).get("geo").isNull(), rows.toString());
+  }
+
+  @Test
+  void mapsEachRecordOfABatchAndMarksOnlyTheRecordsThatFail() throws Exception {
+    JsltMapping mapping = compile(null, TO_INT_RULE, WKT);
+
+    JsonNode rows =
+        apply(
+            mapping,
+            """
+            [{"v": "1"}, {"v": "abc"}, {"v": 3}]
+            """);
+
+    assertEquals(3, rows.size(), rows.toString());
+    assertEquals(1, rows.get(0).get("out").asInt());
+    assertEquals(
+        "toInt failed for target '$.out': the value is not a number",
+        rows.get(1).get(JsltMappingCompiler.ERROR_FIELD).asText());
+    assertEquals(3, rows.get(2).get("out").asInt());
+  }
+
+  /** Without this test a failure inside concat could turn into text and write a wrong row. */
+  @Test
+  void aFailureInsideAnExpressionFailsTheRecord() throws Exception {
+    JsltMapping mapping =
+        compile(
+            null,
+            """
+            {"$.label": {"op": "concat", "separator": "-", "inputs": [
+              "$.a", {"op": "toDate", "input": "$.day", "pattern": "dd.MM.yyyy"}]},
+             "$.geo": {"op": "geoPoint", "lon": {"op": "toFloat", "input": "$.lon"},
+                        "lat": "$.lat"}}
+            """,
+            WKT);
+
+    assertRecordFails(
+        mapping,
+        """
+        {"a": "x", "day": "31.02.2026", "lon": 7, "lat": 51}
+        """,
+        "toDate failed for target '$.label'");
+    assertRecordFails(
+        mapping,
+        """
+        {"a": "x", "day": "01.02.2026", "lon": "east", "lat": 51}
+        """,
+        "toFloat failed for target '$.geo'");
+  }
+
+  /** The reason reaches the NiFi log, and the value can be personal data. */
+  @Test
+  void theFailureReasonDoesNotContainTheValue() throws Exception {
+    JsonNode rows = apply(compile(null, TO_INT_RULE, WKT), "{\"v\": \"Max Mustermann\"}");
+
+    String reason = rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText();
+    assertTrue(!reason.contains("Mustermann"), reason);
+  }
+
+  /** Source data must not be able to fail a record or choose the text of the logged reason. */
+  @Test
+  void aSourceFieldNamedLikeTheMarkerIsCopiedAsData() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            "{\"$.out\": \"$.payload\"}",
+            "{\"payload\": {\"core_mapping_error\": \"Max Mustermann\"}}");
+
+    assertEquals("{\"out\":{\"core_mapping_error\":\"Max Mustermann\"}}", rows.get(0).toString());
+  }
+
+  /** A JSLT exception fails the whole batch and NiFi logs its message, which holds the value. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{\"$.out\": \"$.x.y\"}                | {\"x\": \"Max Mustermann\"}",
+        "{\"$.out\": \"$.x[0]\"}               | {\"x\": {\"a\": \"Max Mustermann\"}}",
+        "{\"$.list[].v\": \"$.items[].v\"}     | {\"items\": \"Max Mustermann\"}",
+        "{\"$.out\": \"$.x\", \"$.out.k\": \"$.k\"} | {\"x\": \"Max Mustermann\", \"k\": 1}"
+      })
+  void aValueOfTheWrongTypeOnTheReadPathFailsTheRecord(String fields, String record)
+      throws Exception {
+    JsonNode rows = apply(compile(null, fields, WKT), record);
+
+    assertEquals(1, rows.size(), rows.toString());
+    String reason = rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText();
+    assertTrue(reason.contains(" failed for "), reason);
+    assertTrue(!reason.contains("Mustermann"), reason);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{\"op\": \"toInt\", \"input\": \"$.v\"}   | 9223372036854775808.0 | toInt",
+        "{\"op\": \"toInt\", \"input\": \"$.v\"}   | \"99999999999999999999\" | toInt",
+        "{\"op\": \"toFloat\", \"input\": \"$.v\"} | \"1e309\"              | toFloat",
+        "{\"op\": \"toDateTime\", \"input\": \"$.v\", \"inputType\": \"epoch\", \"unit\": \"seconds\"}"
+            + " | 1e15 | toDateTime",
+        "{\"op\": \"toDateTime\", \"input\": \"$.v\", \"inputType\": \"epoch\", \"unit\": \"milliseconds\"}"
+            + " | -62135596800000 | toDateTime"
+      })
+  void failsTheRecordOnANumberOutsideTheTargetRange(String rule, String value, String op)
+      throws Exception {
+    assertRecordFails(
+        compile(null, "{\"$.out\": " + rule + "}", WKT),
+        "{\"v\": " + value + "}",
+        op + " failed for target '$.out'");
+  }
+
+  @Test
+  void rejectsATargetThatWritesTheMarkerField() {
+    assertMappingError(() -> compile(null, "{\"$.core_mapping_error\": \"$.v\"}", WKT));
+  }
+
+  /** A row carrying the marker field would be routed to the error sink and its value logged. */
+  @Test
+  void dropsTheMarkerFieldFromACopiedRow() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            "{\"$\": \"$.v\"}",
+            "{\"v\": {\"core_mapping_error\": \"Max Mustermann\", \"a\": 1}}");
+
+    assertEquals("[{\"a\":1}]", rows.toString());
+  }
+
+  /** A row that is no object stops the whole batch in the table-row conversion. */
+  @Test
+  void failsTheRecordWhenARowIsNoObject() throws Exception {
+    JsltMapping mapping =
+        new JsltMappingCompiler(null).compile(parse("{\"$\": \"$.v\"}"), WKT, true);
+
+    JsonNode rows = apply(mapping, "[{\"v\": 12}, {\"v\": {\"id\": 2}}]");
+
+    assertEquals(
+        "map failed for target '$': the value is not an object",
+        rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText());
+    assertEquals("{\"id\":2}", rows.get(1).toString());
+  }
+
+  @Test
+  void readsAZeroPaddedArrayIndex() throws Exception {
+    assertEquals(
+        "[{\"out\":5}]", run(null, "{\"$.out\": \"$.v[001]\"}", "{\"v\": [4, 5]}").toString());
+  }
+
+  @Test
+  void copiesAScalarThatADeclaredObjectFieldAlsoAllows() throws Exception {
+    String schema =
+        """
+        {"type": "object", "properties": {"v": {"type": ["object", "string"],
+          "properties": {"a": {"type": "string"}}}}}
+        """;
+
+    assertEquals(
+        "[{\"out\":\"text\"}]",
+        run(schema, "{\"$.out\": \"$.v\"}", "{\"v\": \"text\"}").toString());
+  }
+
+  @Test
+  void failsTheRecordOnATextWithATrailingLineBreak() throws Exception {
+    assertRecordFails(
+        compile(null, dateRule("toDate", "yyyy-MM-dd"), WKT),
+        "{\"v\": \"2026-12-11\\n\"}",
+        "toDate failed for target '$.out'");
+    assertRecordFails(
+        compile(null, "{\"$.out\": {\"op\": \"toUuid\", \"input\": \"$.v\"}}", WKT),
+        "{\"v\": \"123e4567-e89b-12d3-a456-426614174000\\n\"}",
+        "toUuid failed for target '$.out'");
   }
 
   @Test
@@ -338,11 +524,11 @@ class JsltMappingCompilerTest {
         """
         {"stations": [{"id": "A", "readings": []}, {"id": "B", "readings": [{"value": 3}]}]}
         """,
-        "the fan-out source array is empty or missing");
+        "fan-out failed over source '$.stations[].readings[]': the array is empty or missing");
     assertRecordFails(
         mapping,
         "{\"stations\": [{\"id\": \"A\"}]}",
-        "the fan-out source array is empty or missing");
+        "fan-out failed over source '$.stations[].readings[]': the array is empty or missing");
   }
 
   /** Without this test JSLT could read the table-row loop as an index on the fan-out rows. */
@@ -378,9 +564,10 @@ class JsltMappingCompilerTest {
       String op, String pattern, String value) throws Exception {
     JsltMapping mapping = compile(null, dateRule(op, pattern), WKT);
 
-    assertThrows(
-        JsltException.class,
-        () -> apply(mapping, MAPPER.createObjectNode().put("v", value).toString()));
+    assertRecordFails(
+        mapping,
+        MAPPER.createObjectNode().put("v", value).toString(),
+        "failed for target '$.out': the value does not match the date pattern");
   }
 
   @Test
@@ -490,9 +677,13 @@ class JsltMappingCompilerTest {
     return rejected;
   }
 
-  private static void assertRecordFails(JsltMapping mapping, String record, String message) {
-    JsltException failure = assertThrows(JsltException.class, () -> apply(mapping, record));
-    assertTrue(failure.getMessage().contains(message), failure.getMessage());
+  private static void assertRecordFails(JsltMapping mapping, String record, String message)
+      throws Exception {
+    JsonNode rows = apply(mapping, record);
+    assertEquals(1, rows.size(), rows.toString());
+    assertEquals(1, rows.get(0).size(), rows.toString());
+    String reason = rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText();
+    assertTrue(reason.contains(message), reason);
   }
 
   private static JsonNode run(String schema, String fields, String record) throws Exception {

@@ -700,12 +700,12 @@ class NifiFrostMappingIT extends AbstractNifiIT {
     try (Connection c = sourceDbConnection();
         Statement st = c.createStatement()) {
       st.execute(
-          "INSERT INTO frost_input (id, station, ref, dsname, temp, ts) VALUES"
+          "INSERT INTO frost_input (id, station, ref, dsname, temp, ts, lon, lat) VALUES"
               + " (2, 'SQL Station', '"
               + REF_SQL
               + "', '"
               + DS_SQL
-              + "', 31.5, '2026-01-02T01:00:00Z')");
+              + "', 31.5, '2026-01-02T01:00:00Z', 7.1, 51.5)");
     }
     await()
         .atMost(Duration.ofSeconds(120))
@@ -1387,14 +1387,14 @@ class NifiFrostMappingIT extends AbstractNifiIT {
         Statement st = c.createStatement()) {
       st.execute(
           "CREATE TABLE frost_input (id bigint, station text, ref text, dsname text,"
-              + " temp double precision, ts text)");
+              + " temp double precision, ts text, lon double precision, lat double precision)");
       st.execute(
-          "INSERT INTO frost_input (id, station, ref, dsname, temp, ts) VALUES"
+          "INSERT INTO frost_input (id, station, ref, dsname, temp, ts, lon, lat) VALUES"
               + " (1, 'SQL Station', '"
               + REF_SQL
               + "', '"
               + DS_SQL
-              + "', 30.5, '2026-01-02T00:00:00Z')");
+              + "', 30.5, '2026-01-02T00:00:00Z', 7.1, 51.5)");
       st.execute(
           "CREATE TABLE frost_epoch_input (station text, ref text, ts_plain timestamp,"
               + " ts_zoned timestamptz)");

@@ -18,6 +18,7 @@ import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.GeoPointNode;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,18 +27,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Compiles a mapping into a JSLT expression for NiFi's {@code JSLTTransformJSON}. The expression
- * reads one source record and returns its target records as an array: one record, or one per
- * element of the source array the mapping fans out over.
+ * reads an array of source records and returns their target records as one array: per source record
+ * one target record, or one per element of the source array the mapping fans out over.
  *
  * <p>Tenant text (Literals, field names, separators and date patterns) reaches the expression only
  * as JSON string literals, and tenant numbers (numeric Literals, array indexes) only after the
- * compiler has parsed them, so tenant input can add neither JSLT syntax nor an {@code import}. A
- * value that does not convert, a date text that its pattern does not read exactly, and a fan-out
- * over an empty or missing array at any level raise a JSLT error, which routes the record to the
- * processor's {@code failure} relationship.
+ * compiler has parsed them, so tenant input can add neither JSLT syntax nor an {@code import}. When
+ * a value does not convert, a date text is not read exactly by its pattern, or a fan-out at any
+ * level finds an empty or missing array, the source record yields one marker record instead of its
+ * target records. The marker holds only {@link #ERROR_FIELD}: the operation, the target field and
+ * the reason, never the value.
  *
  * <p>With a source Data structure, the expression first reduces the record to the declared fields,
  * and a source path that reads an undeclared field is rejected.
@@ -48,43 +51,103 @@ public final class JsltMappingCompiler {
   private static final String ISO_DATE_TIME = "yyyy-MM-dd'T'HH:mm:ssXXX";
   private static final int MAX_LITERAL_DIGITS = 100;
 
+  /** The field of a marker record that carries why the Mapping failed for its source record. */
+  public static final String ERROR_FIELD = "core_mapping_error";
+
+  // A conversion returns a failure object instead of raising error(): JSLT has no try/catch, so an
+  // error() fails the whole FlowFile and NiFi logs the value in the exception text. For the same
+  // reason every lookup, index and loop checks the type first. JSLT has no value that source data
+  // cannot also hold, so a failure object uses a key derived from the expression's hash.
   // parse-time is a lenient SimpleDateFormat: it rolls 32.13. over into the next year and ignores
   // trailing text, so parse-strict formats the parsed time back and requires the same text.
   // format-date writes the local time that a date-time text states, without offset and fraction.
   private static final String FUNCTIONS =
       """
-      def text-or-null(value) if ($value == null) null else string($value)
-      def to-int(value) let n = number($value) \
-      if (is-integer($n)) $n else if (round($n) == $n) round($n) \
-      else error("toInt: the value is not a whole number")
-      def to-uuid(value) if ($value == null or test($value, \
-      "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")) $value \
-      else error("toUuid: the value is not a UUID")
-      def parse-strict(value, pattern, local, offset) \
-      let text = format-time(parse-time($value, $local), $local) \
-      if ($value == null) null \
-      else if (starts-with($value, $text) and test($value[size($text) : ], $offset)) \
-      parse-time($value, $pattern) \
-      else error("the value does not match the date pattern")
-      def to-date(value, pattern, local, offset) \
-      format-time(parse-strict($value, $pattern, $local, $offset), "yyyy-MM-dd")
-      def to-date-time(value, pattern, local, offset) \
-      format-time(parse-strict($value, $pattern, $local, $offset), "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
-      def epoch-to-date-time(value, divisor, pattern, local, offset) let n = number($value, null) \
-      if ($value == null) null \
-      else if ($n != null) format-time($n / $divisor, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX") \
-      else to-date-time(replace($value, "\\\\.[0-9]+", ""), $pattern, $local, $offset)
-      def format-date(value, pattern) if (is-number($value)) format-time($value / 1000, $pattern) \
-      else if (test($value, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) \
-      format-time(parse-strict($value, "yyyy-MM-dd", "yyyy-MM-dd", "^$"), $pattern) \
-      else format-time(parse-strict($value, "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", \
-      "^([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$"), $pattern)
-      def fan-out-elements(array) if (is-array($array) and $array) $array \
-      else error("the fan-out source array is empty or missing")
-      def concat-present(parts, separator) let present = [for ($parts) string(.) if (. != null)] \
-      if ($present) join($present, $separator) else null
-      def wkt-point(lon, lat) if ($lon == null or $lat == null) null \
+      def failure(reason) {"FAILURE_KEY": $reason}
+      def fail(op, target, why) failure($op + " failed for target '" + $target + "': " + $why)
+      def failed(value) is-object($value) and get-key($value, "FAILURE_KEY") != null
+      def passes(value) $value == null or failed($value)
+      def failures(value) if (failed($value)) [get-key($value, "FAILURE_KEY")] \
+      else if (is-object($value)) flatten([for ($value) failures(.value)]) \
+      else if (is-array($value)) flatten([for ($value) failures(.)]) else []
+      def field(value, key, path) if (passes($value)) $value \
+      else if (is-object($value)) get-key($value, $key) \
+      else failure("read failed for '" + $path + "': a value on the path is not an object")
+      def element(value, index, path) if (passes($value)) $value \
+      else if (is-array($value)) $value[$index] \
+      else failure("read failed for '" + $path + "': a value on the path is not an array")
+      def elements(array, path) if ($array == null or is-array($array)) $array \
+      else if (failed($array)) [$array] \
+      else [failure("read failed for '" + $path + "': the value is not an array")]
+      def merge(fields, base, target) if ($base == null) $fields else if (failed($base)) $base \
+      else if (is-object($base)) $fields + $base \
+      else fail("map", $target, "the value is not an object")
+      def finite(n) is-number($n) and $n >= -1.7976931348623157E308 \
+      and $n <= 1.7976931348623157E308
+      def epoch-in-years(seconds) $seconds >= -12219292800 and $seconds < 253402300800
+      def text-or-null(value) if (passes($value)) $value else string($value)
+      def to-int(value, target) if (passes($value)) $value \
+      else let n = number($value, null) \
+      if (not(finite($n))) fail("toInt", $target, "the value is not a number") \
+      else if (not(-9.223372036854775808E18 < $n and $n < 9.223372036854775807E18)) \
+      fail("toInt", $target, "the value is outside the 64-bit integer range") \
+      else if (is-integer($n)) $n else if (round($n) == $n) round($n) \
+      else fail("toInt", $target, "the value is not a whole number")
+      def to-float(value, target) if (passes($value)) $value \
+      else let n = number($value, null) \
+      if (finite($n)) $n else fail("toFloat", $target, "the value is not a number")
+      def to-uuid(value, target) if (passes($value)) $value \
+      else if (is-string($value) and test($value, \
+      "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\\\z")) $value \
+      else fail("toUuid", $target, "the value is not a UUID")
+      def reads-exactly(value, local, offset) let time = parse-time($value, $local, null) \
+      let text = if ($time == null) null else format-time($time, $local) \
+      $text != null and starts-with($value, $text) and test($value[size($text) : ], $offset)
+      def parse-strict(op, value, pattern, local, offset, target) if (passes($value)) $value \
+      else let time = if (is-string($value) and reads-exactly($value, $local, $offset)) \
+      parse-time($value, $pattern, null) else null \
+      if ($time == null) fail($op, $target, "the value does not match the date pattern") \
+      else $time
+      def format-parsed(time, format) if (passes($time)) $time else format-time($time, $format)
+      def to-date(value, pattern, local, offset, target) \
+      format-parsed(parse-strict("toDate", $value, $pattern, $local, $offset, $target), "yyyy-MM-dd")
+      def to-date-time(value, pattern, local, offset, target) \
+      format-parsed(parse-strict("toDateTime", $value, $pattern, $local, $offset, $target), \
+      "yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+      def epoch-to-date-time(value, divisor, pattern, local, offset, target) \
+      if (passes($value)) $value \
+      else let n = number($value, null) \
+      if (is-number($n) and epoch-in-years($n / $divisor)) \
+      format-time($n / $divisor, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX") \
+      else if (is-number($n)) fail("toDateTime", $target, "the epoch is before 1582-10-15 or after 9999") \
+      else if (is-string($value)) \
+      to-date-time(replace($value, "\\\\.[0-9]+", ""), $pattern, $local, $offset, $target) \
+      else fail("toDateTime", $target, "the value is neither an epoch nor a date text")
+      def format-date(value, pattern, target) if (passes($value)) $value \
+      else if (is-number($value) and epoch-in-years($value / 1000)) \
+      format-time($value / 1000, $pattern) \
+      else if (is-number($value)) fail("format", $target, "the epoch is before 1582-10-15 or after 9999") \
+      else if (not(is-string($value))) fail("format", $target, "the value is not a date text") \
+      else if (test($value, "^[0-9]{4}-[0-9]{2}-[0-9]{2}\\\\z")) format-parsed(parse-strict("format", \
+      $value, "yyyy-MM-dd", "yyyy-MM-dd", "^\\\\z", $target), $pattern) \
+      else format-parsed(parse-strict("format", $value, "yyyy-MM-dd'T'HH:mm:ss", \
+      "yyyy-MM-dd'T'HH:mm:ss", "^([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?\\\\z", $target), $pattern)
+      def fan-out-elements(array, source) if (failed($array)) [$array] \
+      else if (is-array($array) and $array) $array \
+      else [failure("fan-out failed over source '" + $source + "': the array is empty or missing")]
+      def concat-present(parts, separator) let bad = [for ($parts) . if (failed(.))] \
+      let present = [for ($parts) string(.) if (. != null)] \
+      if ($bad) $bad[0] else if ($present) join($present, $separator) else null
+      def first-failed(a, b) if (failed($a)) $a else if (failed($b)) $b else null
+      def wkt-point(lon, lat) let bad = first-failed($lon, $lat) \
+      if ($bad != null) $bad else if ($lon == null or $lat == null) null \
       else "POINT(" + string($lon) + " " + string($lat) + ")"
+      def geojson-point(lon, lat) let bad = first-failed($lon, $lat) \
+      if ($bad != null) $bad else if ($lon == null or $lat == null) null \
+      else to-json({"type": "Point", "coordinates": [$lon, $lat]})
+      def target-row(row) if (is-object($row)) \
+      {for ($row) .key : .value if (.key != "core_mapping_error")} \
+      else fail("map", "$", "the value is not an object")
       def table-row(row) {for ($row) .key : if (is-array(.value)) to-json(.value) else .value}
       """;
 
@@ -123,8 +186,13 @@ public final class JsltMappingCompiler {
 
   /** One field of the target record tree. */
   private static final class TargetNode {
+    private final String path;
     private ValueNode value;
     private final Map<String, TargetNode> children = new LinkedHashMap<>();
+
+    private TargetNode(String path) {
+      this.path = path;
+    }
   }
 
   /** The state of one compilation: the projection functions and the next variable number. */
@@ -146,14 +214,24 @@ public final class JsltMappingCompiler {
           fork.required()
               ? "flatten(" + fanOut(target, fork.forkedArray(), List.of()) + ")"
               : "[" + object(target, List.of(), null) + "]";
-      return FUNCTIONS
-          + String.join("\n", definitions)
-          + "\nlet r = "
-          + root
-          + "\nlet rows = "
-          + rows
-          + "\n"
-          + (tableRows ? "([for ($rows) table-row(.)])" : "$rows");
+      String program =
+          String.join("\n", definitions)
+              + "\ndef target-rows(r) "
+              + rows
+              + "\ndef record-rows(r) let rows = [for (target-rows($r)) target-row(.)]"
+              + " let failures = failures([$r, $rows])\n"
+              + "if ($failures) [{"
+              + quote(ERROR_FIELD)
+              + ": $failures[0]}] else "
+              + (tableRows ? "[for ($rows) table-row(.)]" : "$rows")
+              + "\nflatten([for (if (is-array(.)) . else [.]) record-rows("
+              + root
+              + ")])";
+      return FUNCTIONS.replace(
+              "FAILURE_KEY",
+              "core_mapping_failure_"
+                  + UUID.nameUUIDFromBytes(program.getBytes(StandardCharsets.UTF_8)))
+          + program;
     }
 
     /** One record per element of the innermost forked array, with every outer level bound. */
@@ -165,10 +243,12 @@ public final class JsltMappingCompiler {
       List<String> context = forkedArray.subList(0, scopes.size() + 1);
       Access array = arrayField(context, scopes);
       Scope scope = scope(context, array);
+      String elements = call("fan-out-elements", array.expression(), quote(describe(context)));
+      String body = fanOut(target, forkedArray, with(scopes, scope));
       return loop(
-          call("fan-out-elements", array.expression()),
+          elements,
           scope,
-          fanOut(target, forkedArray, with(scopes, scope)));
+          "if (failed($" + scope.variable() + ")) $" + scope.variable() + " else (" + body + ")");
     }
 
     /**
@@ -178,7 +258,7 @@ public final class JsltMappingCompiler {
      */
     private String object(TargetNode node, List<Scope> scopes, String inherited)
         throws FatalAdapterException {
-      String base = node.value == null ? inherited : value(node.value, scopes);
+      String base = node.value == null ? inherited : value(node.value, scopes, quote(node.path));
       if (node.children.isEmpty()) {
         return base == null ? "null" : base;
       }
@@ -188,12 +268,13 @@ public final class JsltMappingCompiler {
         if (name.endsWith(ARRAY_SELECTOR)) {
           fields.add(quote(withoutSelector(name)) + ": " + array(child.getValue(), scopes));
         } else {
-          String childBase = base == null ? null : "get-key(" + base + ", " + quote(name) + ")";
+          String childBase =
+              base == null ? null : call("field", base, quote(name), quote(node.path));
           fields.add(quote(name) + ": " + object(child.getValue(), scopes, childBase));
         }
       }
       String fieldObject = "{" + String.join(", ", fields) + "}";
-      return base == null ? fieldObject : fieldObject + " + (" + base + ")";
+      return base == null ? fieldObject : call("merge", fieldObject, base, quote(node.path));
     }
 
     /**
@@ -215,7 +296,8 @@ public final class JsltMappingCompiler {
       List<String> context = sourceArrays.iterator().next();
       Access array = arrayField(context, scopes);
       Scope scope = scope(context, array);
-      return loop(array.expression(), scope, object(node, with(scopes, scope), null));
+      String elements = call("elements", array.expression(), quote(describe(context)));
+      return loop(elements, scope, object(node, with(scopes, scope), null));
     }
 
     private Scope scope(List<String> context, Access array) {
@@ -237,28 +319,29 @@ public final class JsltMappingCompiler {
       }
     }
 
-    private String value(ValueNode node, List<Scope> scopes) throws FatalAdapterException {
+    /**
+     * @param target the target field as a JSLT string literal, for the failure reason
+     */
+    private String value(ValueNode node, List<Scope> scopes, String target)
+        throws FatalAdapterException {
       return switch (node) {
         case CopyNode copy -> read(copy.sourcePath(), scopes);
         case ConstNode constant -> literal(constant);
         case ConcatNode concat -> {
           List<String> inputs = new ArrayList<>();
           for (ValueNode input : concat.inputs()) {
-            inputs.add(value(input, scopes));
+            inputs.add(value(input, scopes, target));
           }
           String separator = concat.separator() == null ? "" : concat.separator();
           yield call("concat-present", "[" + String.join(", ", inputs) + "]", quote(separator));
         }
-        case ConvertNode convert -> convert(convert, value(convert.input(), scopes));
-        case GeoPointNode point -> geoPoint(value(point.lon(), scopes), value(point.lat(), scopes));
-      };
-    }
-
-    private String geoPoint(String lon, String lat) {
-      return switch (geometry) {
-        case WKT -> call("wkt-point", lon, lat);
-        case GEOJSON ->
-            call("to-json", "{\"type\": \"Point\", \"coordinates\": [" + lon + ", " + lat + "]}");
+        case ConvertNode convert ->
+            convert(convert, value(convert.input(), scopes, target), target);
+        case GeoPointNode point ->
+            call(
+                geometry == GeometryEncoding.WKT ? "wkt-point" : "geojson-point",
+                value(point.lon(), scopes, target),
+                value(point.lat(), scopes, target));
       };
     }
 
@@ -313,7 +396,15 @@ public final class JsltMappingCompiler {
         List<String> names = new ArrayList<>(segments.subList(index, index + span));
         names.set(span - 1, withoutSelector(last));
         String name = String.join(".", names);
-        expression = "get-key(" + expression + ", " + quote(name) + ")" + selector;
+        expression = call("field", expression, quote(name), quote(path));
+        if (!selector.isEmpty()) {
+          expression =
+              call(
+                  "element",
+                  expression,
+                  String.valueOf(Integer.parseInt(selector.substring(1, selector.length() - 1))),
+                  quote(path));
+        }
         Map<?, ?> field = child(child(schema, "properties"), name);
         schema = selector.isEmpty() ? field : child(field, "items");
         index += span;
@@ -344,14 +435,19 @@ public final class JsltMappingCompiler {
         body =
             "if (is-array($x)) [for ($x) "
                 + element
-                + "] else error(\"the value is not an array\")";
+                + "] else if (is-object($x)) failure(\"the source value is not an array\")"
+                + " else $x";
       } else {
         List<String> fields = new ArrayList<>();
         for (Object name : properties.keySet()) {
           String key = quote(name.toString());
           fields.add(key + ": " + project(child(properties, name), "get-key($x, " + key + ")"));
         }
-        body = "{" + String.join(", ", fields) + "}";
+        body =
+            "if (is-object($x)) {"
+                + String.join(", ", fields)
+                + "} else if (is-array($x)) failure(\"the source value is not an object\")"
+                + " else $x";
       }
       String function = "project" + projections.size();
       projections.put(schema, function);
@@ -361,7 +457,7 @@ public final class JsltMappingCompiler {
   }
 
   private static TargetNode targetTree(MappingConfig mapping) throws FatalAdapterException {
-    TargetNode root = new TargetNode();
+    TargetNode root = new TargetNode("$");
     for (Map.Entry<String, ValueNode> rule : mapping.fields().entrySet()) {
       TargetNode node = root;
       for (String segment : parse(rule.getKey()).segments()) {
@@ -369,35 +465,45 @@ public final class JsltMappingCompiler {
         if (!selector.isEmpty() && !ARRAY_SELECTOR.equals(selector)) {
           throw reject("target '" + rule.getKey() + "' selects a fixed array element");
         }
+        if (node == root && ERROR_FIELD.equals(withoutSelector(segment))) {
+          throw reject("target '" + rule.getKey() + "' writes the reserved field " + ERROR_FIELD);
+        }
         String other = selector.isEmpty() ? segment + ARRAY_SELECTOR : withoutSelector(segment);
         if (node.children.containsKey(other)) {
           throw reject(
               "target '" + rule.getKey() + "' writes a field both as an array and as a value");
         }
-        node = node.children.computeIfAbsent(segment, ignored -> new TargetNode());
+        String path = node.path + "." + segment;
+        node = node.children.computeIfAbsent(segment, ignored -> new TargetNode(path));
       }
       node.value = rule.getValue();
     }
     return root;
   }
 
-  private static String convert(ConvertNode convert, String input) throws FatalAdapterException {
+  private static String convert(ConvertNode convert, String input, String target)
+      throws FatalAdapterException {
     return switch (convert.op()) {
       case TO_STRING -> call("text-or-null", input);
-      case TO_INT -> call("to-int", input);
-      case TO_FLOAT -> call("number", input);
-      case TO_UUID -> call("to-uuid", input);
-      case TO_DATE -> call("to-date", input, parsing(convert.pattern()));
+      case TO_INT -> call("to-int", input, target);
+      case TO_FLOAT -> call("to-float", input, target);
+      case TO_UUID -> call("to-uuid", input, target);
+      case TO_DATE -> call("to-date", input, parsing(convert.pattern()), target);
       case TO_DATE_TIME ->
           convert.unit() == null
-              ? call("to-date-time", input, parsing(convert.pattern()))
+              ? call("to-date-time", input, parsing(convert.pattern()), target)
               : call(
                   "epoch-to-date-time",
                   input,
                   "seconds".equals(convert.unit()) ? "1" : "1000",
-                  parsing(ISO_DATE_TIME));
+                  parsing(ISO_DATE_TIME),
+                  target);
       case FORMAT ->
-          call("format-date", input, quote(JsltDatePattern.parse(convert.pattern()).pattern()));
+          call(
+              "format-date",
+              input,
+              quote(JsltDatePattern.parse(convert.pattern()).pattern()),
+              target);
     };
   }
 

@@ -19,4 +19,4 @@ package de.civitascore.configadapter.nifi.mapping;
  * index would shift every downstream processor id when a unit of another kind is inserted
  * mid-chain, breaking redeploy stability for flows that did not change.
  */
-public sealed interface CompiledTransform permits CompiledMapping, JsltMapping {}
+public sealed interface CompiledTransform permits JsltMapping {}

@@ -9,7 +9,6 @@
  */
 package de.civitascore.configadapter.nifi.flow;
 
-import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.compiled;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.frostSink;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.mapping;
 import static de.civitascore.configadapter.nifi.flow.NifiTestFixtures.mqttToPostgis;
@@ -27,10 +26,11 @@ import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
-import de.civitascore.configadapter.nifi.mapping.CompiledMapping;
-import de.civitascore.configadapter.nifi.mapping.ForkPlan;
+import de.civitascore.configadapter.nifi.flow.stage.transform.JsltMappingGroup;
+import de.civitascore.configadapter.nifi.mapping.CompiledTransform;
 import de.civitascore.configadapter.nifi.mapping.FrostPortPlan;
 import de.civitascore.configadapter.nifi.mapping.JsltMapping;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
 import de.civitascore.configadapter.nifi.rest.NifiRestClient;
 import java.util.ArrayDeque;
@@ -105,15 +105,15 @@ class NifiFlowBuilderTest {
     JsonNode flow = build(mqttToPostgis(mapping()));
 
     assertEquals("pipeline-abc", flow.get("flowContents").get("name").asText());
-    // 6 processors: ConsumeMQTT -> ConvertRecord -> UpdateRecord(mapping) ->
-    // UpdateRecord(projection onto the target fields) -> PutDatabaseRecord, plus the LogMessage
-    // error sink that the convert/mapping failure relationships feed
-    assertEquals(6, flow.get("flowContents").get("processors").size());
+    // 4 processors: ConsumeMQTT -> ConvertRecord -> [Mapping group] -> PutDatabaseRecord, plus the
+    // LogMessage error sink that the convert and mapping failures feed
+    assertEquals(4, flow.get("flowContents").get("processors").size());
+    assertEquals(1, flow.get("flowContents").get("processGroups").size());
     // 3 controller services: reader, writer, dbcp
     assertEquals(3, flow.get("flowContents").get("controllerServices").size());
-    // 9 connections: 4 chaining the happy path + 3 transform-failure edges (ConvertRecord, both
-    // UpdateRecords) + 2 sink write-failure edges (PutDatabaseRecord 'failure' + 'retry')
-    assertEquals(9, flow.get("flowContents").get("connections").size());
+    // 7 connections: 3 chaining the happy path + 2 failure edges (ConvertRecord, the group's
+    // 'failed' port) + 2 sink write-failure edges (PutDatabaseRecord 'failure' + 'retry')
+    assertEquals(7, flow.get("flowContents").get("connections").size());
   }
 
   @Test
@@ -244,51 +244,12 @@ class NifiFlowBuilderTest {
             .get("Table Name")
             .asText());
 
-    JsonNode update = component(flow, "processors", "UpdateRecord").get("properties");
-    assertEquals("/name", update.get("/title").asText());
-    assertEquals("record-path-value", update.get("Replacement Value Strategy").asText());
-  }
-
-  @Test
-  void updateRecordCarriesOnlyTheMappedRecordPaths() throws Exception {
-    // A fragment re-exported with sample record paths would add those fields to every record.
-    JsonNode update =
-        component(build(mqttToPostgis(mapping())), "processors", "UpdateRecord").get("properties");
-    Set<String> names = new HashSet<>();
-    update.fieldNames().forEachRemaining(names::add);
     assertEquals(
-        Set.of("Record Reader", "Record Writer", "Replacement Value Strategy", "/title"), names);
-  }
-
-  @Test
-  void mappingEndsWithAProjectionOntoTheTargetFields() throws Exception {
-    // UpdateRecord keeps every source field; the projection after it rebuilds the record from the
-    // mapped target fields only, before the record reaches the sink (H-12).
-    JsonNode flow = build(mqttToPostgis(mapping()));
-    JsonNode mapping = null;
-    JsonNode projection = null;
-    for (JsonNode p : flow.get("flowContents").get("processors")) {
-      if (p.path("type").asText().endsWith("UpdateRecord")) {
-        if (p.path("properties").has("/")) {
-          projection = p;
-        } else {
-          mapping = p;
-        }
-      }
-    }
-    assertTrue(mapping != null && projection != null, "mapping and projection UpdateRecords");
-    assertEquals("recordOf('title', /'title')", projection.path("properties").path("/").asText());
-    assertEquals(
-        "record-path-value",
-        projection.path("properties").path("Replacement Value Strategy").asText());
-
-    String projectionId = projection.get("identifier").asText();
-    String sinkId = component(flow, "processors", "PutDatabaseRecord").get("identifier").asText();
-    String logId = component(flow, "processors", "LogMessage").get("identifier").asText();
-    assertTrue(hasConnection(flow, mapping.get("identifier").asText(), projectionId, "success"));
-    assertTrue(hasConnection(flow, projectionId, sinkId, "success"), "projection feeds the sink");
-    assertTrue(hasConnection(flow, projectionId, logId, "failure"), "no silent drop");
-    assertFalse(autoTerminates(projection, "failure"));
+        ((JsltMapping) mapping().getFirst()).expression(),
+        component(mappingGroup(flow), "processors", "JSLTTransformJSON")
+            .path("properties")
+            .path("JSLT Transformation")
+            .asText());
   }
 
   @Test
@@ -319,18 +280,15 @@ class NifiFlowBuilderTest {
     assertTrue(autoTerminates(log, "success"), "LogMessage terminates its own success");
 
     JsonNode convert = component(flow, "processors", "ConvertRecord");
-    JsonNode update = component(flow, "processors", "UpdateRecord");
-    // records that fail JSON conversion or RecordPath mapping are no longer dropped silently...
     assertFalse(
         autoTerminates(convert, "failure"), "ConvertRecord must not auto-terminate failure");
-    assertFalse(autoTerminates(update, "failure"), "UpdateRecord must not auto-terminate failure");
-    // ...they are routed to the LogMessage sink instead
     assertTrue(
         hasConnection(flow, convert.get("identifier").asText(), logId, "failure"),
         "ConvertRecord failure must be routed to the LogMessage sink");
-    assertTrue(
-        hasConnection(flow, update.get("identifier").asText(), logId, "failure"),
-        "UpdateRecord failure must be routed to the LogMessage sink");
+    assertEquals(
+        logId,
+        destinationOf(flow, port(mappingGroup(flow), "outputPorts", "failed"), ""),
+        "records the Mapping rejects must be routed to the LogMessage sink");
   }
 
   @Test
@@ -354,72 +312,18 @@ class NifiFlowBuilderTest {
   }
 
   @Test
-  void frostFanoutPutsTheForkAheadOfTheMappingAndFeedsTheRecordSplit() throws Exception {
-    // The fan-out has to happen before the entity bodies are rendered: those are static EL
-    // templates over sta_* attributes and cannot multiply themselves. So ForkRecord must sit at the
-    // head of the mapping unit, leave on its own 'fork' relationship, and the N records it writes
-    // must reach the pre-region's SplitJson — that is what turns N records into N FlowFiles and
-    // therefore N observations.
+  void frostMappingFeedsTheRecordSplit() throws Exception {
+    // The entity bodies are static EL templates over sta_* attributes and cannot multiply
+    // themselves. The records of a fan-out must reach the pre-region's SplitJson, which turns N
+    // records into N FlowFiles and therefore N observations.
     JsonNode flow = build(NifiTestFixtures.frostSinkWithFanoutMapping());
 
-    JsonNode fork = component(flow, "processors", "ForkRecord");
-    assertEquals("/measurements[*]/measuredValues", fork.get("properties").get("fan-out").asText());
-    assertEquals("extract", fork.get("properties").get("Mode").asText());
-    assertEquals("true", fork.get("properties").get("Include Parent Fields").asText());
-
-    // 'original' must be auto-terminated, otherwise the unforked input queues up forever
-    assertTrue(
-        StreamSupport.stream(fork.get("autoTerminatedRelationships").spliterator(), false)
-            .anyMatch(r -> "original".equals(r.asText())),
-        "the unforked original must be auto-terminated");
-
-    // ForkRecord's third relationship. Left neither connected nor auto-terminated, the processor is
-    // INVALID and NiFi silently never runs it, so every deploy of a fan-out flow fails.
-    assertFalse(autoTerminates(fork, "failure"), "the fork must not auto-terminate failure");
-    assertEquals(
-        component(flow, "processors", "LogMessage").get("identifier").asText(),
-        destinationOf(flow, fork.get("identifier").asText(), "failure"),
-        "an unreadable FlowFile must reach the error sink");
-
-    // The fixture reads '$.station' and '$.ref' outside the forked array; ForkRecord would drop an
-    // ancestor field that an element also carries, so their copies must be made before the fork.
-    JsonNode parentCopy = componentByProperty(flow, "UpdateRecord", "/__core_parent_0", "/station");
-    assertEquals(
-        fork.get("identifier").asText(),
-        destinationOf(flow, parentCopy.get("identifier").asText(), "success"),
-        "the copies outside the forked array must feed the fork");
-
-    // Selected by its rule, not by strategy: the copy ahead of the fork uses the same strategy.
-    JsonNode update = componentWithPropertyValue(flow, "UpdateRecord", "/__core_parent_1");
-    String forkId = fork.get("identifier").asText();
-
-    // The guard sits between the two: a fan-out that extracted nothing must not travel the chain as
-    // an empty, successful FlowFile.
-    JsonNode guard =
-        componentByProperty(flow, "RouteOnAttribute", "failure", "${record.count:equals('0')}");
-    String guardId = guard.get("identifier").asText();
-    assertEquals(
-        guardId,
-        destinationOf(flow, forkId, "fork"),
-        "the fork must feed the guard over its 'fork' relationship");
-    assertEquals(
-        update.get("identifier").asText(),
-        destinationOf(flow, guardId, "unmatched"),
-        "records that survived the guard must feed the mapping");
-    assertEquals(
-        component(flow, "processors", "LogMessage").get("identifier").asText(),
-        destinationOf(flow, guardId, "failure"),
-        "an empty fan-out must reach the error sink");
-
-    // The forked records must reach the pre-region's SplitJson — that is what turns N records into
-    // N FlowFiles and therefore N observations. Without it the fan-out would produce one FlowFile
-    // carrying N records, and the static entity bodies would render only the first.
     String splitId =
         componentByProperty(flow, "SplitJson", "JsonPath Expression", "$[*]")
             .get("identifier")
             .asText();
-    assertTrue(
-        reaches(flow, forkId, splitId), "the forked records must reach the pre-region's SplitJson");
+    assertEquals(
+        splitId, destinationOf(flow, port(mappingGroup(flow), "outputPorts", "mapped"), ""));
   }
 
   /** Whether any chain of connections leads from {@code sourceId} to {@code targetId}. */
@@ -521,37 +425,71 @@ class NifiFlowBuilderTest {
   }
 
   @Test
-  void jsltMappingIsolatesRecordsAndRoutesRejectedOnesToTheErrorSink() throws Exception {
-    FlowBuildSpec spec =
-        new FlowBuildSpec(
-            "pipeline-jslt",
-            SourceType.MQTT,
-            Map.of("Broker URI", "tcp://mosquitto:1883", "Topic Filter", "sensors/+/temp"),
-            SinkType.POSTGIS,
-            Map.of("Table Name", "sensor_observations"),
-            List.of(new JsltMapping("[.]")),
-            Map.of(
-                "PostGISConnectionPool",
-                Map.of("Database Connection URL", "jdbc:postgresql://db:5432/x")),
-            null,
-            null);
-    JsonNode flow = build(spec);
+  void theMappingGroupRoutesMarkedRecordsAndRejectedFlowFilesToItsFailedPort() throws Exception {
+    JsonNode flow = build(mqttToPostgis(List.of(new JsltMapping("[.]"))));
+    JsonNode group = mappingGroup(flow);
 
-    String splitId = component(flow, "processors", "SplitRecord").get("identifier").asText();
-    JsonNode transform = component(flow, "processors", "JSLTTransformJSON");
-    String transformId = transform.get("identifier").asText();
-    String logId = component(flow, "processors", "LogMessage").get("identifier").asText();
-    assertEquals("[.]", transform.path("properties").path("JSLT Transformation").asText());
+    JsonNode transform = component(group, "processors", "JSLTTransformJSON");
+    JsonNode partition = component(group, "processors", "PartitionRecord");
+    JsonNode route = component(group, "processors", "RouteOnAttribute");
+    String failed = port(group, "outputPorts", "failed");
     assertEquals(
         "true",
         transform.path("properties").path("Transform Result Filter").asText(),
         "the default filter drops null fields and empty arrays from every object");
-    assertEquals(transformId, destinationOf(flow, splitId, "splits"));
     assertEquals(
-        component(flow, "processors", "PutDatabaseRecord").get("identifier").asText(),
-        destinationOf(flow, transformId, "success"));
-    assertEquals(logId, destinationOf(flow, splitId, "failure"));
-    assertEquals(logId, destinationOf(flow, transformId, "failure"));
+        "/" + JsltMappingCompiler.ERROR_FIELD,
+        partition.path("properties").path(JsltMappingGroup.FAILURE_ATTRIBUTE).asText());
+    assertEquals(
+        "${mapping.error:isEmpty():not()}", route.path("properties").path("failed").asText());
+
+    assertEquals(id(transform), destinationOf(group, port(group, "inputPorts", "records"), ""));
+    assertEquals(id(partition), destinationOf(group, id(transform), "success"));
+    assertEquals(id(route), destinationOf(group, id(partition), "success"));
+    assertEquals(
+        port(group, "outputPorts", "mapped"), destinationOf(group, id(route), "unmatched"));
+    assertEquals(failed, destinationOf(group, id(route), "failed"));
+    assertEquals(failed, destinationOf(group, id(transform), "failure"));
+    assertEquals(failed, destinationOf(group, id(partition), "failure"));
+    assertEquals(
+        id(component(flow, "processors", "PutDatabaseRecord")),
+        destinationOf(flow, port(group, "outputPorts", "mapped"), ""));
+    assertEquals(
+        id(group.get("flowContents")),
+        connectionFrom(flow, port(group, "outputPorts", "mapped"))
+            .path("source")
+            .path("groupId")
+            .asText(),
+        "a connection from a port names the group the port is in");
+  }
+
+  private JsonNode mappingGroup(JsonNode flow) {
+    JsonNode groups = flow.get("flowContents").get("processGroups");
+    assertEquals(1, groups.size(), "one group holds the Mapping");
+    return mapper.createObjectNode().set("flowContents", groups.get(0));
+  }
+
+  /** The id of the named port of a group, as wrapped by {@link #mappingGroup}. */
+  private static String port(JsonNode group, String array, String name) {
+    for (JsonNode port : group.get("flowContents").get(array)) {
+      if (name.equals(port.path("name").asText())) {
+        return id(port);
+      }
+    }
+    throw new AssertionError("port not found: " + name);
+  }
+
+  private static String id(JsonNode component) {
+    return component.get("identifier").asText();
+  }
+
+  private static JsonNode connectionFrom(JsonNode flow, String sourceId) {
+    for (JsonNode connection : flow.get("flowContents").get("connections")) {
+      if (sourceId.equals(connection.path("source").path("id").asText())) {
+        return connection;
+      }
+    }
+    throw new AssertionError("no connection from " + sourceId);
   }
 
   private boolean autoTerminates(JsonNode processor, String relationship) {
@@ -584,60 +522,26 @@ class NifiFlowBuilderTest {
   @Test
   void chainedMappingsMaterializePerNodeWithStableFirstIds() throws Exception {
     FlowBuildSpec single = mqttToPostgis(mapping());
-    FlowBuildSpec chained =
-        new FlowBuildSpec(
-            single.processGroupName(),
-            single.sourceType(),
-            single.sourceProperties(),
-            single.sinkType(),
-            single.sinkProperties(),
-            List.of(
-                new CompiledMapping(mapping(), ForkPlan.NONE),
-                new CompiledMapping(mapping(), ForkPlan.NONE)),
-            single.controllerServiceProperties(),
-            null,
-            null);
+    List<CompiledTransform> two = new ArrayList<>(mapping());
+    two.addAll(mapping());
+    FlowBuildSpec chained = mqttToPostgis(two);
 
-    List<String> singleIds = updateRecordIds(build(single));
-    List<String> chainedIds = updateRecordIds(build(chained));
+    List<String> singleIds = transformIds(build(single));
+    List<String> chainedIds = transformIds(build(chained));
 
-    // Each node: its mapping UpdateRecord and its projection UpdateRecord.
-    assertEquals(2, singleIds.size());
-    assertEquals(4, chainedIds.size());
-    // The first chain position omits the index, so single-mapping flows already deployed to a
-    // live NiFi map back to the same component on redeploy (redeploy idempotency).
-    assertEquals(singleIds, chainedIds.subList(0, 2));
-    assertEquals(4, Set.copyOf(chainedIds).size());
+    assertEquals(1, singleIds.size());
+    assertEquals(2, chainedIds.size());
+    // A node keeps its ids when a node is added after it, so a redeploy matches it to the live
+    // NiFi component.
+    assertEquals(singleIds.get(0), chainedIds.get(0));
+    assertFalse(chainedIds.get(0).equals(chainedIds.get(1)));
   }
 
-  @Test
-  void addingAFanOutLeavesTheUpdateRecordIdsUntouched() throws Exception {
-    // The fork's id seed is deliberately independent of the strategy discriminators, so a mapping
-    // that gains a fan-out keeps its UpdateRecord ids and a redeploy still matches them to the live
-    // NiFi components. If the fork joined that seed instead, every existing UpdateRecord would get
-    // a
-    // new id and the redeploy would orphan the deployed ones — invisible in every other assertion.
-    FlowBuildSpec withoutFork = mqttToPostgis(mapping());
-    FlowBuildSpec withFork =
-        new FlowBuildSpec(
-            withoutFork.processGroupName(),
-            withoutFork.sourceType(),
-            withoutFork.sourceProperties(),
-            withoutFork.sinkType(),
-            withoutFork.sinkProperties(),
-            List.of(new CompiledMapping(mapping(), new ForkPlan(List.of("items[]"), Map.of()))),
-            withoutFork.controllerServiceProperties(),
-            null,
-            null);
-
-    assertEquals(updateRecordIds(build(withoutFork)), updateRecordIds(build(withFork)));
-  }
-
-  private List<String> updateRecordIds(JsonNode flow) {
+  private List<String> transformIds(JsonNode flow) {
     List<String> ids = new ArrayList<>();
-    for (JsonNode c : flow.get("flowContents").get("processors")) {
-      if (c.path("type").asText().endsWith("UpdateRecord")) {
-        ids.add(c.get("identifier").asText());
+    for (JsonNode c : mappingGroup(flow).get("flowContents").get("processors")) {
+      if (c.path("type").asText().endsWith("JSLTTransformJSON")) {
+        ids.add(id(c));
       }
     }
     return ids;
@@ -662,7 +566,7 @@ class NifiFlowBuilderTest {
                 "7",
                 FrostSinkStage.FROST_PORT,
                 SinkPort.THING_TREE.label()),
-            compiled(mapping()),
+            mapping(),
             Map.of(),
             null,
             null);
@@ -725,7 +629,7 @@ class NifiFlowBuilderTest {
             Map.of("Broker URI", "tcp://mqtt:1883", "Topic Filter", "t"),
             SinkType.POSTGIS,
             Map.of("Table Name", "t"),
-            compiled(mapping()),
+            mapping(),
             Map.of(
                 "PostGISConnectionPool",
                 Map.of("Database Connection URL", "jdbc:postgresql://db:5432/x")),
@@ -786,14 +690,15 @@ class NifiFlowBuilderTest {
   @Test
   void omitsMappingProcessorWhenNoMapping() throws Exception {
     JsonNode flow = build(mqttToPostgis(List.of()));
-    // 4 processors: ConsumeMQTT -> ConvertRecord -> PutDatabaseRecord (no UpdateRecord),
-    // plus the LogMessage error sink for ConvertRecord's failure relationship
+    // 4 processors: ConsumeMQTT -> ConvertRecord -> PutDatabaseRecord, plus the LogMessage error
+    // sink for ConvertRecord's failure relationship, and no Mapping group
     assertEquals(4, flow.get("flowContents").get("processors").size());
+    assertTrue(flow.get("flowContents").get("processGroups").isEmpty());
   }
 
   @Test
   void wiresErrorSinkEvenWithoutMappingProcessor() throws Exception {
-    // even with no mapping (no UpdateRecord), ConvertRecord's failure must still route to the
+    // even with no mapping, ConvertRecord's failure must still route to the
     // LogMessage sink rather than being dropped
     JsonNode flow = build(mqttToPostgis(List.of()));
 
@@ -868,9 +773,8 @@ class NifiFlowBuilderTest {
       assertFalse(type.endsWith("ConsumeMQTT"), "no MQTT source in a SQL flow");
       assertFalse(type.endsWith("ConvertRecord"), "SQL source already emits records");
     }
-    // QueryDatabaseTableRecord -> UpdateRecord(mapping) -> UpdateRecord(projection) ->
-    // PutDatabaseRecord + LogMessage error sink
-    assertEquals(5, procs.size());
+    // QueryDatabaseTableRecord -> [Mapping group] -> PutDatabaseRecord + LogMessage error sink
+    assertEquals(3, procs.size());
     // reader, writer, source DBCP, sink DBCP
     assertEquals(4, flow.get("flowContents").get("controllerServices").size());
   }

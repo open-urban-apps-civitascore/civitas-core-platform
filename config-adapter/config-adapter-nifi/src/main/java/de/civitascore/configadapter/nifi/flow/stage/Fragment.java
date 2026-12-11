@@ -10,9 +10,9 @@
 package de.civitascore.configadapter.nifi.flow.stage;
 
 /**
- * The closed set of curated NiFi component fragments — the only processors and controller services
- * the adapter can ever emit. Being an enum, no string (tenant-derived or otherwise) can reach the
- * classpath loader; adding a component is an explicit, reviewable constant.
+ * The closed set of curated NiFi component fragments — the only processors, ports and controller
+ * services the adapter can ever emit. Being an enum, no string (tenant-derived or otherwise) can
+ * reach the classpath loader; adding a component is an explicit, reviewable constant.
  *
  * <p>The resource name is also part of the deterministic component-id seed, so renaming one changes
  * every derived UUID and breaks redeploy idempotency against a live NiFi.
@@ -22,10 +22,8 @@ public enum Fragment {
   QUERY_DATABASE_TABLE_RECORD("query_database_table_record"),
   GET_HTTP_API_CALL("get_http_api_call"),
   CONVERT_RECORD("convert_record"),
-  SPLIT_RECORD("split_record"),
   JSLT_TRANSFORM_JSON("jslt_transform_json"),
-  UPDATE_RECORD("update_record"),
-  FORK_RECORD("fork_record"),
+  PARTITION_RECORD("partition_record"),
   PUT_DATABASE_RECORD("put_database_record"),
   INVOKE_HTTP("invoke_http"),
   PUT_FROST_RECORD("put_frost_record"),
@@ -36,6 +34,8 @@ public enum Fragment {
   EVALUATE_JSON_PATH("evaluate_json_path"),
   REPLACE_TEXT("replace_text"),
   ROUTE_ON_ATTRIBUTE("route_on_attribute"),
+  INPUT_PORT("input_port"),
+  OUTPUT_PORT("output_port"),
   JSON_TREE_READER("json_tree_reader"),
   JSON_RECORD_SET_WRITER("json_record_set_writer"),
   MQTT_SSL_CONTEXT_SERVICE("mqtt_ssl_context_service"),

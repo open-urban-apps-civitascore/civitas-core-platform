@@ -11,7 +11,6 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.UpdateRecordProperty;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaEntity;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaJsonType;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaTarget;
@@ -32,9 +31,9 @@ import java.util.stream.Collectors;
 
 /**
  * Compiles a FROST-targeted {@link MappingConfig} — record-anchored paths of a Thing-shaped target
- * structure — into (a) flat {@code UpdateRecord} properties, one intermediate root-level record
- * field per mapped path, and (b) a {@link FrostPortPlan}: the one body of the selected port and
- * create-body templates the sink's linear find-or-create chain consumes.
+ * structure — into (a) a mapping onto flat fields, one intermediate root-level record field per
+ * mapped path, and (b) a {@link FrostPortPlan}: the one body of the selected port and create-body
+ * templates the sink's linear find-or-create chain consumes.
  *
  * <p>Validation is mandatory here, not left to the runtime error sink: the saga/API path bypasses
  * the editor's validation, and a mapping missing a match key would deploy a flow that routes every
@@ -55,10 +54,9 @@ import java.util.stream.Collectors;
 public class FrostMappingCompiler {
 
   /**
-   * Flat keys must be valid as RecordPath/Avro field, JsonPath segment, attribute and EL ref. The
-   * leaf part exists for readability only — the index prefix guarantees uniqueness — so it is
-   * capped to keep the generated attribute names short in the NiFi UI; the exact bound is
-   * arbitrary.
+   * Flat keys must be valid as Avro field, JsonPath segment, attribute and EL ref. The leaf part
+   * exists for readability only — the index prefix guarantees uniqueness — so it is capped to keep
+   * the generated attribute names short in the NiFi UI; the exact bound is arbitrary.
    */
   private static final int MAX_LEAF_LENGTH = 40;
 
@@ -81,8 +79,6 @@ public class FrostMappingCompiler {
               BOOLEAN_PATTERN,
               CopyValueType.ANY,
               NUMBER_PATTERN + "|" + BOOLEAN_PATTERN));
-
-  private final RecordPathCompiler recordPathCompiler;
 
   /**
    * One attribute of an entity's schema-derived {@code properties} bag: a {@link KeyAttribute} (the
@@ -254,33 +250,12 @@ public class FrostMappingCompiler {
   }
 
   /**
-   * The halves of one compilation: the flat mapping, as RecordPath properties and as a mapping onto
-   * the flat fields, and the entity plan (for the sink's find-or-create chain).
+   * The halves of one compilation: the mapping onto the flat fields, and the entity plan (for the
+   * sink's find-or-create chain).
    *
    * @param flatMapping the mapping's rules, each retargeted to its flat field
    */
-  public record FrostCompilation(
-      List<UpdateRecordProperty> flatProperties,
-      MappingConfig flatMapping,
-      FrostPortPlan plan,
-      ForkPlan fork) {
-    public FrostCompilation {
-      flatProperties = List.copyOf(flatProperties);
-    }
-
-    /**
-     * The flat properties paired with the fan-out they were compiled against. Handing the two out
-     * separately invites a caller to wrap the properties alone and lose the fork, which deploys a
-     * flow that quietly does not fan out.
-     */
-    public CompiledMapping mapping() {
-      return new CompiledMapping(flatProperties, fork);
-    }
-  }
-
-  public FrostMappingCompiler(RecordPathCompiler recordPathCompiler) {
-    this.recordPathCompiler = recordPathCompiler;
-  }
+  public record FrostCompilation(MappingConfig flatMapping, FrostPortPlan plan) {}
 
   /**
    * Compiles the mapping.
@@ -288,7 +263,7 @@ public class FrostMappingCompiler {
    * @param mapping the parsed mapping with record-anchored target paths
    * @param properties the target structure's per-entity {@code properties} bag (attributes + match
    *     key)
-   * @return the flat properties and the entity plan
+   * @return the flat mapping and the entity plan
    * @throws FatalAdapterException if a target path is outside the catalog, a touched entity misses
    *     its match key or maps its create set partially, or a constant is {@code null}
    */
@@ -301,8 +276,6 @@ public class FrostMappingCompiler {
     requirePortReferences(normalizedMapping, port);
 
     Map<String, String> flatKeyByPath = new LinkedHashMap<>();
-    ForkPlan fork = ForkPlan.forMapping(normalizedMapping, false);
-    List<UpdateRecordProperty> flatProperties = new ArrayList<>();
     Map<String, ValueNode> flatFields = new LinkedHashMap<>();
     int index = 0;
     for (Map.Entry<String, ValueNode> field : normalizedMapping.fields().entrySet()) {
@@ -312,22 +285,11 @@ public class FrostMappingCompiler {
       index++;
     }
 
-    // Every target is compiled into a flat sta_* field below, so no target keeps an array level:
-    // the declared Locations[]/Datastreams[]/Observations[] selectors are entity-tier markers, not
-    // arrays to preserve.
-    for (Map.Entry<String, ValueNode> field : normalizedMapping.fields().entrySet()) {
-      flatProperties.add(
-          recordPathCompiler.compileField(
-              "/" + flatKeyByPath.get(field.getKey()), field.getValue(), fork));
-    }
-
     return new FrostCompilation(
-        flatProperties,
         new MappingConfig(mapping.source(), null, flatFields),
         new FrostPortPlan(
             List.copyOf(flatKeyByPath.values()),
-            renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),
-        fork);
+            renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)));
   }
 
   /**

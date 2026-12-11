@@ -11,77 +11,69 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.ReplacementStrategy;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.UpdateRecordProperty;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import com.schibsted.spt.data.jslt.Parser;
+import java.io.StringReader;
 import org.junit.jupiter.api.Test;
 
 /**
  * End-to-end check against the real {@code mappingConfig} JSON produced by the frontend mapping
- * editor: it must parse and compile to NiFi {@code UpdateRecord} RecordPath properties.
+ * editor: it must parse, compile to JSLT, and map a record.
  */
 class FrontendMappingFixtureTest {
 
   private final ObjectMapper mapper = new ObjectMapper();
 
   @Test
-  void realFrontendMappingCompilesToRecordPath() throws Exception {
-    var root =
-        mapper.readTree(
-            getClass().getClassLoader().getResourceAsStream("fixtures/frontend-mapping.json"));
-
-    MappingConfig mapping = new MappingConfigParser().parse(root);
+  void realFrontendMappingCompilesAndMapsARecord() throws Exception {
+    MappingConfig mapping = parse("fixtures/frontend-mapping.json");
     assertEquals(
         "urn:core:platform:civitas:datastructure:common:a49449e3-cf33-8f4a-bd69-1f751e62344a:1.0.0",
         mapping.source());
 
-    List<UpdateRecordProperty> props =
-        new RecordPathCompiler().compile(mapping, GeometryEncoding.WKT).properties();
-    Map<String, UpdateRecordProperty> byPath =
-        props.stream().collect(Collectors.toMap(UpdateRecordProperty::recordPath, p -> p));
+    JsonNode row =
+        map(
+            mapping,
+            """
+            {"name": "A", "adresse": "Weg 1", "klasse": {"offen": true, "Stufe": "2026-11-16",
+              "Bezeichnung": "5b"}}
+            """);
 
-    // copy shorthand
-    assertEquals("/name", byPath.get("/titel").value());
-    assertEquals(ReplacementStrategy.RECORD_PATH_VALUE, byPath.get("/titel").strategy());
-
-    // toString over a nested path
-    assertEquals("toString(/klasse/offen, 'UTF-8')", byPath.get("/groups/boolean").value());
-
-    // A stored mapping keeps its op token, so this fixture pins what an editor-authored `toDate`
-    // compiles to — the value a pipeline saved before the date/timestamp split now writes.
+    // layout-only "positions" is ignored
     assertEquals(
-        "format(toDate(/klasse/Stufe, 'yyyy-MM-dd'), 'yyyy-MM-dd')",
-        byPath.get("/groups/datum").value());
-
-    // concat of two source paths
-    assertEquals("concat(/adresse, /klasse/Bezeichnung)", byPath.get("/adresse").value());
-
-    // layout-only "positions" is ignored; exactly four target fields are produced
-    assertEquals(4, props.size());
+        mapper.readTree(
+            """
+            {"titel": "A", "groups": {"boolean": "true", "datum": "2026-11-16"},
+             "adresse": "Weg 15b"}
+            """),
+        row);
   }
 
   @Test
   void geoPointWithSwappedLonLatSourcesIsPreservedVerbatim() throws Exception {
-    var root =
-        mapper.readTree(
-            getClass()
-                .getClassLoader()
-                .getResourceAsStream("fixtures/frontend-mapping-geopoint.json"));
-
-    MappingConfig mapping = new MappingConfigParser().parse(root);
-    List<UpdateRecordProperty> props =
-        new RecordPathCompiler().compile(mapping, GeometryEncoding.WKT).properties();
-    Map<String, UpdateRecordProperty> byPath =
-        props.stream().collect(Collectors.toMap(UpdateRecordProperty::recordPath, p -> p));
-
     // The op renders lon first, then lat, into POINT(lon lat). This fixture deliberately wires
     // lon←$.lat and lat←$.long, so the compiler faithfully preserves the author's wiring — the
     // lon/lat source mapping is the author's responsibility, not the compiler's to second-guess.
-    assertEquals("concat('POINT(', /lat, ' ', /long, ')')", byPath.get("/geo").value());
-    assertEquals(ReplacementStrategy.RECORD_PATH_VALUE, byPath.get("/geo").strategy());
-    assertEquals(1, props.size());
+    JsonNode row =
+        map(parse("fixtures/frontend-mapping-geopoint.json"), "{\"lat\": 1, \"long\": 2}");
+
+    assertEquals("POINT(1 2)", row.get("geo").asText());
+    assertEquals(1, row.size());
+  }
+
+  private MappingConfig parse(String resource) throws Exception {
+    return new MappingConfigParser()
+        .parse(mapper.readTree(getClass().getClassLoader().getResourceAsStream(resource)));
+  }
+
+  private JsonNode map(MappingConfig mapping, String record) throws Exception {
+    String expression =
+        new JsltMappingCompiler(null).compile(mapping, GeometryEncoding.WKT, false).expression();
+    return new Parser(new StringReader(expression))
+        .withObjectFilter("true")
+        .compile()
+        .apply(mapper.readTree(record))
+        .get(0);
   }
 }

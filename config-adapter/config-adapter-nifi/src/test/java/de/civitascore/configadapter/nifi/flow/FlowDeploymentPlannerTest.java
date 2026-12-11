@@ -57,9 +57,13 @@ class FlowDeploymentPlannerTest {
 
   private final ObjectMapper mapper = new ObjectMapper();
 
-  /** The first processor of the given type in a flow snapshot. */
+  /** The first processor of the given type in a flow snapshot, nested groups included. */
   private JsonNode processorOfType(String snapshot, String typeSuffix) throws Exception {
-    for (JsonNode p : mapper.readTree(snapshot).get("flowContents").get("processors")) {
+    List<JsonNode> processors = new ArrayList<>();
+    for (JsonNode group : mapper.readTree(snapshot).findValues("processors")) {
+      group.forEach(processors::add);
+    }
+    for (JsonNode p : processors) {
       if (p.path("type").asText().endsWith(typeSuffix)) {
         return p;
       }
@@ -718,10 +722,12 @@ class FlowDeploymentPlannerTest {
       assertTrue(snapshot.contains("sensors/+/temp"));
       assertTrue(snapshot.contains("sensor_observations"));
       String mapping = jslt(snapshot);
-      assertTrue(mapping.contains("\"station_id\": get-key($r, \"station_id\")"));
+      assertTrue(mapping.contains("\"station_id\": field($r, \"station_id\", \"$.station_id\")"));
       assertTrue(
           mapping.contains(
-              "to-date-time(get-key($r, \"ts\"), \"yyyy-MM-dd\", \"yyyy-MM-dd\", \"^()$\")"));
+              "to-date-time(field($r, \"ts\", \"$.ts\"), \"yyyy-MM-dd\", \"yyyy-MM-dd\","
+                  + " \"^()\\\\z\","
+                  + " \"$.observed_at\")"));
 
       // SECURITY INVARIANT: the plaintext secret never appears in the uploaded snapshot
       assertFalse(snapshot.contains(SECRET));
@@ -851,7 +857,7 @@ class FlowDeploymentPlannerTest {
           planner(resolver).plan(req("p-mixed", graph, mqttSource(null), postgisSink()));
       String snapshot = plan.snapshotJson();
       String mapping = jslt(snapshot);
-      assertTrue(mapping.contains("\"station_id\": get-key($r, \"station_id\")"));
+      assertTrue(mapping.contains("\"station_id\": field($r, \"station_id\", \"$.station_id\")"));
       assertTrue(mapping.contains("\"unit\": \"celsius\""));
     }
   }
@@ -1413,7 +1419,9 @@ class FlowDeploymentPlannerTest {
           planner(resolver)
               .plan(req("p-pg-geo", graphWithGeoPoint(), mqttSource(null), postgisSink()))
               .snapshotJson();
-      assertTrue(jslt(snapshot).contains("wkt-point(get-key($r, \"lon\"), get-key($r, \"lat\"))"));
+      assertTrue(
+          jslt(snapshot)
+              .contains("wkt-point(field($r, \"lon\", \"$.lon\"), field($r, \"lat\", \"$.lat\"))"));
     }
   }
 

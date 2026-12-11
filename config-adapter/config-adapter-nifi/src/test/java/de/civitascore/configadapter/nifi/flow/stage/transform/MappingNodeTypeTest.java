@@ -23,7 +23,6 @@ import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkStage;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.StaProperties;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,8 +32,7 @@ import org.junit.jupiter.api.Test;
 
 class MappingNodeTypeTest {
 
-  private final MappingNodeType mappingNodeType =
-      new MappingNodeType(new MappingConfigParser(), new RecordPathCompiler());
+  private final MappingNodeType mappingNodeType = new MappingNodeType(new MappingConfigParser());
   private final FrostSinkStage envelopeSink =
       new FrostSinkStage("https://frost.example/FROST", FrostSinkAuth.basicAuth("frost", "secret"));
 

@@ -11,15 +11,12 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.ReplacementStrategy;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.UpdateRecordProperty;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConcatNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.GeoPointNode;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,8 +24,8 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * The array fan-out a mapping requires: one {@code ForkRecord} over the innermost source array, so
- * that each element becomes its own record and therefore its own row or entity.
+ * The array fan-out a mapping requires: one record per element of the innermost source array, so
+ * that each element becomes its own row or entity.
  *
  * <p>How many records a payload carries is a question only the <em>source</em> side can answer, and
  * only the mapping as a whole — never a single rule. A target array selector multiplies nothing:
@@ -36,37 +33,24 @@ import java.util.stream.Collectors;
  * already carries.
  *
  * <p>The target side contributes no fan-out of its own. A rule whose target keeps its array level
- * is an in-place rewrite within each element, rendered relative ({@code ../field}), and its own
- * source array must therefore survive rather than be flattened. Such a rule can only coexist with a
- * fan-out derived from elsewhere in the mapping if that fan-out leaves it intact — which no fan-out
- * does, so mixing the two is rejected.
+ * builds that array from its own source array, which must therefore survive rather than be
+ * flattened. Such a rule can only coexist with a fan-out derived from elsewhere in the mapping if
+ * that fan-out leaves it intact — which no fan-out does, so mixing the two is rejected.
  *
  * <p>Several source paths sharing one hierarchical line (for example {@code stations[].name} and
  * {@code stations[].measurements[].value}) are a single fan-out over the innermost array. Sources
  * on independent lines are rejected.
  *
- * <p>Every source outside the innermost array is copied ahead of the fork into a field of its own
- * (see {@link #parentCopies()}), because {@code ForkRecord} skips an ancestor field whose name the
- * element also carries, and the ancestor value is then no longer reachable under any path.
- *
  * @param forkedArray the path from the root through the forked array, in CORE notation; empty
  *     without a fan-out
- * @param parentFields each source outside the forked array, mapped to the field it is copied to
  */
-public record ForkPlan(List<String> forkedArray, Map<JsonPaths.ParsedPath, String> parentFields) {
+public record ForkPlan(List<String> forkedArray) {
 
   /** The plan for a mapping that reads no array and therefore needs no fan-out. */
-  public static final ForkPlan NONE = new ForkPlan(List.of(), Map.of());
-
-  /**
-   * Field-name prefix of the copies. Chosen so that no payload field plausibly carries it, since an
-   * element field of the same name would hide the copy as it hides any ancestor field.
-   */
-  private static final String PARENT_FIELD_PREFIX = "__core_parent_";
+  public static final ForkPlan NONE = new ForkPlan(List.of());
 
   public ForkPlan {
     forkedArray = List.copyOf(forkedArray);
-    parentFields = Collections.unmodifiableMap(new LinkedHashMap<>(parentFields));
   }
 
   /** Whether the mapping needs a fan-out at all. */
@@ -74,19 +58,9 @@ public record ForkPlan(List<String> forkedArray, Map<JsonPaths.ParsedPath, Strin
     return !forkedArray.isEmpty();
   }
 
-  /**
-   * The RecordPath naming the array to fork, or null without a fan-out. Every array selector on the
-   * way stays a wildcard, but the innermost one is dropped: the property must point <em>at</em> the
-   * array, not into it.
-   */
-  public String recordPath() {
-    if (!required()) {
-      return null;
-    }
-    List<String> segments = new ArrayList<>(forkedArray);
-    int last = segments.size() - 1;
-    segments.set(last, segments.get(last).replace("[]", ""));
-    return "/" + String.join("/", segments.stream().map(ForkPlan::allElements).toList());
+  /** The forked array in CORE notation, for messages. */
+  public String describe() {
+    return describe(forkedArray);
   }
 
   /** Whether a source reads a field of the forked array's elements. */
@@ -105,26 +79,11 @@ public record ForkPlan(List<String> forkedArray, Map<JsonPaths.ParsedPath, Strin
    *     forked array — none of which can be resolved without guessing
    */
   public static ForkPlan forMapping(MappingConfig mapping) throws FatalAdapterException {
-    return forMapping(mapping, true);
-  }
-
-  /**
-   * Derives the fan-out, optionally honouring the mapping's own target paths.
-   *
-   * @param mapping the parsed mapping
-   * @param targetsKeepTheirShape whether the compiled targets still carry the mapping's array
-   *     levels. True for a record-shaped sink such as PostGIS, where a target array selector marks
-   *     an in-place rewrite that must not be flattened. False where every target is flattened to a
-   *     root-level field first (FROST): there the declared selectors are entity-tier markers, no
-   *     target keeps an array level, and vetoing on them would suppress the fan-out entirely.
-   */
-  public static ForkPlan forMapping(MappingConfig mapping, boolean targetsKeepTheirShape)
-      throws FatalAdapterException {
     Map<List<String>, String> contexts = new LinkedHashMap<>();
     List<String> inPlaceTargets = new ArrayList<>();
     List<Read> reads = new ArrayList<>();
     for (Map.Entry<String, ValueNode> field : mapping.fields().entrySet()) {
-      if (targetsKeepTheirShape && keepsItsArrayLevel(field.getKey())) {
+      if (keepsItsArrayLevel(field.getKey())) {
         // Only collected, not decided: whether an in-place rule survives depends on the fan-out the
         // remaining rules produce, which is not known until they have all been read.
         inPlaceTargets.add(field.getKey());
@@ -152,44 +111,7 @@ public record ForkPlan(List<String> forkedArray, Map<JsonPaths.ParsedPath, Strin
               + " targets to rewrite; map the array-valued rules in their own mapping node instead");
     }
     rejectIndexedReadsInsideFork(innermost, reads);
-    return new ForkPlan(innermost, parentFields(innermost, reads));
-  }
-
-  /**
-   * The {@code UpdateRecord} properties that copy each source outside the innermost array into its
-   * own field, ahead of the fork. A source below an outer array is copied into that array's
-   * elements, relative to each element, so every forked record carries the value of its own
-   * ancestor.
-   *
-   * @return the properties, in the order their sources first appear in the mapping
-   */
-  public List<UpdateRecordProperty> parentCopies() {
-    List<UpdateRecordProperty> copies = new ArrayList<>();
-    for (Map.Entry<JsonPaths.ParsedPath, String> parent : parentFields.entrySet()) {
-      JsonPaths.ParsedPath source = parent.getKey();
-      String target = "/" + parent.getValue();
-      String value = source.recordPath();
-      if (source.hasArrayContext()) {
-        JsonPaths.ParsedPath element =
-            new JsonPaths.ParsedPath(source.arrayContext(), source.lastArraySegment());
-        target = element.recordPath() + target;
-        value = "../" + String.join("/", source.suffixWithinArray());
-      }
-      copies.add(new UpdateRecordProperty(target, value, ReplacementStrategy.RECORD_PATH_VALUE));
-    }
-    return copies;
-  }
-
-  private static Map<JsonPaths.ParsedPath, String> parentFields(
-      List<String> innermost, List<Read> reads) throws FatalAdapterException {
-    Map<JsonPaths.ParsedPath, String> fields = new LinkedHashMap<>();
-    for (Read read : reads) {
-      JsonPaths.ParsedPath source = parse(read.sourcePath());
-      if (!isBelow(source, innermost)) {
-        fields.putIfAbsent(source, PARENT_FIELD_PREFIX + fields.size());
-      }
-    }
-    return fields;
+    return new ForkPlan(innermost);
   }
 
   /** One source path a rule reads, and the target field the rule writes. */
@@ -248,33 +170,6 @@ public record ForkPlan(List<String> forkedArray, Map<JsonPaths.ParsedPath, Strin
               + "', the array the fan-out consumes: the fanned-out record no longer carries that"
               + " array, so the rule would read nothing; map it in its own mapping node instead");
     }
-  }
-
-  /**
-   * Rewrites a source path so it resolves against an already forked record. {@code ForkRecord} in
-   * extract mode promotes the element's own fields to the record root, so a source below the forked
-   * array keeps the segments below that array. A source outside it reads its copy from {@link
-   * #parentCopies()}, which {@code ForkRecord} carries along as a parent field.
-   *
-   * <p>{@code ForkRecord} also carries the original ancestor fields, and copies an ancestor value
-   * into an element whose field of the same name is null or absent. A source below the forked array
-   * then reads the ancestor's value for that element.
-   *
-   * @param source the parsed source path
-   * @return the RecordPath to read after the fan-out
-   * @throws IllegalStateException if there is no fan-out, since the rewrite would then silently
-   *     strip the array levels a path still has to traverse
-   */
-  public String rewriteSource(JsonPaths.ParsedPath source) {
-    if (!required()) {
-      throw new IllegalStateException("no fan-out to rewrite against");
-    }
-    String parentField = parentFields.get(source);
-    if (parentField != null) {
-      return "/" + parentField;
-    }
-    return "/"
-        + String.join("/", source.suffixWithinArray().stream().map(ForkPlan::allElements).toList());
   }
 
   /**
@@ -367,10 +262,6 @@ public record ForkPlan(List<String> forkedArray, Map<JsonPaths.ParsedPath, Strin
     } catch (IllegalArgumentException malformed) {
       return false;
     }
-  }
-
-  private static String allElements(String segment) {
-    return segment.replace("[]", "[*]");
   }
 
   /** Segments stripped of every selector, so {@code items[]} and {@code items[0]} compare equal. */

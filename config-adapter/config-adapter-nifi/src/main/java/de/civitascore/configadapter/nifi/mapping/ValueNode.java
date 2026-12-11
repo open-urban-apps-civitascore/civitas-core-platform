@@ -15,8 +15,8 @@ import java.util.stream.Stream;
 
 /**
  * A single target-field rule in a CORE Mapping. A value is either a copy of a source path, a
- * constant, a concatenation, or a type conversion. The sealed hierarchy lets the RecordPath
- * compiler exhaustively pattern-match over the rule kinds.
+ * constant, a concatenation, or a type conversion. The sealed hierarchy lets the JSLT compiler
+ * exhaustively pattern-match over the rule kinds.
  */
 public sealed interface ValueNode
     permits ValueNode.CopyNode,
@@ -83,7 +83,7 @@ public sealed interface ValueNode
    * non-blank pattern, which this constructor enforces. The converse half — a non-date op must not
    * carry a pattern — is enforced upstream by {@code MappingConfigParser}, which rejects a stray
    * pattern (with a user-facing error) before this node is constructed; together they keep an
-   * illegal combination from reaching the RecordPath compiler.
+   * illegal combination from reaching the JSLT compiler.
    *
    * @param op the conversion operation
    * @param input the value to convert

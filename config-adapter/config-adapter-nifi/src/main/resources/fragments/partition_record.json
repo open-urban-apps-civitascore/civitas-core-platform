@@ -1,11 +1,11 @@
 {
-  "name": "fan-out",
+  "name": "mark mapping failures",
   "comments": "",
   "position": {
     "x": 0.0,
     "y": 0.0
   },
-  "type": "org.apache.nifi.processors.standard.ForkRecord",
+  "type": "org.apache.nifi.processors.standard.PartitionRecord",
   "bundle": {
     "group": "org.apache.nifi",
     "artifact": "nifi-standard-nar",
@@ -13,9 +13,7 @@
   },
   "properties": {
     "Record Reader": "${CS:JsonTreeReader}",
-    "Record Writer": "${CS:JsonRecordSetWriter}",
-    "Mode": "extract",
-    "Include Parent Fields": "true"
+    "Record Writer": "${CS:JsonRecordSetWriter}"
   },
   "propertyDescriptors": {
     "Record Reader": {
@@ -29,20 +27,6 @@
       "name": "Record Writer",
       "displayName": "Record Writer",
       "identifiesControllerService": true,
-      "sensitive": false,
-      "dynamic": false
-    },
-    "Mode": {
-      "name": "Mode",
-      "displayName": "Mode",
-      "identifiesControllerService": false,
-      "sensitive": false,
-      "dynamic": false
-    },
-    "Include Parent Fields": {
-      "name": "Include Parent Fields",
-      "displayName": "Include Parent Fields",
-      "identifiesControllerService": false,
       "sensitive": false,
       "dynamic": false
     }

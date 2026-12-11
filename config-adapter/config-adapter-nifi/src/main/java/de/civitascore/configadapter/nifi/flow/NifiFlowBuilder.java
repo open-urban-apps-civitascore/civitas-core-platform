@@ -26,9 +26,7 @@ import de.civitascore.configadapter.nifi.flow.stage.StageResult;
 import de.civitascore.configadapter.nifi.flow.stage.StopSource;
 import de.civitascore.configadapter.nifi.flow.stage.TransformStage;
 import de.civitascore.configadapter.nifi.flow.stage.transform.ConvertRecordStage;
-import de.civitascore.configadapter.nifi.flow.stage.transform.JsltMappingStage;
-import de.civitascore.configadapter.nifi.flow.stage.transform.RecordMappingStage;
-import de.civitascore.configadapter.nifi.mapping.CompiledMapping;
+import de.civitascore.configadapter.nifi.flow.stage.transform.JsltMappingGroup;
 import de.civitascore.configadapter.nifi.mapping.CompiledTransform;
 import de.civitascore.configadapter.nifi.mapping.JsltMapping;
 import de.civitascore.configadapter.nifi.mapping.SinkPreRegionPlan;
@@ -109,8 +107,7 @@ public class NifiFlowBuilder {
      * accepted input forms on ({@code acceptedInputs(mappingPresent)}).
      */
     public boolean mappingPresent() {
-      return transforms.stream()
-          .anyMatch(unit -> unit instanceof CompiledMapping || unit instanceof JsltMapping);
+      return transforms.stream().anyMatch(JsltMapping.class::isInstance);
     }
   }
 
@@ -125,35 +122,8 @@ public class NifiFlowBuilder {
   public String build(FlowBuildSpec spec) throws FatalAdapterException {
     String pgId = deterministicId(spec.processGroupName());
 
-    ObjectNode flow = mapper.createObjectNode();
-    flow.put("identifier", pgId);
-    flow.put("name", spec.processGroupName());
-    flow.put("comments", "");
-    flow.put("defaultFlowFileExpiration", "0 sec");
-    flow.put("defaultBackPressureObjectThreshold", 10_000);
-    flow.put("defaultBackPressureDataSizeThreshold", "1 GB");
-    flow.put("flowFileConcurrency", "UNBOUNDED");
-    flow.put("flowFileOutboundPolicy", "STREAM_WHEN_AVAILABLE");
-    flow.put("scheduledState", "ENABLED");
-    flow.put("executionEngine", "INHERITED");
-    flow.put("maxConcurrentTasks", 1);
-    flow.put("statelessFlowTimeout", "1 min");
-    flow.put("componentType", "PROCESS_GROUP");
-    ObjectNode pgPosition = flow.putObject("position");
-    pgPosition.put("x", 0.0);
-    pgPosition.put("y", 0.0);
-    flow.putArray("processGroups");
-    flow.putArray("remoteProcessGroups");
-    flow.putArray("inputPorts");
-    flow.putArray("outputPorts");
-    flow.putArray("labels");
-    flow.putArray("funnels");
-    ArrayNode processors = flow.putArray("processors");
-    ArrayNode controllerServices = flow.putArray("controllerServices");
-    ArrayNode connections = flow.putArray("connections");
-
-    BuildContext ctx =
-        new BuildContext(mapper, pgId, spec, processors, controllerServices, connections);
+    ObjectNode flow = BuildContext.processGroup(mapper, pgId, spec.processGroupName());
+    BuildContext ctx = new BuildContext(mapper, flow, spec);
     SourceStage sourceStage = registry.source(spec.sourceType());
     SinkStage<?> sinkStage = registry.sink(spec.sinkType());
     requireCompatibleSource(sourceStage, sinkStage, spec.mappingPresent());
@@ -161,12 +131,11 @@ public class NifiFlowBuilder {
     // Controller services first — processors reference them by id.
     addControllerServices(ctx, sourceStage, sinkStage);
 
-    // Processor chain: source -> [convert] -> [transform...] -> sink. A mapping may need more than
-    // one UpdateRecord because a single processor allows only one Replacement Value Strategy, so
-    // const (literal-value) fields and record-path fields land on separate processors. The convert
-    // step exists only to turn a raw (non-record) source payload into records — the MQTT source
-    // emits raw bytes on 'Message'; the SQL source (QueryDatabaseTableRecord) already emits records
-    // on 'success', so it is wired straight into the transform/sink with no convert. The sink stage
+    // Processor chain: source -> [convert] -> [mapping group] -> sink. The convert step exists only
+    // to turn a raw (non-record) source payload into records — the MQTT source emits raw bytes on
+    // 'Message'; the SQL source (QueryDatabaseTableRecord) already emits records on 'success', so
+    // it
+    // is wired straight into the mapping group or the sink with no convert. The sink stage
     // differs: PostGIS is a single terminal processor (PutDatabaseRecord), FROST is a multi-stage
     // find-or-create sub-flow.
     StageResult sourceResult = sourceStage.build(ctx);
@@ -186,6 +155,13 @@ public class NifiFlowBuilder {
       }
     }
     Processor tail = prefix.get(prefix.size() - 1);
+    List<JsltMapping> mappings = mappings(spec);
+    if (!mappings.isEmpty()) {
+      JsltMappingGroup.Ports group = JsltMappingGroup.build(ctx, mappings);
+      ctx.addChainConnection(tail, group.records());
+      tail = group.mapped();
+      failureSources.add(group.failed());
+    }
     sinkStage.build(ctx, tail, failureSources);
     addStopPath(ctx, stopSources);
 
@@ -268,34 +244,29 @@ public class NifiFlowBuilder {
   // ─── Transforms ─────────────────────────────────────────────────────────────
 
   /**
-   * The transforms between source and sink, derived structurally. The record chain (ConvertRecord
-   * when the source does not already emit records, then the mapping) runs whenever the sink
-   * consumes {@link PayloadForm#RECORDS} for this flow.
+   * The transforms between source and sink outside the mapping group: ConvertRecord when the sink
+   * consumes {@link PayloadForm#RECORDS} for this flow and the source does not already emit them.
    */
-  private List<TransformStage> transformsFor(
-      SourceStage source, SinkStage<?> sink, FlowBuildSpec spec) throws FatalAdapterException {
-    boolean mapped = spec.mappingPresent();
-    List<TransformStage> transforms = new ArrayList<>();
-    boolean recordChain = sink.acceptedInputs(mapped).contains(PayloadForm.RECORDS);
+  private static List<TransformStage> transformsFor(
+      SourceStage source, SinkStage<?> sink, FlowBuildSpec spec) {
+    boolean recordChain = sink.acceptedInputs(spec.mappingPresent()).contains(PayloadForm.RECORDS);
     if (recordChain && source.output() != PayloadForm.RECORDS) {
-      transforms.add(new ConvertRecordStage());
+      return List.of(new ConvertRecordStage());
     }
-    // Each kind counts its own chain positions (see CompiledTransform) — the exhaustive switch
-    // makes a new transform kind a compile error here rather than a silently dropped unit.
-    int mappingIndex = 0;
+    return List.of();
+  }
+
+  /** The mapping nodes in flow order. */
+  private static List<JsltMapping> mappings(FlowBuildSpec spec) {
+    List<JsltMapping> mappings = new ArrayList<>();
+    // The exhaustive switch makes a new transform kind a compile error here rather than a silently
+    // dropped unit.
     for (CompiledTransform transform : spec.transforms()) {
       switch (transform) {
-        case CompiledMapping mapping -> {
-          transforms.add(new RecordMappingStage(mapping, mappingIndex));
-          mappingIndex++;
-        }
-        case JsltMapping mapping -> {
-          transforms.add(new JsltMappingStage(mapping, mappingIndex));
-          mappingIndex++;
-        }
+        case JsltMapping mapping -> mappings.add(mapping);
       }
     }
-    return transforms;
+    return mappings;
   }
 
   // ─── Helpers ────────────────────────────────────────────────────────────────

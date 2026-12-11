@@ -102,7 +102,7 @@ class NifiRestClientTest {
   /** A single VALID, Running processor so the post-start processor health check passes. */
   private void stubRunningProcessors() {
     server.stubFor(
-        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(
                 json(
                     "{ \"processors\": [ { \"id\": \"proc-1\", \"component\": { \"name\":"
@@ -788,7 +788,7 @@ class NifiRestClientTest {
     // the ConsumeMQTT processor is where the Password lives; VALID + Running so the post-start
     // processor health check passes
     server.stubFor(
-        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(
                 json(
                     "{ \"processors\": [ { \"id\": \"proc-1\", \"component\": { \"name\":"
@@ -822,7 +822,7 @@ class NifiRestClientTest {
         get(urlEqualTo("/nifi-api/flow/process-groups/pg-1/controller-services"))
             .willReturn(json("{ \"controllerServices\": [] }")));
     server.stubFor(
-        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(
                 json(
                     "{ \"processors\": ["
@@ -861,7 +861,7 @@ class NifiRestClientTest {
         get(urlEqualTo("/nifi-api/flow/process-groups/pg-1/controller-services"))
             .willReturn(json("{ \"controllerServices\": [] }")));
     server.stubFor(
-        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(json("{ \"processors\": [] }")));
 
     DeploymentPlan plan =
@@ -897,7 +897,7 @@ class NifiRestClientTest {
                         + " \"JsonTreeReader\", \"type\": \"t\", \"state\": \"ENABLED\" },"
                         + " \"revision\": { \"version\": 1 } } ] }")));
     server.stubFor(
-        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(
                 json(
                     "{ \"processors\": [ { \"id\": \"proc-1\", \"component\": { \"name\":"
@@ -1125,7 +1125,7 @@ class NifiRestClientTest {
   /** One VALID, Running processor so the inspection reports nothing and the bulletin decides. */
   private void stubHealthyProcessorsForBulletinTests() {
     server.stubFor(
-        get(urlEqualTo("/nifi-api/flow/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(
                 json(
                     "{ \"processors\": [ { \"id\": \"proc-1\", \"component\": { \"name\":"
@@ -1200,7 +1200,7 @@ class NifiRestClientTest {
   /** The stop sink next to a processor with the given run status. */
   private void stubProcessorsWithStopSink(String runStatus) {
     server.stubFor(
-        get(urlEqualTo("/nifi-api/flow/process-groups/pg-1/processors"))
+        get(urlEqualTo("/nifi-api/process-groups/pg-1/processors?includeDescendantGroups=true"))
             .willReturn(
                 json(
                     "{ \"processors\": ["

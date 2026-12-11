@@ -50,7 +50,6 @@ import de.civitascore.configadapter.nifi.graph.GraphParser;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler;
 import de.civitascore.configadapter.nifi.rest.NifiRestClient;
 import de.civitascore.configadapter.util.PayloadConverter;
 import java.security.GeneralSecurityException;
@@ -178,7 +177,7 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
                 new PostgisSinkStage(platformSink),
                 new FrostSinkStage(getProperty("frost.url", null), resolveFrostSinkAuth(config)),
                 new NgsiLdSinkStage(ngsiLd)),
-            List.of(new MappingNodeType(new MappingConfigParser(), new RecordPathCompiler())));
+            List.of(new MappingNodeType(new MappingConfigParser())));
     this.planner =
         new FlowDeploymentPlanner(new GraphParser(), new NifiFlowBuilder(stages), stages);
 

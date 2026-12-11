@@ -15,8 +15,9 @@ import java.util.Objects;
  * The compiled output of one mapping node as a JSLT expression for NiFi's {@code
  * JSLTTransformJSON}.
  *
- * @param expression reads one source record and returns its target records as a JSON array; it
- *     carries tenant text only inside JSON string literals
+ * @param expression reads an array of source records and returns their target records, and a marker
+ *     record for each source record that fails, as one JSON array; it carries tenant text only
+ *     inside JSON string literals
  */
 public record JsltMapping(String expression) implements CompiledTransform {
   public JsltMapping {

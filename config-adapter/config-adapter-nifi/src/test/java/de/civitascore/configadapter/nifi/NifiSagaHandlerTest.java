@@ -748,7 +748,7 @@ class NifiSagaHandlerTest {
     String snapshot = capturedSnapshot(SagaCommandMessage.fromMap(payload));
 
     assertTrue(
-        snapshot.contains("\\\"renamed\\\": get-key($r, \\\"id\\\")"),
+        snapshot.contains("\\\"renamed\\\": field($r, \\\"id\\\", \\\"$.id\\\")"),
         "the mapping's target path is compiled");
   }
 
