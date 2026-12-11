@@ -39,6 +39,8 @@ services:
       - path: .env.example
         required: false
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
       # Secure NiFi with OpenID Connect (Keycloak). AUTH=oidc switches the official image off the
       # single-user login provider and onto the OIDC provider + managed authorizer.
       AUTH: "oidc"

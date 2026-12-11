@@ -1,7 +1,7 @@
 name: frost_allinone
 services:
   web:
-    image: fraunhoferiosb/frost-server-http:2.7.3
+    image: fraunhoferiosb/frost-server-http:2.7.4
     platform: linux/amd64
     container_name: civitas-frost
     hostname: civitas-frost

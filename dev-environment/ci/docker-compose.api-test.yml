@@ -121,7 +121,7 @@ services:
     build:
       context: ../keycloak
       dockerfile_inline: |
-        FROM quay.io/keycloak/keycloak:26.6.4
+        FROM quay.io/keycloak/keycloak:26.8.2
         COPY realm-export.json /opt/keycloak/data/import/realm-export.json
     command: start-dev --import-realm
     environment:
@@ -296,7 +296,7 @@ services:
   # ── FROST SensorThings API ──────────────────────────────
 
   frost:
-    image: fraunhoferiosb/frost-server-http:2.7.3
+    image: fraunhoferiosb/frost-server-http:2.7.4
     platform: linux/amd64
     hostname: civitas-frost
     environment:
@@ -364,6 +364,8 @@ services:
       keycloak:
         condition: service_healthy
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
       AUTH: "oidc"
       NIFI_WEB_HTTPS_PORT: "8443"
       NIFI_WEB_PROXY_HOST: "nifi:8443"

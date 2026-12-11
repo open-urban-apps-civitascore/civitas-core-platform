@@ -99,6 +99,7 @@ abstract class AbstractNifiIT {
             .withFixedExposedPort(KEYCLOAK_PORT, 8080)
             .withExposedPorts(8080)
             .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
+            .withEnv("JAVA_TOOL_OPTIONS", "-XX:-UseBASE64Intrinsics")
             .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
             .withEnv("KC_HTTP_ENABLED", "true")
             .withEnv("KC_HOSTNAME_STRICT", "false")
@@ -274,6 +275,7 @@ abstract class AbstractNifiIT {
             // Secure NiFi with OpenID Connect against the shared Keycloak; the config-adapter
             // authenticates as the 'nifi' service account (client-credentials grant).
             .withEnv("AUTH", "oidc")
+            .withEnv("JAVA_TOOL_OPTIONS", "-XX:-UseBASE64Intrinsics")
             .withEnv("NIFI_WEB_HTTPS_PORT", "8443")
             .withEnv("NIFI_WEB_PROXY_HOST", dockerHost + ":" + hostPort + ",localhost:" + hostPort)
             .withEnv("NIFI_SECURITY_USER_OIDC_DISCOVERY_URL", DISCOVERY_URL)
