@@ -227,11 +227,7 @@ public final class JsltMappingCompiler {
               + "\nflatten([for (if (is-array(.)) . else [.]) record-rows("
               + root
               + ")])";
-      return FUNCTIONS.replace(
-              "FAILURE_KEY",
-              "core_mapping_failure_"
-                  + UUID.nameUUIDFromBytes(program.getBytes(StandardCharsets.UTF_8)))
-          + program;
+      return withFunctions(program);
     }
 
     /** One record per element of the innermost forked array, with every outer level bound. */
@@ -459,14 +455,13 @@ public final class JsltMappingCompiler {
   private static TargetNode targetTree(MappingConfig mapping) throws FatalAdapterException {
     TargetNode root = new TargetNode("$");
     for (Map.Entry<String, ValueNode> rule : mapping.fields().entrySet()) {
+      List<String> segments = parse(rule.getKey()).segments();
+      rejectReservedField(rule.getKey(), segments);
       TargetNode node = root;
-      for (String segment : parse(rule.getKey()).segments()) {
+      for (String segment : segments) {
         String selector = selectorOf(segment);
         if (!selector.isEmpty() && !ARRAY_SELECTOR.equals(selector)) {
           throw reject("target '" + rule.getKey() + "' selects a fixed array element");
-        }
-        if (node == root && ERROR_FIELD.equals(withoutSelector(segment))) {
-          throw reject("target '" + rule.getKey() + "' writes the reserved field " + ERROR_FIELD);
         }
         String other = selector.isEmpty() ? segment + ARRAY_SELECTOR : withoutSelector(segment);
         if (node.children.containsKey(other)) {
@@ -479,6 +474,13 @@ public final class JsltMappingCompiler {
       node.value = rule.getValue();
     }
     return root;
+  }
+
+  private static void rejectReservedField(String target, List<String> segments)
+      throws FatalAdapterException {
+    if (!segments.isEmpty() && ERROR_FIELD.equals(withoutSelector(segments.getFirst()))) {
+      throw reject("target '" + target + "' writes the reserved field " + ERROR_FIELD);
+    }
   }
 
   private static String convert(ConvertNode convert, String input, String target)
@@ -632,6 +634,15 @@ public final class JsltMappingCompiler {
   private static String withoutSelector(String segment) {
     int bracket = segment.indexOf('[');
     return bracket < 0 ? segment : segment.substring(0, bracket);
+  }
+
+  /** In the outer class, so that the compiler inlines the function library in no other class. */
+  private static String withFunctions(String program) {
+    return FUNCTIONS.replace(
+            "FAILURE_KEY",
+            "core_mapping_failure_"
+                + UUID.nameUUIDFromBytes(program.getBytes(StandardCharsets.UTF_8)))
+        + program;
   }
 
   private static String call(String function, String... arguments) {
