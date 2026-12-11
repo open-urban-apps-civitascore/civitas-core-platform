@@ -145,6 +145,7 @@ class CascadeBehaviorIntegrationTest extends BaseKeycloakIntegrationTest {
     DataSink sink = new DataSink();
     sink.setDataSet(dataSet);
     sink.getPipelines().add(pipeline);
+    sink.setName("Sensordaten-Speicher");
     sink.setDataSinkType(DataSinkType.FROST);
     return dataSinkRepository.save(sink);
   }

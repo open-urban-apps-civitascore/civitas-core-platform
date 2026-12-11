@@ -456,6 +456,7 @@ public class PortalTestDataFactory {
     if (pipeline != null) {
       sink.getPipelines().add(pipeline);
     }
+    sink.setName("Sensordaten-Speicher");
     sink.setDataSinkType(DataSinkType.FROST);
     customizer.accept(sink);
     return dataSinkRepository.save(sink);
@@ -464,6 +465,7 @@ public class PortalTestDataFactory {
   public DataSink dataSink(DataSet dataSet) {
     DataSink sink = new DataSink();
     sink.setDataSet(dataSet);
+    sink.setName("Sensordaten-Speicher");
     sink.setDataSinkType(DataSinkType.FROST);
     return dataSinkRepository.save(sink);
   }

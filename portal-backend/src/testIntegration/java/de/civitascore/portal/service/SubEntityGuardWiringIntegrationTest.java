@@ -90,6 +90,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
         (data, dataSet) -> {
           DataSink sink = data.dataSink(dataSet);
           DataSinkInputDTO input = new DataSinkInputDTO();
+          input.setName("Sensordaten-Speicher");
           input.setDataSinkType(DataSinkType.FROST);
           return new Fixture(sink.getId(), input);
         });

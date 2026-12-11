@@ -12,6 +12,7 @@ post {
 
 body:json {
   {
+    "name": "NGSI-LD-Speicher",
     "dataSinkType": "NGSI_LD",
     "configuration": {
       "entityTypes": [
@@ -66,7 +67,7 @@ script:pre-request {
   const latest = (urn) => urn.replace(/:[^:]+$/, ':latest');
   // W is filled only through the API, so its storage gets its entity type without a Pipeline.
   const s = must(await api('post', `/datasets/${bru.getVar('ngsildW')}/datasinks`,
-    { dataSinkType: 'NGSI_LD', configuration: { entityTypes: [
+    { name: 'NGSI-LD-Speicher', dataSinkType: 'NGSI_LD', configuration: { entityTypes: [
       { entityType: 'WeatherObserved', element: bru.getVar('ngsildWeatherUrn') }] } }),
     [201], 'storage W');
   bru.setVar('ngsildWSinkId', s.id);

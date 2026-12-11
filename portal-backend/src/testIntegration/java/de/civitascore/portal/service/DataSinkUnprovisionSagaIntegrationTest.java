@@ -296,6 +296,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
                 configuration.getTables().add(entry);
               });
           DataSinkInputDTO replace = new DataSinkInputDTO();
+          replace.setName("Geodaten-Speicher");
           replace.setDataSinkType(DataSinkType.POSTGIS);
           replace.setConfiguration(configuration);
           replace.setConfirmDataLoss(true);

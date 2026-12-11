@@ -90,7 +90,7 @@ class MergeDataSinksMigrationIntegrationTest {
       throw new IllegalStateException(e);
     }
 
-    portalFlyway().target(MigrationVersion.fromVersion("1.2.46")).load().migrate();
+    portalFlyway().target(MigrationVersion.fromVersion("1.2.47")).load().migrate();
   }
 
   @AfterAll
@@ -121,6 +121,19 @@ class MergeDataSinksMigrationIntegrationTest {
                 "a0000000-0000-4000-8000-000000000001",
                 "NGSI_LD",
                 "ab000000-0000-4000-8000-000000000001"));
+  }
+
+  @Test
+  void migrate_namesEachStorageByItsType() {
+    assertThat(
+            jdbc.sql("SELECT DISTINCT data_sink_type AS type, name FROM data_sinks")
+                .query()
+                .listOfRows())
+        .extracting(row -> tuple(row.get("type"), row.get("name")))
+        .containsExactlyInAnyOrder(
+            tuple("POSTGIS", "Geodaten-Speicher"),
+            tuple("FROST", "Sensordaten-Speicher"),
+            tuple("NGSI_LD", "NGSI-LD-Speicher"));
   }
 
   @Test

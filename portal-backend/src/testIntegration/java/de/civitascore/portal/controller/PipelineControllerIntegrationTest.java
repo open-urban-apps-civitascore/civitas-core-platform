@@ -1276,6 +1276,7 @@ class PipelineControllerIntegrationTest
     private DataSink saveFreeSink(DataSet dataSet) {
       DataSink sink = new DataSink();
       sink.setDataSet(dataSet);
+      sink.setName("Sensordaten-Speicher");
       sink.setDataSinkType(DataSinkType.FROST);
       return dataSinkRepository.save(sink);
     }
@@ -1486,7 +1487,13 @@ class PipelineControllerIntegrationTest
               storagePath,
               HttpMethod.PUT,
               new HttpEntity<>(
-                  Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", tables)),
+                  Map.of(
+                      "name",
+                      "Geodaten-Speicher",
+                      "dataSinkType",
+                      "POSTGIS",
+                      "configuration",
+                      Map.of("tables", tables)),
                   createAuthHeaders()),
               String.class);
 

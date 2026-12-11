@@ -116,6 +116,7 @@ class DataSinkControllerIntegrationTest
 
   private static DataSinkInputDTO inputOf(DataSinkType type) {
     DataSinkInputDTO input = new DataSinkInputDTO();
+    input.setName(type + " storage");
     input.setDataSinkType(type);
     return input;
   }
@@ -339,6 +340,8 @@ class DataSinkControllerIntegrationTest
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
       DataSinkOutputDTO body = response.getBody();
       assertThat(body).isNotNull();
+      assertThat(body.getName()).isEqualTo(type + " storage");
+      assertThat(body.getDescription()).isNull();
       assertThat(body.getDataSinkType()).isEqualTo(type);
       assertThat(body.getDataSetId()).isEqualTo(testDataSetId);
       assertThat(body.getStatus()).isEqualTo(DataSinkStatus.CONFIGURED);
@@ -351,6 +354,37 @@ class DataSinkControllerIntegrationTest
       assertThat(body.getConfigurationUrn()).isEqualTo(stored.getConfigurationUrn());
       assertThat(definitionOf(body.getId()))
           .containsEntry("connectionType", type.name().toLowerCase(Locale.ROOT));
+    }
+
+    @Test
+    @DisplayName("POST with a blank name answers 400 and creates nothing")
+    void postRejectsBlankName() {
+      DataSinkInputDTO input = inputOf(DataSinkType.FROST);
+      input.setName(" ");
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(getEndpointPath(), HttpMethod.POST, createAuthHeaders(), input);
+
+      assertRejected(response, HttpStatus.BAD_REQUEST, "urn:civitas:error:VALIDATION_FAILED");
+      assertThat(dataSinkRepository.findByDataSetId(testDataSetId)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PUT replaces the name and the description")
+    void putReplacesNameAndDescription() {
+      UUID id = createTestEntity();
+      DataSinkInputDTO input = createValidInput();
+      input.setName("Messstationen");
+      input.setDescription("Messwerte der Pegel");
+
+      ResponseEntity<DataSinkOutputDTO> response = performUpdate(id, input);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(response.getBody().getName()).isEqualTo("Messstationen");
+      assertThat(response.getBody().getDescription()).isEqualTo("Messwerte der Pegel");
+      DataSink stored = dataSinkRepository.findById(id).orElseThrow();
+      assertThat(stored.getName()).isEqualTo("Messstationen");
+      assertThat(stored.getDescription()).isEqualTo("Messwerte der Pegel");
     }
 
     @Test

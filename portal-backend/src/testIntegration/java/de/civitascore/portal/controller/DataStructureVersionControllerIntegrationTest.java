@@ -2168,6 +2168,7 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
       configuration.getTables().add(table);
       DataSinkInputDTO input = new DataSinkInputDTO();
+      input.setName("Geodaten-Speicher");
       input.setDataSinkType(DataSinkType.POSTGIS);
       input.setConfiguration(configuration);
       HttpHeaders sinkHeaders = createAuthHeaders();

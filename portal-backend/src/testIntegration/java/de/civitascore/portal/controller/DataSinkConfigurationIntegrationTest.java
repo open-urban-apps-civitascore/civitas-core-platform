@@ -74,6 +74,10 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
     return send(path, method, new HttpEntity<>(body, headers()), JsonNode.class);
   }
 
+  private static Map<String, Object> storageBody(String type, Object configuration) {
+    return Map.of("name", "Speicher", "dataSinkType", type, "configuration", configuration);
+  }
+
   private String storagesPath() {
     return "/datasets/" + dataSet.getId() + "/datasinks";
   }
@@ -108,9 +112,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
 
   private ResponseEntity<JsonNode> createPostgis(List<Map<String, Object>> tables) {
     return exchange(
-        HttpMethod.POST,
-        storagesPath(),
-        Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", tables)));
+        HttpMethod.POST, storagesPath(), storageBody("POSTGIS", Map.of("tables", tables)));
   }
 
   private UUID createdPostgis(List<Map<String, Object>> tables) {
@@ -121,9 +123,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
 
   private ResponseEntity<JsonNode> replace(UUID storageId, String type, String list, Object parts) {
     return exchange(
-        HttpMethod.PUT,
-        storagesPath() + "/" + storageId,
-        Map.of("dataSinkType", type, "configuration", Map.of(list, parts)));
+        HttpMethod.PUT, storagesPath() + "/" + storageId, storageBody(type, Map.of(list, parts)));
   }
 
   private ResponseEntity<JsonNode> replaceTables(UUID storageId, List<Map<String, Object>> tables) {
@@ -135,7 +135,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
     return exchange(
         HttpMethod.PUT,
         storagesPath() + "/" + storageId + "?confirmDataLoss=true",
-        Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", List.of())));
+        storageBody("POSTGIS", Map.of("tables", List.of())));
   }
 
   private UUID tableId(UUID storageId, String name) {
@@ -355,15 +355,10 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       nullEntry.add(null);
 
       ResponseEntity<JsonNode> withNullList =
-          exchange(
-              HttpMethod.POST,
-              storagesPath(),
-              Map.of("dataSinkType", "POSTGIS", "configuration", nullList));
+          exchange(HttpMethod.POST, storagesPath(), storageBody("POSTGIS", nullList));
       ResponseEntity<JsonNode> withNullEntry =
           exchange(
-              HttpMethod.POST,
-              storagesPath(),
-              Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", nullEntry)));
+              HttpMethod.POST, storagesPath(), storageBody("POSTGIS", Map.of("tables", nullEntry)));
 
       assertThat(withNullList.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
       assertThat(withNullEntry.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
@@ -377,11 +372,8 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
           exchange(
               HttpMethod.POST,
               storagesPath(),
-              Map.of(
-                  "dataSinkType",
-                  "FROST",
-                  "configuration",
-                  Map.of("tables", List.of(table(null, "roads", element("Road"))))));
+              storageBody(
+                  "FROST", Map.of("tables", List.of(table(null, "roads", element("Road"))))));
 
       assertProblem(created, HttpStatus.BAD_REQUEST, INVALID_INPUT);
     }
@@ -464,7 +456,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
           exchange(
               HttpMethod.PUT,
               "/datasets/" + other.getId() + "/datasinks/" + storageId,
-              Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", List.of())));
+              storageBody("POSTGIS", Map.of("tables", List.of())));
 
       assertThat(replaced.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
       assertThat(row(tableId(storageId, "roads")).getState()).isEqualTo(DataSinkState.ACTIVE);

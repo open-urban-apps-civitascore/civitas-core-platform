@@ -18,6 +18,7 @@ class DataSinkInputDTOTest {
 
   private DataSinkInputDTO valid() {
     DataSinkInputDTO dto = new DataSinkInputDTO();
+    dto.setName("Sensordaten-Speicher");
     dto.setDataSinkType(DataSinkType.FROST);
     return dto;
   }
@@ -38,5 +39,17 @@ class DataSinkInputDTOTest {
 
     assertThat(violations).hasSize(1);
     assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("dataSinkType");
+  }
+
+  @Test
+  @DisplayName("Blank name should fail validation")
+  void blankNameShouldFail() {
+    DataSinkInputDTO dto = valid();
+    dto.setName(" ");
+
+    Set<ConstraintViolation<DataSinkInputDTO>> violations = VALIDATOR.validate(dto);
+
+    assertThat(violations).hasSize(1);
+    assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("name");
   }
 }

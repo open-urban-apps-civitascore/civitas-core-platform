@@ -87,7 +87,7 @@ script:pre-request {
   const entityTypes = storage.configuration.entityTypes.map(t => ({ id: t.id, entityType: t.entityType, element: t.element }));
   entityTypes.push({ entityType: 'ParkingSpot', element: bru.getVar('ngsildParking11Urn') });
   const rejected = await api('put', `/datasets/${P}/datasinks/${bru.getVar('ngsildPSinkId')}`,
-    { dataSinkType: 'NGSI_LD', configuration: { entityTypes } });
+    { name: 'NGSI-LD-Speicher', dataSinkType: 'NGSI_LD', configuration: { entityTypes } });
   bru.setVar('ngsildOtherVersionStatus', rejected.status);
   bru.setVar('ngsildOtherVersionBody', JSON.stringify(rejected.data));
 }

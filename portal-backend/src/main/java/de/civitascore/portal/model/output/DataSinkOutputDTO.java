@@ -18,6 +18,10 @@ public class DataSinkOutputDTO extends BaseOutputDTO {
   @Schema(description = "Ids of the Pipelines that write into this Data storage, sorted")
   private List<UUID> pipelineIds = List.of();
 
+  private String name;
+
+  private String description;
+
   private DataSinkType dataSinkType;
 
   @Schema(accessMode = Schema.AccessMode.READ_ONLY)

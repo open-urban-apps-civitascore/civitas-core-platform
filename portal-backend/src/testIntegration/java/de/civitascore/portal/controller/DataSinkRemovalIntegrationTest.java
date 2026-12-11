@@ -317,7 +317,13 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
   class TableRemoval {
 
     private Map<String, Object> withoutTables() {
-      return Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", List.of()));
+      return Map.of(
+          "name",
+          "Geodaten-Speicher",
+          "dataSinkType",
+          "POSTGIS",
+          "configuration",
+          Map.of("tables", List.of()));
     }
 
     @Test

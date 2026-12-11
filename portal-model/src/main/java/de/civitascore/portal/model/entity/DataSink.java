@@ -14,6 +14,7 @@ import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.HashSet;
 import java.util.Set;
@@ -54,6 +55,12 @@ public class DataSink extends DataSetOwnedEntity {
       inverseJoinColumns = @JoinColumn(name = "pipeline_id"))
   @Setter(AccessLevel.NONE)
   private Set<Pipeline> pipelines = new HashSet<>();
+
+  @NotBlank @Column(nullable = false)
+  private String name;
+
+  @Column(columnDefinition = "TEXT")
+  private String description;
 
   @Enumerated(EnumType.STRING)
   @Column(name = "data_sink_type", nullable = false, length = 20)
