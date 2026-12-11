@@ -22,6 +22,8 @@ import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.service.SinkNodes.SinkNode;
+import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
+import de.civitascore.portal.service.removal.UnconfirmedRemoval;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
@@ -133,7 +135,7 @@ class DataSinkTableServiceTest {
       stubSaveGivesId();
 
       List<TableDefinition> definition =
-          service.apply(sink, List.of(entry(null, "roads", ELEMENT)));
+          service.apply(sink, List.of(entry(null, "roads", ELEMENT)), false);
 
       DataSinkTable saved = sink.getTables().iterator().next();
       assertThat(saved.getName()).isEqualTo("roads");
@@ -152,7 +154,7 @@ class DataSinkTableServiceTest {
       when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "roads"))
           .thenReturn(Optional.of(other));
 
-      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT))))
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT)), false))
           .isInstanceOf(UniqueConstraintViolationException.class)
           .hasMessage("This dataset already has a table 'roads'");
       verify(dataSinkTableRepository, never()).save(any());
@@ -170,7 +172,7 @@ class DataSinkTableServiceTest {
       when(dataSinkTableRepository.findByDataSetIdAndNameIgnoreCase(dataSet.getId(), "roads"))
           .thenReturn(Optional.of(pending));
 
-      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT))))
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT)), false))
           .isInstanceOf(UniqueConstraintViolationException.class)
           .hasMessageContaining("is scheduled for deletion");
       assertThat(pending.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
@@ -185,7 +187,7 @@ class DataSinkTableServiceTest {
           .when(dataStructureReferences)
           .requireUsable(ELEMENT, "DataSinkTable", "element");
 
-      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT))))
+      assertThatThrownBy(() -> service.apply(sink, List.of(entry(null, "roads", ELEMENT)), false))
           .isInstanceOf(InvalidInputException.class);
       verify(dataSinkTableRepository, never()).save(any());
     }
@@ -196,7 +198,9 @@ class DataSinkTableServiceTest {
 
       assertThatThrownBy(() ->
               service.apply(
-                  sink, List.of(entry(null, "roads", ELEMENT), entry(null, "ROADS", ELEMENT))))
+                  sink,
+                  List.of(entry(null, "roads", ELEMENT), entry(null, "ROADS", ELEMENT)),
+                  false))
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("Two tables of the list are named 'ROADS'");
     }
@@ -214,7 +218,7 @@ class DataSinkTableServiceTest {
       stubElements(Map.of(roads.getId(), ELEMENT));
 
       List<TableDefinition> definition =
-          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)));
+          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)), false);
 
       assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
       verifyNoInteractions(dataStructureReferences);
@@ -229,7 +233,7 @@ class DataSinkTableServiceTest {
       stubNameFree("streets");
 
       List<TableDefinition> definition =
-          service.apply(sink, List.of(entry(roads.getId(), "streets", OTHER_ELEMENT)));
+          service.apply(sink, List.of(entry(roads.getId(), "streets", OTHER_ELEMENT)), false);
 
       assertThat(roads.getName()).isEqualTo("streets");
       assertThat(definition)
@@ -244,7 +248,7 @@ class DataSinkTableServiceTest {
       stubElements(Map.of(roads.getId(), ELEMENT));
       stubNameFree("streets");
 
-      service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT)));
+      service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT)), false);
 
       assertThat(roads.getName()).isEqualTo("streets");
       verifyNoInteractions(sinkNodes);
@@ -257,7 +261,7 @@ class DataSinkTableServiceTest {
       stubElements(Map.of());
 
       List<TableDefinition> definition =
-          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)));
+          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)), false);
 
       assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
       verify(dataStructureReferences).requireUsable(ELEMENT, "DataSinkTable", "element");
@@ -271,7 +275,7 @@ class DataSinkTableServiceTest {
       stubElements(Map.of());
 
       List<TableDefinition> definition =
-          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)));
+          service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)), false);
 
       assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
     }
@@ -284,11 +288,11 @@ class DataSinkTableServiceTest {
       stubElements(Map.of(roads.getId(), ELEMENT));
 
       assertThatThrownBy(
-              () -> service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT))))
+              () -> service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT)), false))
           .isInstanceOf(ResourceInUseException.class)
           .hasMessageContaining("The table is provisioned");
-      assertThatThrownBy(
-              () -> service.apply(sink, List.of(entry(roads.getId(), "roads", OTHER_ELEMENT))))
+      assertThatThrownBy(() ->
+              service.apply(sink, List.of(entry(roads.getId(), "roads", OTHER_ELEMENT)), false))
           .isInstanceOf(ResourceInUseException.class);
       assertThat(roads.getName()).isEqualTo("roads");
     }
@@ -305,7 +309,7 @@ class DataSinkTableServiceTest {
           .thenReturn(Optional.of(other));
 
       assertThatThrownBy(
-              () -> service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT))))
+              () -> service.apply(sink, List.of(entry(roads.getId(), "streets", ELEMENT)), false))
           .isInstanceOf(UniqueConstraintViolationException.class);
       assertThat(roads.getName()).isEqualTo("roads");
     }
@@ -316,7 +320,8 @@ class DataSinkTableServiceTest {
       stubElements(Map.of());
       UUID unknown = UUID.randomUUID();
 
-      assertThatThrownBy(() -> service.apply(sink, List.of(entry(unknown, "roads", ELEMENT))))
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(unknown, "roads", ELEMENT)), false))
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("is not a table of the Data storage");
     }
@@ -332,7 +337,8 @@ class DataSinkTableServiceTest {
                   sink,
                   List.of(
                       entry(roads.getId(), "roads", ELEMENT),
-                      entry(roads.getId(), "streets", ELEMENT))))
+                      entry(roads.getId(), "streets", ELEMENT)),
+                  false))
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("Two entries of the list name table");
     }
@@ -345,7 +351,8 @@ class DataSinkTableServiceTest {
       roads.markPendingUnprovision();
       stubElements(Map.of());
 
-      assertThatThrownBy(() -> service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT))))
+      assertThatThrownBy(
+              () -> service.apply(sink, List.of(entry(roads.getId(), "roads", ELEMENT)), false))
           .isInstanceOf(ResourceInUseException.class)
           .hasMessageContaining("scheduled for deletion");
     }
@@ -366,7 +373,7 @@ class DataSinkTableServiceTest {
       dataSet.getLayers().add(layer);
       stubElements(Map.of(roads.getId(), ELEMENT));
 
-      List<TableDefinition> definition = service.apply(sink, List.of());
+      List<TableDefinition> definition = service.apply(sink, List.of(), false);
 
       assertThat(definition).isEmpty();
       assertThat(sink.getTables()).isEmpty();
@@ -376,17 +383,41 @@ class DataSinkTableServiceTest {
     }
 
     @Test
-    @DisplayName("Keeps a provisioned table as pending until the next release")
+    @DisplayName("Keeps a confirmed provisioned table as pending until the next release")
     void schedulesAProvisionedTable() {
       DataSinkTable roads = table("roads", ELEMENT);
       roads.setProvisioned(true);
       stubElements(Map.of(roads.getId(), ELEMENT));
 
-      service.apply(sink, List.of());
+      service.apply(sink, List.of(), true);
 
       assertThat(roads.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
       assertThat(sink.getTables()).containsExactly(roads);
       verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
+    }
+
+    @Test
+    @DisplayName("Rejects the removal of a provisioned table without confirmation")
+    void rejectsAnUnconfirmedRemovalOfAProvisionedTable() {
+      DataSinkTable roads = table("roads", ELEMENT);
+      roads.setProvisioned(true);
+      Layer layer = new Layer();
+      layer.setLayerName("roads");
+      layer.setDataSet(dataSet);
+      layer.setTable(roads);
+      roads.getLayers().add(layer);
+      stubElements(Map.of(roads.getId(), ELEMENT));
+
+      assertThatThrownBy(() -> service.apply(sink, List.of(), false))
+          .isInstanceOfSatisfying(
+              RemovalNotConfirmedException.class,
+              e ->
+                  assertThat(e.getRemoval().layers())
+                      .extracting(UnconfirmedRemoval.RemovedLayer::layerName)
+                      .containsExactly("roads"));
+      assertThat(roads.getState()).isEqualTo(DataSinkState.ACTIVE);
+      assertThat(roads.getLayers()).containsExactly(layer);
+      verify(layerRepository, never()).delete(any(Layer.class));
     }
 
     @Test
@@ -396,7 +427,7 @@ class DataSinkTableServiceTest {
       stubElements(Map.of(roads.getId(), ELEMENT));
       pipelineSelecting(roads);
 
-      assertThatThrownBy(() -> service.apply(sink, List.of()))
+      assertThatThrownBy(() -> service.apply(sink, List.of(), false))
           .isInstanceOf(ResourceInUseException.class)
           .hasMessageContaining("Cannot remove table roads: a sink node selects it");
       assertThat(sink.getTables()).containsExactly(roads);
@@ -411,7 +442,7 @@ class DataSinkTableServiceTest {
       old.markPendingUnprovision();
       stubElements(Map.of());
 
-      service.apply(sink, List.of());
+      service.apply(sink, List.of(), false);
 
       assertThat(sink.getTables()).containsExactly(old);
       verifyNoInteractions(sinkNodes);

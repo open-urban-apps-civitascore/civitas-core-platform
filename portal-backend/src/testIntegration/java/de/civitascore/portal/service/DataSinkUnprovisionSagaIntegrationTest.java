@@ -298,6 +298,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
           DataSinkInputDTO replace = new DataSinkInputDTO();
           replace.setDataSinkType(DataSinkType.POSTGIS);
           replace.setConfiguration(configuration);
+          replace.setConfirmDataLoss(true);
           return replace;
         });
     dataSinkService.update(dataSet.getId(), storage.getId(), input);

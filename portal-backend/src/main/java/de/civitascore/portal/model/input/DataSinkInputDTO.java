@@ -1,5 +1,6 @@
 package de.civitascore.portal.model.input;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
@@ -23,4 +24,7 @@ public class DataSinkInputDTO extends DataSetOwnedInputDTO {
           "The tables or entity types of the Data storage. Absent means none; a replace sends the"
               + " whole list.")
   @Valid private DataSinkConfigurationInputDTO configuration;
+
+  /** Taken from the {@code confirmDataLoss} query parameter, never from the body. */
+  @JsonIgnore private boolean confirmDataLoss;
 }

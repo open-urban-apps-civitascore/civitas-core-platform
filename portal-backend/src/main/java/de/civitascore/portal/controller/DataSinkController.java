@@ -44,8 +44,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class DataSinkController {
 
   private static final String CONFIRM_DATA_LOSS_DESCRIPTION =
-      "Must be true when the request removes a provisioned Data storage: its stored data is"
-          + " deleted at the next release. Layers and APIs that the request removes need no"
+      "Must be true when the request removes a provisioned Data storage or table: its stored"
+          + " data is deleted at the next release. Layers and APIs that the request removes need no"
           + " confirmation.";
 
   private final DataSinkService dataSinkService;
@@ -107,7 +107,8 @@ public class DataSinkController {
               + " at once if it was never provisioned, otherwise with its data at the next release."
               + " Leave out tables scheduled for deletion. The name and Data structure version of"
               + " a provisioned table cannot change, and a table that a sink node selects cannot"
-              + " be removed (409). An entity type cannot change or go.")
+              + " be removed (409). Removing a provisioned table needs confirmDataLoss=true."
+              + " An entity type cannot change or go.")
   @Problems({
     ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
@@ -115,12 +116,16 @@ public class DataSinkController {
     ProblemType.SAGA_IN_FLIGHT,
     ProblemType.RESOURCE_IN_USE,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
+    ProblemType.REMOVAL_NOT_CONFIRMED,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public DataSinkOutputDTO updateDataSink(
       @PathVariable UUID dataSetId,
       @PathVariable UUID dataSinkId,
-      @Valid @RequestBody DataSinkInputDTO input) {
+      @Valid @RequestBody DataSinkInputDTO input,
+      @Parameter(description = CONFIRM_DATA_LOSS_DESCRIPTION) @RequestParam(defaultValue = "false")
+          boolean confirmDataLoss) {
+    input.setConfirmDataLoss(confirmDataLoss);
     return dataSinkAssembler.toOutput(dataSinkService.update(dataSetId, dataSinkId, input));
   }
 

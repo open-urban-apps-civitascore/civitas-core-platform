@@ -186,7 +186,9 @@ public class DataSinkService extends DataSetOwnedService<DataSink, DataSinkInput
     switch (saved.getDataSinkType()) {
       case POSTGIS ->
           dataSinkDefinitions.store(
-              saved, dataSinkTableService.apply(saved, configuration.getTables()));
+              saved,
+              dataSinkTableService.apply(
+                  saved, configuration.getTables(), input.isConfirmDataLoss()));
       case NGSI_LD ->
           dataSinkDefinitions.storeEntityTypes(
               saved, dataSinkEntityTypeService.apply(saved, configuration.getEntityTypes()));

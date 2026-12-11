@@ -3,6 +3,7 @@ package de.civitascore.portal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -140,7 +141,7 @@ class DataSinkServiceTest {
       input.setConfiguration(configurationWithTable("roads"));
       List<TableDefinition> tables =
           List.of(new TableDefinition(UUID.randomUUID(), "roads", ELEMENT));
-      when(dataSinkTableService.apply(any(), eq(input.getConfiguration().getTables())))
+      when(dataSinkTableService.apply(any(), eq(input.getConfiguration().getTables()), eq(false)))
           .thenReturn(tables);
 
       DataSink created = service(true).create(input);
@@ -265,7 +266,7 @@ class DataSinkServiceTest {
       input.setConfiguration(configurationWithTable("roads"));
       List<TableDefinition> tables =
           List.of(new TableDefinition(UUID.randomUUID(), "roads", ELEMENT));
-      when(dataSinkTableService.apply(sink, input.getConfiguration().getTables()))
+      when(dataSinkTableService.apply(sink, input.getConfiguration().getTables(), false))
           .thenReturn(tables);
 
       service(true).update(dataSet.getId(), sink.getId(), input);
@@ -302,7 +303,7 @@ class DataSinkServiceTest {
                   .update(
                       dataSet.getId(), sink.getId(), input(dataSet.getId(), DataSinkType.POSTGIS)))
           .isInstanceOf(ResourceInUseException.class);
-      verify(dataSinkTableService, never()).apply(any(), any());
+      verify(dataSinkTableService, never()).apply(any(), any(), anyBoolean());
     }
   }
 

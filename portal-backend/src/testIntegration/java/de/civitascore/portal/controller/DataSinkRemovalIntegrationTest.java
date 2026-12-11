@@ -313,6 +313,48 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Nested
+  @DisplayName("Table removal")
+  class TableRemoval {
+
+    private Map<String, Object> withoutTables() {
+      return Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", List.of()));
+    }
+
+    @Test
+    @DisplayName("of a provisioned table without confirmation answers 409 and changes nothing")
+    void unconfirmed_answers409() {
+      MapSurface surface = mapSurface(true);
+
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.PUT, sinkPath(surface.sink()), withoutTables());
+
+      assertDataLossUnconfirmed(response);
+      assertThat(ids(response.getBody().get("removal"), "layers"))
+          .containsExactly(surface.layer().getId().toString());
+      assertThat(dataSinkTableRepository.findById(surface.table().getId()))
+          .get()
+          .satisfies(row -> assertThat(row.getState()).isEqualTo(DataSinkState.ACTIVE));
+      assertThat(layerRepository.existsById(surface.layer().getId())).isTrue();
+    }
+
+    @Test
+    @DisplayName("of a provisioned table with confirmation schedules it and deletes its Layers")
+    void confirmed_schedulesTheTable() {
+      MapSurface surface = mapSurface(true);
+
+      ResponseEntity<JsonNode> response =
+          exchange(HttpMethod.PUT, sinkPath(surface.sink()) + CONFIRMED, withoutTables());
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(dataSinkTableRepository.findById(surface.table().getId()))
+          .get()
+          .satisfies(
+              row -> assertThat(row.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION));
+      assertThat(layerRepository.existsById(surface.layer().getId())).isFalse();
+    }
+  }
+
+  @Nested
   @DisplayName("Direct Data sink delete")
   class DirectDelete {
 

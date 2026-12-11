@@ -130,6 +130,14 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
     return replace(storageId, "POSTGIS", "tables", tables);
   }
 
+  /** Removes every table, accepting that provisioned ones lose their data. */
+  private ResponseEntity<JsonNode> removeAllTablesConfirmed(UUID storageId) {
+    return exchange(
+        HttpMethod.PUT,
+        storagesPath() + "/" + storageId + "?confirmDataLoss=true",
+        Map.of("dataSinkType", "POSTGIS", "configuration", Map.of("tables", List.of())));
+  }
+
   private UUID tableId(UUID storageId, String name) {
     return dataSinkTableRepository.findByDataSinkId(storageId).stream()
         .filter(table -> table.getName().equals(name))
@@ -316,7 +324,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       UUID storageId = createdPostgis(List.of(table(null, "roads", road)));
       UUID roads = tableId(storageId, "roads");
       markProvisioned(roads);
-      assertThat(replaceTables(storageId, List.of()).getStatusCode()).isEqualTo(HttpStatus.OK);
+      assertThat(removeAllTablesConfirmed(storageId).getStatusCode()).isEqualTo(HttpStatus.OK);
 
       ResponseEntity<JsonNode> again =
           replaceTables(storageId, List.of(table(null, "Roads", road)));
@@ -434,7 +442,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       var layer =
           portalData.layer(dataSet, row(roads), portalData.namedApi(dataSet, ApiStandard.OWS));
 
-      ResponseEntity<JsonNode> removed = replaceTables(storageId, List.of());
+      ResponseEntity<JsonNode> removed = removeAllTablesConfirmed(storageId);
 
       assertThat(removed.getStatusCode()).isEqualTo(HttpStatus.OK);
       assertThat(row(roads).getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);

@@ -9,6 +9,9 @@ import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
+import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
+import de.civitascore.portal.service.removal.UnconfirmedRemoval;
+import de.civitascore.portal.service.removal.UnconfirmedRemoval.RemovedLayer;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
@@ -55,16 +58,22 @@ public class DataSinkTableService {
    *     scheduled for deletion, or the list leaves out a table that a sink node selects
    * @throws UniqueConstraintViolationException if another table of the dataset has the name
    */
-  public List<TableDefinition> apply(DataSink sink, List<DataSinkTableInputDTO> entries) {
+  public List<TableDefinition> apply(
+      DataSink sink, List<DataSinkTableInputDTO> entries, boolean confirmDataLoss) {
     Map<UUID, DataSinkTable> rows = new HashMap<>();
     sink.getTables().forEach(table -> rows.put(table.getId(), table));
     Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
     Set<UUID> kept = requireKnownEntries(rows, entries);
     // Removals first, so a new or renamed table can take the name of an unprovisioned removed one.
-    rows.values().stream()
-        .filter(table -> table.isActive() && !kept.contains(table.getId()))
-        .toList()
-        .forEach(table -> remove(sink, table));
+    List<DataSinkTable> removed =
+        rows.values().stream()
+            .filter(table -> table.isActive() && !kept.contains(table.getId()))
+            .toList();
+    removed.forEach(table -> requireNotSelected(sink, table));
+    if (!confirmDataLoss) {
+      requireNoDataLoss(sink, removed);
+    }
+    removed.forEach(table -> remove(sink, table));
     dataSinkTableRepository.flush();
     Map<DataSinkTableInputDTO, DataSinkTable> tables = new IdentityHashMap<>();
     for (DataSinkTableInputDTO entry : entries) {
@@ -162,7 +171,6 @@ public class DataSinkTableService {
    * provisioned one keeps its data and its name until the next release drops it.
    */
   private void remove(DataSink sink, DataSinkTable table) {
-    requireNotSelected(sink, table);
     List.copyOf(table.getLayers()).forEach(layer -> deleteLayer(table, layer));
     if (table.isProvisioned()) {
       table.markPendingUnprovision();
@@ -193,6 +201,26 @@ public class DataSinkTableService {
                       + " release the dataset first"
                   : "This dataset already has a table '%s'".formatted(name));
         });
+  }
+
+  /** Removing a provisioned table deletes its stored data at the next release. */
+  private static void requireNoDataLoss(DataSink sink, List<DataSinkTable> removed) {
+    List<DataSinkTable> provisioned =
+        removed.stream().filter(DataSinkTable::isProvisioned).toList();
+    if (provisioned.isEmpty()) {
+      return;
+    }
+    List<RemovedLayer> layers =
+        removed.stream()
+            .flatMap(table -> table.getLayers().stream())
+            .map(layer -> new RemovedLayer(layer.getId(), layer.getLayerName(), layer.getTitle()))
+            .toList();
+    throw new RemovalNotConfirmedException(
+        sink.getDataSet().getId(),
+        new UnconfirmedRemoval(List.of(), layers, List.of()),
+        "This request deletes the stored data of the tables "
+            + String.join(", ", provisioned.stream().map(DataSinkTable::getName).toList())
+            + "; set confirmDataLoss=true to proceed");
   }
 
   private void requireNotSelected(DataSink sink, DataSinkTable table) {
