@@ -214,20 +214,23 @@ public final class BuildContext {
   /**
    * Adds the error sink of a Data sink and connects the {@code failure} relationship of each
    * failure source to it. It logs each dropped record as {@value #DROPPED_RECORD_MESSAGE}, followed
-   * by the reason a Mapping gave in {@link JsltMappingCompiler#FAILURE_ATTRIBUTE} and the details.
+   * by the reason a Mapping gave in {@link JsltMappingCompiler#FAILURE_ATTRIBUTE}, only when it is
+   * set and JSON-escaped so that it cannot start a new log line, and the details.
    */
   public Processor addErrorSink(String details, List<Processor> failureSources)
       throws FatalAdapterException {
     Processor errorSink = loadProcessor(Fragment.LOG_MESSAGE, null);
+    String attribute = JsltMappingCompiler.FAILURE_ATTRIBUTE;
+    String reason = "${" + attribute + ":escapeJson():prepend('" + attribute + "='):append(' ')}";
     setExpression(
         errorSink,
         "log-message",
         DROPPED_RECORD_MESSAGE
-            + ": "
-            + JsltMappingCompiler.FAILURE_ATTRIBUTE
-            + "=${"
-            + JsltMappingCompiler.FAILURE_ATTRIBUTE
-            + "} "
+            + ": ${"
+            + attribute
+            + ":isEmpty():not():ifElse("
+            + reason
+            + ", '')}"
             + details);
     addProcessor(errorSink);
     for (Processor failureSource : failureSources) {

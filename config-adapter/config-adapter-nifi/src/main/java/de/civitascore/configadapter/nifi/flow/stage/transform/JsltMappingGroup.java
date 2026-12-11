@@ -28,6 +28,12 @@ import java.util.List;
  */
 public final class JsltMappingGroup {
 
+  /**
+   * The friendly name of the JSON writer of {@code PartitionRecord}. It leaves out a field that a
+   * record lacks, so the marker field of a failed record never reaches the mapped records.
+   */
+  public static final String RECORD_WRITER = "MappingJsonRecordSetWriter";
+
   private static final String GROUP_NAME = "Mapping";
   private static final String FAILED = "failed";
 
@@ -70,7 +76,9 @@ public final class JsltMappingGroup {
     BuildContext.setProp(transform, "JSLT Transformation", mapping.expression());
     Processor partition = group.loadProcessor(Fragment.PARTITION_RECORD, "success", index);
     BuildContext.setProp(partition, FAILURE_ATTRIBUTE, "/" + JsltMappingCompiler.ERROR_FIELD);
+    group.setControllerServiceProp(partition, "Record Writer", RECORD_WRITER);
     Processor route = group.loadProcessor(Fragment.ROUTE_ON_ATTRIBUTE, "unmatched", index);
+    BuildContext.removeAutoTerminated(route, route.outRelationship());
     BuildContext.setExpression(route, FAILED, "${" + FAILURE_ATTRIBUTE + ":isEmpty():not()}");
     for (Processor processor : List.of(transform, partition, route)) {
       group.addProcessor(processor);

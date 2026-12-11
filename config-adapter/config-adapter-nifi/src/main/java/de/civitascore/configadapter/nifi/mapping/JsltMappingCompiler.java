@@ -212,7 +212,7 @@ public final class JsltMappingCompiler {
     private String render(MappingConfig mapping, ForkPlan fork, boolean tableRows)
         throws FatalAdapterException {
       TargetNode target = targetTree(mapping);
-      String root = project(sourceSchema, ".");
+      String root = project(sourceSchema, ".", quote("$"));
       String rows =
           fork.required()
               ? "flatten(" + fanOut(target, fork.forkedArray(), List.of()) + ")"
@@ -419,10 +419,10 @@ public final class JsltMappingCompiler {
      * Reduces a value to its declared fields: a function per object or array schema, the value
      * itself where the schema declares no fields.
      */
-    private String project(Map<?, ?> schema, String input) {
+    private String project(Map<?, ?> schema, String input, String path) {
       String known = projections.get(schema);
       if (known != null) {
-        return known + "(" + input + ")";
+        return known + "(" + input + ", " + path + ")";
       }
       Map<?, ?> properties = child(schema, "properties");
       Map<?, ?> items = child(schema, "items");
@@ -431,31 +431,37 @@ public final class JsltMappingCompiler {
       }
       String body;
       if (properties.isEmpty()) {
-        String element = project(items, ".");
+        String element = project(items, ".", "$path + " + quote(ARRAY_SELECTOR));
         if (".".equals(element)) {
           return input;
         }
         body =
             "if (is-array($x)) [for ($x) "
                 + element
-                + "] else if (is-object($x)) failure(\"the source value is not an array\")"
+                + "] else if (is-object($x)) failure(\"the source value at '\" + $path + \"' is not an array\")"
                 + " else $x";
       } else {
         List<String> fields = new ArrayList<>();
         for (Object name : properties.keySet()) {
           String key = quote(name.toString());
-          fields.add(key + ": " + project(child(properties, name), "get-key($x, " + key + ")"));
+          fields.add(
+              key
+                  + ": "
+                  + project(
+                      child(properties, name),
+                      "get-key($x, " + key + ")",
+                      "$path + " + quote("." + name)));
         }
         body =
             "if (is-object($x)) {"
                 + String.join(", ", fields)
-                + "} else if (is-array($x)) failure(\"the source value is not an object\")"
+                + "} else if (is-array($x)) failure(\"the source value at '\" + $path + \"' is not an object\")"
                 + " else $x";
       }
       String function = "project" + projections.size();
       projections.put(schema, function);
-      definitions.add("def " + function + "(x) if ($x == null) null else " + body);
-      return function + "(" + input + ")";
+      definitions.add("def " + function + "(x, path) if ($x == null) null else " + body);
+      return function + "(" + input + ", " + path + ")";
     }
   }
 

@@ -73,7 +73,7 @@ public interface SinkStage<S extends SinkSpec> {
   /**
    * How a record mapping may run in front of this sink. Declared explicitly rather than derived
    * from {@link #acceptedInputs}: the derivation cannot express {@link MappingSupport#ENVELOPE}, so
-   * a default would silently misclassify an envelope sink as {@code RECORD_PATH}.
+   * a default would silently misclassify an envelope sink as {@code RECORD_SHAPE}.
    */
   MappingSupport mappingSupport();
 

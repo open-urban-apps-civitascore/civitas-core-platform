@@ -265,13 +265,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void deployedFlowCoercesTransparentConversionsIntoTypedColumns() throws Exception {
-    // NiFi RecordPath has no toFloat/toInt function — those CORE ops render as a bare value copy
-    // and
-    // delegate coercion to PutDatabaseRecord. Without this test a silent regression to an emitted
-    // toFloat(...) call would fail RecordPath compile at deploy time and no row would ever land,
-    // while every unit test still passes.
-    // toUuid fails worse: uuid5() is a valid RecordPath function, so emitting it deploys cleanly
-    // and every row silently carries a freshly minted identifier instead of the source value.
+    // Without this test a conversion whose output the typed column cannot bind would lose every
+    // row, while the unit tests, which stop at the JSLT output, stay green.
     Map<String, Object> graph =
         map(
             """
@@ -715,8 +710,6 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void aParentFieldAndAnElementFieldOfTheSameNameKeepTheirOwnValues() throws Exception {
-    // ForkRecord's Include Parent Fields lets the element win on a name clash. Without the copy
-    // ahead of the fork, '$.id' would read the element's id on every row.
     Map<String, Map<String, Object>> mappings =
         fanoutMappings(
             """
@@ -746,8 +739,6 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void eachReadingCarriesTheIdOfItsOwnStationAcrossTwoArrayLevels() throws Exception {
-    // The station id is copied into each station ahead of the fork. Read after the fork without
-    // that copy, it would be the reading's own id, or the id of another station.
     Map<String, Map<String, Object>> mappings =
         fanoutMappings(
             """
@@ -973,10 +964,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void deployedFlowWritesGeometryToNon4326Column() throws Exception {
-    // The platform's typical CRS is EPSG:25832. geoPoint emits a SRID-less POINT(lon lat); the
-    // geometry(Point,25832) column stamps its own SRID on insert — this proves the non-4326 path
-    // end to end (the scenario RecordPathCompiler's "no SRID prefix would clash with a non-4326
-    // column" comment exists for), not just the 4326 default.
+    // Without this test a geoPoint with an SRID prefix would fail every insert into a column in
+    // EPSG:25832, the platform's typical CRS.
     Map<String, Object> graph =
         map(
             """
@@ -1261,7 +1250,7 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
     }
   }
 
-  /** Asserts that UpdateRecord evaluated the source relative to each selected array element. */
+  /** Asserts that the Mapping read each element's source relative to that element. */
   private boolean arrayRowLanded() throws Exception {
     try (Connection c = dbConnection();
         Statement st = c.createStatement();

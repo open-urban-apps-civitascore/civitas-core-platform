@@ -721,11 +721,7 @@ public class NifiRestClient implements AutoCloseable {
   private void patchProcessorSecrets(
       String pgId, Map<String, Map<String, String>> sensitiveByComponent, Set<String> remaining)
       throws FatalAdapterException, RetryableAdapterException {
-    JsonNode processors =
-        getJson(
-                API + "/process-groups/" + pgId + "/processors?includeDescendantGroups=true",
-                "list processors")
-            .path("processors");
+    JsonNode processors = processorNodes(pgId);
     for (JsonNode processor : processors) {
       String name = processor.path("component").path("name").asText();
       Map<String, String> props = sensitiveByComponent.get(name);
@@ -1011,11 +1007,7 @@ public class NifiRestClient implements AutoCloseable {
    */
   private boolean processorsAllRunning(String pgId)
       throws FatalAdapterException, RetryableAdapterException {
-    JsonNode processors =
-        getJson(
-                API + "/process-groups/" + pgId + "/processors?includeDescendantGroups=true",
-                "list processors")
-            .path("processors");
+    JsonNode processors = processorNodes(pgId);
     if (processors.isEmpty()) {
       return false;
     }
@@ -1040,11 +1032,7 @@ public class NifiRestClient implements AutoCloseable {
   /** Lists each processor as {@code name=runStatus(validationStatus)} for diagnostics. */
   private String describeProcessorStates(String pgId)
       throws FatalAdapterException, RetryableAdapterException {
-    JsonNode processors =
-        getJson(
-                API + "/process-groups/" + pgId + "/processors?includeDescendantGroups=true",
-                "list processors")
-            .path("processors");
+    JsonNode processors = processorNodes(pgId);
     StringBuilder description = new StringBuilder();
     for (JsonNode processor : processors) {
       if (description.length() > 0) {

@@ -835,8 +835,6 @@ class FlowDeploymentPlannerTest {
 
   @Test
   void mixedConstAndCopyMappingIsAccepted() throws Exception {
-    // A const is rendered as a RecordPath literal, so it shares one UpdateRecord with a copy — the
-    // combination is valid, not a "mixed strategy" conflict.
     Map<String, Object> graph =
         map(
             """

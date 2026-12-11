@@ -108,8 +108,8 @@ class NifiFlowBuilderTest {
     // LogMessage error sink that the convert and mapping failures feed
     assertEquals(4, flow.get("flowContents").get("processors").size());
     assertEquals(1, flow.get("flowContents").get("processGroups").size());
-    // 3 controller services: reader, writer, dbcp
-    assertEquals(3, flow.get("flowContents").get("controllerServices").size());
+    // 4 controller services: reader, writer, Mapping writer, dbcp
+    assertEquals(4, flow.get("flowContents").get("controllerServices").size());
     // 7 connections: 3 chaining the happy path + 2 failure edges (ConvertRecord, the group's
     // 'failed' port) + 2 sink write-failure edges (PutDatabaseRecord 'failure' + 'retry')
     assertEquals(7, flow.get("flowContents").get("connections").size());
@@ -162,7 +162,7 @@ class NifiFlowBuilderTest {
 
     JsonNode flow = build(tls);
     JsonNode services = flow.path("flowContents").path("controllerServices");
-    assertEquals(4, services.size());
+    assertEquals(5, services.size());
     JsonNode sslContext = component(flow, "controllerServices", "StandardSSLContextService");
     assertEquals("TLS", sslContext.path("properties").path("TLS Protocol").asText());
     assertEquals(
@@ -221,7 +221,7 @@ class NifiFlowBuilderTest {
   @Test
   void mqttWithoutTlsDoesNotAddOrReferenceSslContextService() throws Exception {
     JsonNode flow = build(mqttToPostgis(mapping()));
-    assertEquals(3, flow.path("flowContents").path("controllerServices").size());
+    assertEquals(4, flow.path("flowContents").path("controllerServices").size());
     assertTrue(
         component(flow, "processors", "ConsumeMQTT")
             .path("properties")
@@ -441,6 +441,13 @@ class NifiFlowBuilderTest {
         partition.path("properties").path(JsltMappingCompiler.FAILURE_ATTRIBUTE).asText());
     assertEquals(
         "${mapping.error:isEmpty():not()}", route.path("properties").path("failed").asText());
+    assertFalse(autoTerminates(route, "unmatched"), "the mapped records leave over unmatched");
+    JsonNode writer =
+        controllerService(flow, partition.path("properties").path("Record Writer").asText());
+    assertEquals(
+        "suppress-missing",
+        writer.path("properties").path("Suppress Null Values").asText(),
+        "a mapped record must not get the marker field of a failed record as null");
 
     assertEquals(id(transform), destinationOf(group, port(group, "inputPorts", "records"), ""));
     assertEquals(id(partition), destinationOf(group, id(transform), "success"));
@@ -476,6 +483,15 @@ class NifiFlowBuilderTest {
       }
     }
     throw new AssertionError("port not found: " + name);
+  }
+
+  private static JsonNode controllerService(JsonNode flow, String id) {
+    for (JsonNode service : flow.get("flowContents").get("controllerServices")) {
+      if (id.equals(id(service))) {
+        return service;
+      }
+    }
+    throw new AssertionError("controller service not found: " + id);
   }
 
   private static String id(JsonNode component) {
@@ -774,8 +790,8 @@ class NifiFlowBuilderTest {
     }
     // QueryDatabaseTableRecord -> [Mapping group] -> PutDatabaseRecord + LogMessage error sink
     assertEquals(3, procs.size());
-    // reader, writer, source DBCP, sink DBCP
-    assertEquals(4, flow.get("flowContents").get("controllerServices").size());
+    // reader, writer, Mapping writer, source DBCP, sink DBCP
+    assertEquals(5, flow.get("flowContents").get("controllerServices").size());
   }
 
   @Test
@@ -876,8 +892,11 @@ class NifiFlowBuilderTest {
       JsonNode log = component(build(spec), "processors", "LogMessage");
       String message = log.path("properties").path("log-message").asText();
       assertTrue(
-          message.startsWith(BuildContext.DROPPED_RECORD_MESSAGE + ": "), spec + ": " + message);
-      assertTrue(message.contains("${mapping.error}"), spec + ": " + message);
+          message.startsWith(
+              BuildContext.DROPPED_RECORD_MESSAGE
+                  + ": ${mapping.error:isEmpty():not():ifElse("
+                  + "${mapping.error:escapeJson():prepend('mapping.error='):append(' ')}, '')}"),
+          spec + ": " + message);
     }
   }
 }

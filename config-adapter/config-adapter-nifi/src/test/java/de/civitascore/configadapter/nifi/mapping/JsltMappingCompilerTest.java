@@ -432,6 +432,23 @@ class JsltMappingCompilerTest {
     assertEquals("{\"id\":2}", rows.get(1).toString());
   }
 
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "{\"address\": [\"Max Mustermann\"]}   | the source value at '$.address' is not an object",
+        "{\"readings\": {\"ts\": \"Max\"}}     | the source value at '$.readings' is not an array",
+        "{\"readings\": [[\"Max Mustermann\"]]} | the source value at '$.readings[]' is not an object"
+      })
+  void namesTheSourceFieldWhoseShapeDiffersFromTheDataStructure(String record, String reason)
+      throws Exception {
+    JsltMapping mapping = compile(READINGS_SCHEMA, "{\"$.station\": \"$.stationId\"}", WKT);
+
+    JsonNode rows = apply(mapping, record);
+
+    assertEquals(reason, rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText());
+  }
+
   @Test
   void readsAZeroPaddedArrayIndex() throws Exception {
     assertEquals(
@@ -653,15 +670,26 @@ class JsltMappingCompilerTest {
         "failed for target '$.out': the value does not match the date pattern");
   }
 
-  @Test
-  void readsADateTimeTextWithItsOffset() throws Exception {
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "yyyy-MM-dd'T'HH:mm:ssXXX | 2026-11-16T10:30:00+01:00 | 2026-11-16T09:30:00.000Z",
+        "yyyy-MM-dd'T'HH:mm:ssXXX | 2026-11-16T10:30:00Z      | 2026-11-16T10:30:00.000Z",
+        "yyyy-MM-dd'T'HH:mm:ssXX  | 2026-11-16T10:30:00+0100  | 2026-11-16T09:30:00.000Z",
+        "yyyy-MM-dd'T'HH:mm:ssXX  | 2026-11-16T10:30:00Z      | 2026-11-16T10:30:00.000Z",
+        "yyyy-MM-dd'T'HH:mm:ssX   | 2026-11-16T10:30:00+01    | 2026-11-16T09:30:00.000Z",
+        "yyyy-MM-dd'T'HH:mm:ssX   | 2026-11-16T10:30:00Z      | 2026-11-16T10:30:00.000Z"
+      })
+  void readsADateTimeTextWithItsOffset(String pattern, String value, String expected)
+      throws Exception {
     JsonNode row =
         run(
             null,
-            dateRule("toDateTime", "yyyy-MM-dd'T'HH:mm:ssXXX"),
-            "{\"v\": \"2026-11-16T10:30:00+01:00\"}");
+            dateRule("toDateTime", pattern),
+            MAPPER.createObjectNode().put("v", value).toString());
 
-    assertEquals("2026-11-16T09:30:00.000Z", row.get(0).get("out").asText());
+    assertEquals(expected, row.get(0).get("out").asText());
   }
 
   @ParameterizedTest

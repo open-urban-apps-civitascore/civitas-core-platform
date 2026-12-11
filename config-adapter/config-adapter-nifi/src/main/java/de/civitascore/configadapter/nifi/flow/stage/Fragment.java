@@ -38,6 +38,7 @@ public enum Fragment {
   OUTPUT_PORT("output_port"),
   JSON_TREE_READER("json_tree_reader"),
   JSON_RECORD_SET_WRITER("json_record_set_writer"),
+  MAPPING_JSON_RECORD_SET_WRITER("mapping_json_record_set_writer"),
   MQTT_SSL_CONTEXT_SERVICE("mqtt_ssl_context_service"),
   WEB_CLIENT_SERVICE("web_client_service"),
   HTTP_SOURCE_WEB_CLIENT("http_source_web_client"),

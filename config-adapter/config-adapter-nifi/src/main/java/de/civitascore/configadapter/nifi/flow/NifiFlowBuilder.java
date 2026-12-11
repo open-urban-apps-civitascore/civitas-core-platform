@@ -196,15 +196,19 @@ public class NifiFlowBuilder {
 
   /**
    * Adds the controller services the flow needs: the JSON reader/writer always (they are chain
-   * infrastructure referenced by convert/mapping fragments), then the source stage's own services,
-   * then the sink DB pool for a PostGIS sink. The order is part of the byte-stable snapshot
-   * contract.
+   * infrastructure referenced by convert/mapping fragments), the Mapping group's own writer when
+   * the chain has a Mapping, then the source stage's own services, then the sink DB pool for a
+   * PostGIS sink. The order is part of the byte-stable snapshot contract.
    */
   private void addControllerServices(
       BuildContext ctx, SourceStage sourceStage, SinkStage<?> sinkStage)
       throws FatalAdapterException {
     ctx.addControllerService(Fragment.JSON_TREE_READER, READER);
     ctx.addControllerService(Fragment.JSON_RECORD_SET_WRITER, WRITER);
+    if (ctx.spec().mappingPresent()) {
+      ctx.addControllerService(
+          Fragment.MAPPING_JSON_RECORD_SET_WRITER, JsltMappingGroup.RECORD_WRITER);
+    }
     sourceStage.registerControllerServices(ctx);
     sinkStage.registerControllerServices(ctx);
   }

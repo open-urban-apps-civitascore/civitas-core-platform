@@ -67,7 +67,7 @@ public final class PostgisSinkStage implements SinkStage<PostgisSinkSpec> {
 
   @Override
   public MappingSupport mappingSupport() {
-    return MappingSupport.RECORD_PATH;
+    return MappingSupport.RECORD_SHAPE;
   }
 
   @Override

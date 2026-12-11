@@ -27,6 +27,7 @@ import de.civitascore.configadapter.nifi.flow.FlowDeploymentPlanner;
 import de.civitascore.configadapter.nifi.flow.NifiTestFixtures;
 import de.civitascore.configadapter.nifi.flow.PipelineDeploymentRequest;
 import de.civitascore.configadapter.nifi.flow.SqlSourceProbe;
+import de.civitascore.configadapter.nifi.flow.stage.BuildContext;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkSpec;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.KeyAttribute;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.StaProperties;
@@ -327,9 +328,6 @@ class NifiFrostMappingIT extends AbstractNifiIT {
     JsonNode observation = observations(dsMapId).get(0);
     assertTrue(observation.path("result").isNumber(), "toFloat result must serialize unquoted");
     assertEquals(21.5, observation.path("result").asDouble(), 1e-9);
-    // toString needs NiFi's two-arg form; a single-arg call fails RecordPath compile at deploy and
-    // the flow never produces this observation. resultQuality arriving as the quoted temp proves
-    // the emitted toString(subject, charset) parses and runs against a real NiFi.
     JsonNode resultQuality = observation.path("resultQuality").path("reading");
     assertTrue(resultQuality.isTextual(), "toString must serialize the numeric temp as a string");
     assertEquals("21.5", resultQuality.asText());
@@ -695,8 +693,9 @@ class NifiFrostMappingIT extends AbstractNifiIT {
     int thingsAfterFirstRow = settledThingCount(REF_SQL);
     assertTrue(thingsAfterFirstRow >= 1, "the first row's Thing must exist");
 
-    // Row 2 (same reference) now makes every batch a 2-record array: its observation can only
-    // appear if the $[*] split really turns the record-writer array into individual STA elements.
+    // Rows 2 and 3 (same reference) make every batch a multi-record array: row 2's observation can
+    // only appear if the $[*] split really turns the record-writer array into individual STA
+    // elements.
     try (Connection c = sourceDbConnection();
         Statement st = c.createStatement()) {
       st.execute(
@@ -705,7 +704,11 @@ class NifiFrostMappingIT extends AbstractNifiIT {
               + REF_SQL
               + "', '"
               + DS_SQL
-              + "', 31.5, '2026-01-02T01:00:00Z', 7.1, 51.5)");
+              + "', 31.5, '2026-01-02T01:00:00Z', 7.1, 51.5), (3, 'SQL Station', '"
+              + REF_SQL
+              + "', '"
+              + DS_SQL
+              + "', 32.5, '2026-01-02T02:00:00Z', NULL, NULL)");
     }
     await()
         .atMost(Duration.ofSeconds(120))
@@ -721,6 +724,14 @@ class NifiFrostMappingIT extends AbstractNifiIT {
         thingsAfterFirstRow,
         countThings(REF_SQL),
         "a same-reference row must reuse the existing Thing instead of minting another");
+    await()
+        .atMost(Duration.ofSeconds(120))
+        .pollInterval(Duration.ofSeconds(3))
+        .ignoreExceptions()
+        .until(() -> bulletins().contains(BuildContext.DROPPED_RECORD_MESSAGE));
+    assertFalse(
+        resultValues(dsSqlId).contains(32.5),
+        "a row without coordinates must not become an Observation");
   }
 
   @Test
