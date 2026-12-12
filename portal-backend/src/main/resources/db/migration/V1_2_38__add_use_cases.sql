@@ -4,6 +4,14 @@
 -- A line names its artifact by id and URN, not by a foreign key. The journal is a record of what
 -- happened, so it must stay when a user deletes an artifact that it names. A foreign key would
 -- block the deletion or delete the line together with the artifact.
+--
+-- An uninstall removes the artifacts of a use case and keeps its record. The record gets the time
+-- of the uninstall in uninstalled_at.
+--
+-- A use case keeps the Data pool of the Data sources and of the Dataset that the install created.
+-- A package without Data sources and without a Dataset has no Data pool, and the use case keeps
+-- null. The column datapool_id has no foreign key, for the same reason as the lines of the journal:
+-- the record must stay when a user deletes the Data pool.
 
 CREATE TABLE use_cases
 (
@@ -12,8 +20,10 @@ CREATE TABLE use_cases
     modified_at     TIMESTAMP WITHOUT TIME ZONE,
     created_by      UUID,
     modified_by     UUID,
-    package_id      VARCHAR(1024)               NOT NULL,
+    package_id      VARCHAR(255)                NOT NULL,
     package_version VARCHAR(255),
+    uninstalled_at  TIMESTAMP WITHOUT TIME ZONE,
+    datapool_id     UUID,
     CONSTRAINT pk_use_cases PRIMARY KEY (id)
 );
 
@@ -38,7 +48,12 @@ CREATE TABLE use_case_artifacts
 
 CREATE INDEX idx_use_case_artifacts_use_case ON use_case_artifacts (use_case_id);
 
--- An instance has only one use case of a package. The install checks this first, and the check
--- uses this index. Two installs of one package that run at the same time can both pass the check;
--- the index stops the second one.
-CREATE UNIQUE INDEX uq_use_cases_package ON use_cases (package_id);
+-- A Data pool has only one active use case of a package. An instance has only one active use case
+-- of a package without a Data pool. A package without an active use case can be installed again,
+-- so the index covers only the active use cases. A unique index treats two nulls as different
+-- values, so COALESCE gives all use cases without a Data pool the same value. The install checks
+-- this first. Two installs of one package that run at the same time can both pass the check; the
+-- index stops the second one.
+CREATE UNIQUE INDEX uq_use_cases_active_package_datapool
+    ON use_cases (package_id, COALESCE(datapool_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    WHERE uninstalled_at IS NULL;

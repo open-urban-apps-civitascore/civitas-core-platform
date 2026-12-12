@@ -34,7 +34,7 @@ import org.hibernate.annotations.BatchSize;
 public class UseCase extends BaseEntity {
 
   /** The maximum length of the package id, in characters. */
-  public static final int PACKAGE_ID_LENGTH = 1024;
+  public static final int PACKAGE_ID_LENGTH = 255;
 
   /** The maximum length of the package version, in characters. */
   public static final int PACKAGE_VERSION_LENGTH = 255;
