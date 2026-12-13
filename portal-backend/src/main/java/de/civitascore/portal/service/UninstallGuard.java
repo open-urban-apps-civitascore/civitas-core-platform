@@ -4,17 +4,25 @@ import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
 import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
+import de.civitascore.portal.model.entity.Layer;
+import de.civitascore.portal.model.entity.NamedApi;
+import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.SagaInFlightException;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -33,31 +41,75 @@ import org.springframework.stereotype.Component;
  * first, and the check only reads: a refused uninstall changes nothing, and the message says what
  * blocks it.
  *
+ * <p>The uninstall removes only what the install created. The lines of the use case record it, and
+ * all checks compare with the lines in the same way ({@link Journal}). A Dataset goes with all that
+ * it contains, and a Data structure goes with all its versions. So a Pipeline, Mapping, Data sink,
+ * named API, style or layer in a Dataset, and a version of a Data structure, that the install did
+ * not create, stop the uninstall. A change to an artifact that the install created does not stop
+ * it.
+ *
  * <p>An artifact is in use when something that the use case did not create references it. The
  * references between the artifacts of the use case do not count, because the uninstall removes both
  * ends.
  *
  * <p>The uninstall releases nothing and unreleases nothing, as the install releases nothing. Each
- * status transition has its own endpoint and its own permission. So a released artifact stops the
- * uninstall, and the message says which step the caller must do first.
+ * status transition has its own endpoint and its own permission. So a released Dataset or a
+ * released Data source stops the uninstall, and the message says which step the caller must do
+ * first.
  */
 @Component
 @RequiredArgsConstructor
 public class UninstallGuard {
 
   private static final String USE_CASE = "UseCase";
+  private static final String DATA_SET = "DataSet";
   private static final String DATA_SOURCE = "DataSource";
   private static final String DATA_STRUCTURE = "DataStructure";
 
   private final DataSetService dataSetService;
   private final DataSourceService dataSourceService;
   private final DataStructureService dataStructureService;
+  private final MappingService mappingService;
   private final PipelineRepository pipelineRepository;
   private final DataSourceRepository dataSourceRepository;
+  private final DataSinkRepository dataSinkRepository;
   private final ModelRegistryGateway modelRegistryGateway;
 
-  /** What the use case created, in the forms that the references use. */
-  private record Created(Set<UUID> dataSetIds, Set<UUID> dataSourceIds, Set<String> urns) {}
+  /**
+   * What the use case created, as its lines record it. All checks ask this record: an artifact with
+   * a row in the portal by the shell id of a line, an artifact in the registry by the URN or the
+   * versioned URN of a line.
+   */
+  private record Journal(List<UseCaseArtifact> lines) {
+
+    /** Whether a line of the type records the shell id. */
+    boolean records(UseCaseArtifactType type, UUID shellId) {
+      return ofType(type).anyMatch(line -> shellId.equals(line.getShellId()));
+    }
+
+    /** Whether a line of the type records the URN, as its URN or as its versioned URN. */
+    boolean records(UseCaseArtifactType type, String urn) {
+      return urn != null
+          && ofType(type)
+              .anyMatch(line -> urn.equals(line.getUrn()) || urn.equals(line.getVersionedUrn()));
+    }
+
+    /** Whether a line of any type records the logical URN. */
+    boolean recordsUrn(String logicalUrn) {
+      return lines.stream().anyMatch(line -> logicalUrn.equals(line.getUrn()));
+    }
+
+    Set<UUID> shellIds(UseCaseArtifactType type) {
+      return ofType(type)
+          .map(UseCaseArtifact::getShellId)
+          .filter(Objects::nonNull)
+          .collect(Collectors.toSet());
+    }
+
+    private Stream<UseCaseArtifact> ofType(UseCaseArtifactType type) {
+      return lines.stream().filter(line -> line.getArtifactType() == type);
+    }
+  }
 
   /**
    * Refuses the uninstall if an artifact of the use case cannot be removed. An artifact that no
@@ -66,26 +118,27 @@ public class UninstallGuard {
    * @param useCaseId the id of the use case
    * @param lines the lines of the use case
    * @throws SagaInFlightException if an operation on a Dataset of the use case is in progress
-   * @throws ResourceInUseException if a Dataset of the use case is released or has infrastructure
-   *     on the platform, if a Data source of the use case is released, or if something that the use
-   *     case did not create uses one of its artifacts
+   * @throws ResourceInUseException if a Dataset of the use case is released, has infrastructure on
+   *     the platform or contains something that the use case did not create, if a Data structure of
+   *     the use case has a version that the use case did not create, if a Data source of the use
+   *     case is released, or if something that the use case did not create uses one of its
+   *     artifacts
    */
   public void requireRemovable(UUID useCaseId, List<UseCaseArtifact> lines) {
-    Created created =
-        new Created(
-            shellIds(lines, UseCaseArtifactType.DATA_SET),
-            shellIds(lines, UseCaseArtifactType.DATA_SOURCE),
-            lines.stream()
-                .map(UseCaseArtifact::getUrn)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet()));
+    Journal journal = new Journal(lines);
 
-    existing(created.dataSetIds(), dataSetService::findById)
-        .forEach(dataSet -> requireNoInfrastructure(dataSet, useCaseId));
-    existing(created.dataSourceIds(), dataSourceService::findById)
-        .forEach(dataSource -> requireRemovable(dataSource, created));
-    existing(shellIds(lines, UseCaseArtifactType.DATA_STRUCTURE), dataStructureService::findById)
-        .forEach(dataStructure -> requireNotUsedElsewhere(dataStructure, created));
+    List<DataSet> dataSets =
+        existing(journal.shellIds(UseCaseArtifactType.DATA_SET), dataSetService::findById);
+    // A Dataset with infrastructure needs other steps first, so its message comes first.
+    dataSets.forEach(dataSet -> requireNoInfrastructure(dataSet, useCaseId));
+    dataSets.forEach(dataSet -> requireOnlyCreatedMembers(dataSet, journal));
+    existing(journal.shellIds(UseCaseArtifactType.DATA_SOURCE), dataSourceService::findById)
+        .forEach(dataSource -> requireRemovable(dataSource, journal));
+    List<DataStructure> dataStructures =
+        existing(
+            journal.shellIds(UseCaseArtifactType.DATA_STRUCTURE), dataStructureService::findById);
+    dataStructures.forEach(dataStructure -> requireOnlyCreatedVersions(dataStructure, journal));
+    dataStructures.forEach(dataStructure -> requireNotUsedElsewhere(dataStructure, journal));
   }
 
   /**
@@ -121,10 +174,94 @@ public class UninstallGuard {
   }
 
   /**
+   * The removal of a Dataset removes all that it contains. A user can add a Pipeline, a Mapping, a
+   * Data sink, a named API, a style or a layer to an installed Dataset, and the uninstall must not
+   * remove it. The message names the kinds, and the log has the ids.
+   */
+  private void requireOnlyCreatedMembers(DataSet dataSet, Journal journal) {
+    UUID id = dataSet.getId();
+    Map<String, List<String>> notCreated = new LinkedHashMap<>();
+    notCreated.put(
+        "Pipeline",
+        notRecorded(
+            dataSet.getPipelines(), Pipeline::getId, UseCaseArtifactType.PIPELINE, journal));
+    notCreated.put(
+        "Mapping",
+        mappingService.list(id).stream()
+            .filter(mapping -> !journal.records(UseCaseArtifactType.MAPPING, mapping.logicalUrn()))
+            .map(mapping -> mapping.mappingId().toString())
+            .toList());
+    notCreated.put(
+        "Data sink",
+        notRecorded(
+            dataSinkRepository.findByDataSetId(id),
+            DataSink::getId,
+            UseCaseArtifactType.DATA_SINK,
+            journal));
+    notCreated.put(
+        "named API",
+        notRecorded(
+            dataSet.getNamedApis(), NamedApi::getId, UseCaseArtifactType.NAMED_API, journal));
+    notCreated.put(
+        "style",
+        notRecorded(dataSet.getStyles(), Style::getId, UseCaseArtifactType.STYLE, journal));
+    notCreated.put(
+        "layer",
+        notRecorded(dataSet.getLayers(), Layer::getId, UseCaseArtifactType.LAYER, journal));
+    notCreated.values().removeIf(List::isEmpty);
+    if (notCreated.isEmpty()) {
+      return;
+    }
+    throw new ResourceInUseException(
+        DATA_SET,
+        id,
+        ("Cannot uninstall because Dataset '%s' contains artifacts that the use case did not"
+                + " create: %s. Delete them. Then uninstall again.")
+            .formatted(dataSet.getName(), String.join(", ", notCreated.keySet())),
+        notCreated.entrySet().stream()
+            .flatMap(
+                kind -> kind.getValue().stream().map(memberId -> kind.getKey() + " " + memberId))
+            .toList());
+  }
+
+  /** The ids of the members that no line of the type records. */
+  private static <T> List<String> notRecorded(
+      Collection<T> members, Function<T, UUID> idOf, UseCaseArtifactType type, Journal journal) {
+    return members.stream()
+        .map(idOf)
+        .filter(memberId -> !journal.records(type, memberId))
+        .map(UUID::toString)
+        .toList();
+  }
+
+  /**
+   * The removal of a Data structure removes all its versions. A user can add a version to an
+   * installed Data structure, and the uninstall must not remove it. A version keeps its URN when a
+   * user changes its model, so a changed version of the install still counts as created.
+   */
+  private static void requireOnlyCreatedVersions(DataStructure dataStructure, Journal journal) {
+    List<String> notCreated =
+        dataStructure.getDataStructureVersions().stream()
+            .filter(version ->
+                !journal.records(UseCaseArtifactType.DATA_STRUCTURE, version.getModelUrn()))
+            .map(version -> version.getId().toString())
+            .toList();
+    if (!notCreated.isEmpty()) {
+      throw new ResourceInUseException(
+          DATA_STRUCTURE,
+          dataStructure.getId(),
+          ("Cannot uninstall because Data structure '%s' has a version that the use case did not"
+                  + " create. Delete the version. Then uninstall again.")
+              .formatted(dataStructure.getName()),
+          notCreated);
+    }
+  }
+
+  /**
    * The platform deletes only a Data source that is not released. A Pipeline of a Dataset that the
    * use case did not create must not use it.
    */
-  private void requireRemovable(DataSource dataSource, Created created) {
+  private void requireRemovable(DataSource dataSource, Journal journal) {
     if (dataSource.getDataSourceStatus() == DataSourceStatus.AVAILABLE) {
       throw new ResourceInUseException(
           DATA_SOURCE,
@@ -135,7 +272,8 @@ public class UninstallGuard {
     }
     List<String> pipelines =
         pipelineRepository.findByDataSourcesId(dataSource.getId()).stream()
-            .filter(pipeline -> !created.dataSetIds().contains(pipeline.getDataSet().getId()))
+            .filter(pipeline ->
+                !journal.records(UseCaseArtifactType.DATA_SET, pipeline.getDataSet().getId()))
             .map(pipeline -> pipeline.getId().toString())
             .toList();
     if (!pipelines.isEmpty()) {
@@ -153,7 +291,7 @@ public class UninstallGuard {
    * A Data source pins a version by a column of the portal, which the registry does not see. The
    * registry knows all other references.
    */
-  private void requireNotUsedElsewhere(DataStructure dataStructure, Created created) {
+  private void requireNotUsedElsewhere(DataStructure dataStructure, Journal journal) {
     Set<DataStructureVersion> versions = dataStructure.getDataStructureVersions();
     if (versions.isEmpty()) {
       return;
@@ -165,7 +303,7 @@ public class UninstallGuard {
             .map(status ->
                 dataSourceRepository.findIdsByDataStructureVersionIdInAndStatus(versionIds, status))
             .flatMap(Collection::stream)
-            .filter(id -> !created.dataSourceIds().contains(id))
+            .filter(id -> !journal.records(UseCaseArtifactType.DATA_SOURCE, id))
             .map(UUID::toString)
             .toList();
     if (!dataSources.isEmpty()) {
@@ -184,7 +322,7 @@ public class UninstallGuard {
             .map(modelRegistryGateway::referencesTo)
             .flatMap(Collection::stream)
             .distinct()
-            .filter(referrer -> !isCreated(referrer, created))
+            .filter(referrer -> !isCreated(referrer, journal))
             .toList();
     if (!referrers.isEmpty()) {
       throw new ResourceInUseException(
@@ -201,17 +339,9 @@ public class UninstallGuard {
    * Whether the use case created the artifact behind a URN. A reference can come from an Element,
    * and the record names the Data structure that contains it.
    */
-  private boolean isCreated(String urn, Created created) {
-    return created.urns().contains(modelRegistryGateway.logicalUrn(urn))
-        || modelRegistryGateway.hostModelUrnsOf(urn).stream().anyMatch(created.urns()::contains);
-  }
-
-  private static Set<UUID> shellIds(List<UseCaseArtifact> lines, UseCaseArtifactType type) {
-    return lines.stream()
-        .filter(line -> line.getArtifactType() == type)
-        .map(UseCaseArtifact::getShellId)
-        .filter(Objects::nonNull)
-        .collect(Collectors.toSet());
+  private boolean isCreated(String urn, Journal journal) {
+    return journal.recordsUrn(modelRegistryGateway.logicalUrn(urn))
+        || modelRegistryGateway.hostModelUrnsOf(urn).stream().anyMatch(journal::recordsUrn);
   }
 
   private static <T> List<T> existing(Set<UUID> ids, Function<UUID, Optional<T>> finder) {

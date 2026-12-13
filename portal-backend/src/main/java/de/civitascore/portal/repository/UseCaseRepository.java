@@ -1,8 +1,11 @@
 package de.civitascore.portal.repository;
 
 import de.civitascore.portal.model.entity.UseCase;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 /**
  * The journal of installs. The install adds use cases, and an uninstall marks them. Nothing removes
@@ -30,4 +33,15 @@ public interface UseCaseRepository extends JpaRepository<UseCase, UUID> {
   boolean existsByPackageIdAndDatapoolIdIsNullAndUninstalledAtIsNull(String packageId);
 
   boolean existsByPackageIdAndDatapoolIdAndUninstalledAtIsNull(String packageId, UUID datapoolId);
+
+  /**
+   * Returns the use case and locks its row until the transaction ends. The uninstall reads the use
+   * case this way. A second uninstall of the same use case that runs at the same time waits here
+   * until the first one commits. Then it sees that the use case is uninstalled.
+   *
+   * @param id the id of the use case
+   * @return the use case, if it exists
+   */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  Optional<UseCase> findLockedById(UUID id);
 }

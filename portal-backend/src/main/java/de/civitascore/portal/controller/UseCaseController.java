@@ -116,10 +116,12 @@ public class UseCaseController {
       summary = "Uninstall a use case",
       description =
           "Removes the artifacts that the install created, in the reverse order of the install, and"
-              + " keeps the record with the time of the uninstall. The Dataset goes with all that"
-              + " it contains. The uninstall unreleases nothing: a released Dataset or Data"
-              + " source, a Dataset with infrastructure, and an artifact that something else uses"
-              + " stop it, and then it changes nothing. An artifact that no longer exists is"
+              + " keeps the record with the time of the uninstall. The uninstall removes only what"
+              + " the install created: a Dataset that contains something, or a Data structure that"
+              + " has a version, that the install did not create stops it. The uninstall"
+              + " unreleases nothing: a released Dataset or Data source, a Dataset with"
+              + " infrastructure, and an artifact that something else uses stop it too. When"
+              + " something stops it, it changes nothing. An artifact that no longer exists is"
               + " skipped. A second uninstall changes nothing.")
   @Problems({ProblemType.NOT_FOUND, ProblemType.RESOURCE_IN_USE, ProblemType.SAGA_IN_FLIGHT})
   @DeleteMapping("/{id}")

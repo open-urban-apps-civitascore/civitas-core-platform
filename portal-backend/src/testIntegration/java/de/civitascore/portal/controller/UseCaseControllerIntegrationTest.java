@@ -676,6 +676,61 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("DELETE refuses a use case with a version that the install did not create")
+  void uninstall_whenDataStructureHasAnotherVersion_returnsConflictUntilItIsDeleted() {
+    ResponseEntity<String> installed =
+        post(request(PACKAGE_ID, member("Tree cadastre", treeModel())));
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    String id = json(installed.getBody()).get("id").asString();
+    UUID structureId = shellIdOf(linesOf(installed), FOREIGN_URN);
+    String versions = "/datastructures/" + structureId + "/versions";
+    ResponseEntity<String> added = post(versions, Map.of("versionIncrement", "MINOR"));
+    assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+
+    ResponseEntity<String> refused = delete("/use-cases/" + id);
+
+    assertThat(refused.getStatusCode()).as("%s", refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(refused.getBody()).contains("has a version that the use case did not create");
+    assertThat(dataStructureRepository.existsById(structureId)).isTrue();
+    assertThat(useCaseRepository.existsActive(PACKAGE_ID, null)).isTrue();
+
+    String addedId = json(added.getBody()).get("id").asString();
+    assertThat(delete(versions + "/" + addedId).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(delete("/use-cases/" + id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(dataStructureRepository.existsById(structureId)).isFalse();
+  }
+
+  @Test
+  @DisplayName("DELETE refuses a use case with a style that the install did not create")
+  void uninstall_whenDataSetHasAnotherStyle_returnsConflictUntilItIsDeleted() {
+    DataPool pool = portalData.dataPool();
+    ResponseEntity<String> installed = post(request(pool.getId(), PACKAGE_ID, dataSet()));
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    String id = json(installed.getBody()).get("id").asString();
+    UUID dataSetId = shellIdOf(linesOf(installed), DATASET_URN);
+    String styles = "/datasets/" + dataSetId + "/styles";
+    ResponseEntity<String> added =
+        post(styles, style(ORANGE_URN, "trees-orange", "#EF6C00").get("content"));
+    assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+
+    ResponseEntity<String> refused = delete("/use-cases/" + id);
+
+    assertThat(refused.getStatusCode()).as("%s", refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(refused.getBody()).contains("artifacts that the use case did not create: style.");
+    assertThat(get("/datasets/" + dataSetId).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(useCaseRepository.existsActive(PACKAGE_ID, pool.getId())).isTrue();
+
+    String addedId = json(added.getBody()).get("id").asString();
+    assertThat(delete(styles + "/" + addedId).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(delete("/use-cases/" + id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(get("/datasets/" + dataSetId).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
   @DisplayName("DELETE returns 404 for a use casethat does not exist")
   void uninstall_whenUseCaseIsUnknown_returnsNotFound() {
     assertThat(delete("/use-cases/" + UUID.randomUUID()).getStatusCode())
@@ -1242,7 +1297,11 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> post(Object body) {
-    return send("/use-cases", HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
+    return post("/use-cases", body);
+  }
+
+  private ResponseEntity<String> post(String path, Object body) {
+    return send(path, HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   private ResponseEntity<String> get(String path) {

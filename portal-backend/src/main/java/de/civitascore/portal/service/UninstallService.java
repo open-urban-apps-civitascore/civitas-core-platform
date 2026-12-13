@@ -25,13 +25,18 @@ import org.springframework.transaction.annotation.Transactional;
  * through the service of its artifact, so the rules of the platform apply. All changes are in one
  * transaction.
  *
- * <p>The Dataset goes with all that it contains: its Pipelines, Mappings, Data sinks, named APIs,
- * styles and layers, also the ones that a user added after the install. The Data pool stays,
- * because the install did not create it.
+ * <p>The uninstall removes only what the install created. A Dataset goes with all that it contains:
+ * its Pipelines, Mappings, Data sinks, named APIs, styles and layers. A Data structure goes with
+ * all its versions. So the guard refuses the uninstall when a Dataset contains something, or a Data
+ * structure has a version, that the install did not create. The Data pool stays, because the
+ * install did not create it.
  *
  * <p>An artifact that no longer exists is skipped, because a user can delete it by hand. Thus a
  * caller that removes the Dataset first, for example to remove its infrastructure, can then
  * uninstall.
+ *
+ * <p>The uninstall reads the use case with a row lock. A second uninstall of the same use case
+ * waits until the first one commits, and then changes nothing.
  */
 @Slf4j
 @Service
@@ -50,9 +55,11 @@ public class UninstallService {
    *
    * @param id the id of the use case
    * @throws ResourceNotFoundException if the use case does not exist
-   * @throws ResourceInUseException if a Dataset of the use case is released or has infrastructure
-   *     on the platform, if a Data source of the use case is released, or if something that the use
-   *     case did not create uses one of its artifacts
+   * @throws ResourceInUseException if a Dataset of the use case is released, has infrastructure on
+   *     the platform or contains something that the use case did not create, if a Data structure of
+   *     the use case has a version that the use case did not create, if a Data source of the use
+   *     case is released, or if something that the use case did not create uses one of its
+   *     artifacts
    * @throws de.civitascore.portal.util.SagaInFlightException if an operation on a Dataset of the
    *     use case is in progress
    */
@@ -60,7 +67,7 @@ public class UninstallService {
   public void uninstall(UUID id) {
     uninstall(
         useCaseRepository
-            .findById(id)
+            .findLockedById(id)
             .orElseThrow(() -> new ResourceNotFoundException("UseCase", id.toString())));
   }
 

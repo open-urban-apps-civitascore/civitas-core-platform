@@ -1,7 +1,9 @@
 package de.civitascore.portal.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
@@ -13,14 +15,20 @@ import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
 import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
+import de.civitascore.portal.model.entity.Layer;
+import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.PipelineRepository;
+import de.civitascore.portal.service.MappingService.MappingSummary;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.SagaInFlightException;
 import java.util.List;
@@ -51,6 +59,27 @@ class UninstallGuardTest {
   private static final UUID OTHER_SOURCE_ID =
       UUID.fromString("70707070-7070-4000-8000-000000000007");
 
+  /** The ids of the members of the Dataset that the install created. */
+  private static final UUID PIPELINE_ID = UUID.fromString("a1a1a1a1-a1a1-4000-8000-0000000000a1");
+
+  private static final UUID LAYER_ID = UUID.fromString("a2a2a2a2-a2a2-4000-8000-0000000000a2");
+  private static final UUID MAPPING_ID = UUID.fromString("80808080-8080-4000-8000-000000000008");
+
+  /** The ids of what a user added after the install. */
+  private static final UUID OTHER_VERSION_ID =
+      UUID.fromString("b1b1b1b1-b1b1-4000-8000-0000000000b1");
+
+  private static final UUID OTHER_PIPELINE_ID =
+      UUID.fromString("b2b2b2b2-b2b2-4000-8000-0000000000b2");
+  private static final UUID OTHER_MAPPING_ID =
+      UUID.fromString("90909090-9090-4000-8000-000000000009");
+  private static final UUID OTHER_SINK_ID = UUID.fromString("b3b3b3b3-b3b3-4000-8000-0000000000b3");
+  private static final UUID OTHER_API_ID = UUID.fromString("b4b4b4b4-b4b4-4000-8000-0000000000b4");
+  private static final UUID OTHER_STYLE_ID =
+      UUID.fromString("b5b5b5b5-b5b5-4000-8000-0000000000b5");
+  private static final UUID OTHER_LAYER_ID =
+      UUID.fromString("b6b6b6b6-b6b6-4000-8000-0000000000b6");
+
   private static final String STRUCTURE_URN =
       "urn:core:platform:civitas:datastructure:common:20202020-2020-4000-8000-000000000002";
   private static final String VERSIONED_STRUCTURE_URN = STRUCTURE_URN + ":1.0.0";
@@ -64,6 +93,8 @@ class UninstallGuardTest {
       "urn:core:platform:civitas:mapping:common:80808080-8080-4000-8000-000000000008";
   private static final String OTHER_MAPPING_URN =
       "urn:core:platform:civitas:mapping:common:90909090-9090-4000-8000-000000000009";
+  private static final String PIPELINE_URN =
+      "urn:core:platform:civitas:pipeline:common:a1a1a1a1-a1a1-4000-8000-0000000000a1";
 
   /** A version token as the registry adds it to a reference. */
   private static final String VERSION = ":1.0.0";
@@ -71,8 +102,10 @@ class UninstallGuardTest {
   @Mock private DataSetService dataSetService;
   @Mock private DataSourceService dataSourceService;
   @Mock private DataStructureService dataStructureService;
+  @Mock private MappingService mappingService;
   @Mock private PipelineRepository pipelineRepository;
   @Mock private DataSourceRepository dataSourceRepository;
+  @Mock private DataSinkRepository dataSinkRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
 
   @InjectMocks private UninstallGuard guard;
@@ -120,7 +153,8 @@ class UninstallGuardTest {
 
     assertThatCode(() -> guard.requireRemovable(USE_CASE_ID, treeMap())).doesNotThrowAnyException();
 
-    verifyNoInteractions(pipelineRepository, dataSourceRepository);
+    verifyNoInteractions(
+        pipelineRepository, dataSourceRepository, dataSinkRepository, mappingService);
   }
 
   @Test
@@ -152,6 +186,75 @@ class UninstallGuardTest {
 
     assertThatThrownBy(() -> guard.requireRemovable(USE_CASE_ID, treeMap()))
         .isInstanceOf(SagaInFlightException.class);
+  }
+
+  @Test
+  void requireRemovable_whenTheDataSetContainsOnlyWhatTheUseCaseCreated_passes() {
+    DataSet dataSet = dataSet(DataSetStatus.DRAFT);
+    dataSet.getPipelines().add(pipeline(PIPELINE_ID));
+    dataSet.getLayers().add(layer(LAYER_ID));
+    dataSetIs(dataSet);
+    when(mappingService.list(DATASET_ID)).thenReturn(List.of(mapping(MAPPING_ID, MAPPING_URN)));
+    dataSourceIs(DataSourceStatus.DRAFT);
+    pipelinesOfTheDataSourceAreIn(DATASET_ID);
+    dataStructureIsPinnedBy(SOURCE_ID);
+
+    assertThatCode(() -> guard.requireRemovable(USE_CASE_ID, treeMap())).doesNotThrowAnyException();
+  }
+
+  @Test
+  void requireRemovable_whenTheDataSetContainsWhatTheUseCaseDidNotCreate_namesEachKind() {
+    DataSet dataSet = dataSet(DataSetStatus.DRAFT);
+    dataSet.getPipelines().add(pipeline(PIPELINE_ID));
+    dataSet.getPipelines().add(pipeline(OTHER_PIPELINE_ID));
+    dataSet.getNamedApis().add(namedApi(OTHER_API_ID));
+    dataSet.getStyles().add(style(OTHER_STYLE_ID));
+    dataSet.getLayers().add(layer(LAYER_ID));
+    dataSet.getLayers().add(layer(OTHER_LAYER_ID));
+    dataSetIs(dataSet);
+    when(mappingService.list(DATASET_ID))
+        .thenReturn(
+            List.of(
+                mapping(MAPPING_ID, MAPPING_URN), mapping(OTHER_MAPPING_ID, OTHER_MAPPING_URN)));
+    when(dataSinkRepository.findByDataSetId(DATASET_ID))
+        .thenReturn(List.of(dataSink(OTHER_SINK_ID)));
+
+    Throwable refused = catchThrowable(() -> guard.requireRemovable(USE_CASE_ID, treeMap()));
+
+    assertThat(refused)
+        .isInstanceOf(ResourceInUseException.class)
+        .hasMessageContaining("Dataset 'Street trees' contains artifacts")
+        .hasMessageContaining(": Pipeline, Mapping, Data sink, named API, style, layer.");
+    assertThat(((ResourceInUseException) refused).getBlockedBy())
+        .containsExactly(
+            "Pipeline " + OTHER_PIPELINE_ID,
+            "Mapping " + OTHER_MAPPING_ID,
+            "Data sink " + OTHER_SINK_ID,
+            "named API " + OTHER_API_ID,
+            "style " + OTHER_STYLE_ID,
+            "layer " + OTHER_LAYER_ID);
+    verifyNoInteractions(dataSourceService, dataStructureService);
+  }
+
+  @Test
+  void
+      requireRemovable_whenTheStructureHasAVersionThatTheUseCaseDidNotCreate_throwsResourceInUse() {
+    dataSetIs(dataSet(DataSetStatus.DRAFT));
+    dataSourceIs(DataSourceStatus.DRAFT);
+    pipelinesOfTheDataSourceAreIn(DATASET_ID);
+    dataStructureHas(
+        version(VERSION_ID, VERSIONED_STRUCTURE_URN),
+        version(OTHER_VERSION_ID, STRUCTURE_URN + ":1.1.0"));
+
+    Throwable refused = catchThrowable(() -> guard.requireRemovable(USE_CASE_ID, treeMap()));
+
+    assertThat(refused)
+        .isInstanceOf(ResourceInUseException.class)
+        .hasMessageContaining("Data structure 'Street tree' has a version")
+        .hasMessageContaining("Delete the version.");
+    assertThat(((ResourceInUseException) refused).getBlockedBy())
+        .containsExactly(OTHER_VERSION_ID.toString());
+    verifyNoInteractions(dataSourceRepository);
   }
 
   @Test
@@ -219,8 +322,7 @@ class UninstallGuardTest {
             .map(dataSetId -> {
               DataSet dataSet = new DataSet();
               dataSet.setId(dataSetId);
-              Pipeline pipeline = new Pipeline();
-              pipeline.setId(UUID.randomUUID());
+              Pipeline pipeline = pipeline(UUID.randomUUID());
               pipeline.setDataSet(dataSet);
               return pipeline;
             })
@@ -228,21 +330,30 @@ class UninstallGuardTest {
     when(pipelineRepository.findByDataSourcesId(SOURCE_ID)).thenReturn(pipelines);
   }
 
-  /** The structure exists with one version, and these DRAFT Data sources pin the version. */
+  /** The structure exists with the version of the install, and these DRAFT Data sources pin it. */
   private void dataStructureIsPinnedBy(UUID... dataSourceIds) {
-    DataStructureVersion version = new DataStructureVersion();
-    version.setId(VERSION_ID);
-    version.setModelUrn(VERSIONED_STRUCTURE_URN);
-    DataStructure dataStructure = new DataStructure();
-    dataStructure.setId(STRUCTURE_ID);
-    dataStructure.setName("Street tree");
-    dataStructure.getDataStructureVersions().add(version);
-    when(dataStructureService.findById(STRUCTURE_ID)).thenReturn(Optional.of(dataStructure));
+    dataStructureHas(version(VERSION_ID, VERSIONED_STRUCTURE_URN));
     when(dataSourceRepository.findIdsByDataStructureVersionIdInAndStatus(any(), any()))
         .thenAnswer(invocation ->
             invocation.getArgument(1) == DataSourceStatus.DRAFT
                 ? List.of(dataSourceIds)
                 : List.of());
+  }
+
+  /** The structure exists with these versions. */
+  private void dataStructureHas(DataStructureVersion... versions) {
+    DataStructure dataStructure = new DataStructure();
+    dataStructure.setId(STRUCTURE_ID);
+    dataStructure.setName("Street tree");
+    dataStructure.getDataStructureVersions().addAll(List.of(versions));
+    when(dataStructureService.findById(STRUCTURE_ID)).thenReturn(Optional.of(dataStructure));
+  }
+
+  private static DataStructureVersion version(UUID id, String modelUrn) {
+    DataStructureVersion version = new DataStructureVersion();
+    version.setId(id);
+    version.setModelUrn(modelUrn);
+    return version;
   }
 
   private static DataSet dataSet(DataSetStatus status) {
@@ -253,20 +364,65 @@ class UninstallGuardTest {
     return dataSet;
   }
 
-  /** The lines of a tree map use case, with the URNs that the install recorded. */
-  private static List<UseCaseArtifact> treeMap() {
-    return List.of(
-        line(UseCaseArtifactType.DATA_STRUCTURE, STRUCTURE_ID, STRUCTURE_URN),
-        line(UseCaseArtifactType.DATA_SOURCE, SOURCE_ID, SOURCE_URN),
-        line(UseCaseArtifactType.DATA_SET, DATASET_ID, MANIFEST_URN),
-        line(UseCaseArtifactType.MAPPING, null, MAPPING_URN));
+  private static Pipeline pipeline(UUID id) {
+    Pipeline pipeline = new Pipeline();
+    pipeline.setId(id);
+    return pipeline;
   }
 
-  private static UseCaseArtifact line(UseCaseArtifactType type, UUID shellId, String urn) {
+  private static Layer layer(UUID id) {
+    Layer layer = new Layer();
+    layer.setId(id);
+    return layer;
+  }
+
+  private static Style style(UUID id) {
+    Style style = new Style();
+    style.setId(id);
+    return style;
+  }
+
+  private static NamedApi namedApi(UUID id) {
+    NamedApi namedApi = new NamedApi();
+    namedApi.setId(id);
+    return namedApi;
+  }
+
+  private static DataSink dataSink(UUID id) {
+    DataSink dataSink = new DataSink();
+    dataSink.setId(id);
+    return dataSink;
+  }
+
+  private static MappingSummary mapping(UUID id, String logicalUrn) {
+    return new MappingSummary(id, logicalUrn, "Row to tree");
+  }
+
+  /**
+   * The lines of a tree map use case, with the URNs that the install recorded. The Dataset has one
+   * Pipeline and one layer of the install.
+   */
+  private static List<UseCaseArtifact> treeMap() {
+    return List.of(
+        line(
+            UseCaseArtifactType.DATA_STRUCTURE,
+            STRUCTURE_ID,
+            STRUCTURE_URN,
+            VERSIONED_STRUCTURE_URN),
+        line(UseCaseArtifactType.DATA_SOURCE, SOURCE_ID, SOURCE_URN, null),
+        line(UseCaseArtifactType.DATA_SET, DATASET_ID, MANIFEST_URN, null),
+        line(UseCaseArtifactType.MAPPING, null, MAPPING_URN, MAPPING_URN + VERSION),
+        line(UseCaseArtifactType.PIPELINE, PIPELINE_ID, PIPELINE_URN, null),
+        line(UseCaseArtifactType.LAYER, LAYER_ID, null, null));
+  }
+
+  private static UseCaseArtifact line(
+      UseCaseArtifactType type, UUID shellId, String urn, String versionedUrn) {
     UseCaseArtifact line = new UseCaseArtifact();
     line.setArtifactType(type);
     line.setShellId(shellId);
     line.setUrn(urn);
+    line.setVersionedUrn(versionedUrn);
     return line;
   }
 }

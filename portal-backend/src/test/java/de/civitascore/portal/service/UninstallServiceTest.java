@@ -30,7 +30,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 /**
  * Unit tests for {@link UninstallService}. The services of the platform and the guard are mocks, so
  * these tests do not show the rules of the platform. {@code UseCaseControllerIntegrationTest} shows
- * them.
+ * them. The repository is a mock too: the tests stub {@code findLockedById}, so a read without the
+ * row lock finds no use case and fails the test.
  */
 @ExtendWith(MockitoExtension.class)
 class UninstallServiceTest {
@@ -56,7 +57,7 @@ class UninstallServiceTest {
 
   @Test
   void uninstall_whenUseCaseIsUnknown_throwsResourceNotFound() {
-    when(useCaseRepository.findById(USE_CASE_ID)).thenReturn(Optional.empty());
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> uninstallService.uninstall(USE_CASE_ID))
         .isInstanceOf(ResourceNotFoundException.class);
@@ -69,7 +70,7 @@ class UninstallServiceTest {
     UseCase useCase = treeMap();
     LocalDateTime uninstalledAt = LocalDateTime.of(2026, 10, 23, 9, 0);
     useCase.setUninstalledAt(uninstalledAt);
-    when(useCaseRepository.findById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
 
     uninstallService.uninstall(USE_CASE_ID);
 
@@ -81,7 +82,7 @@ class UninstallServiceTest {
   @Test
   void uninstall_whenArtifactsExist_removesThemInTheReverseOrderOfTheInstall() {
     UseCase useCase = treeMap();
-    when(useCaseRepository.findById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
     allArtifactsExist();
 
     uninstallService.uninstall(USE_CASE_ID);
@@ -105,7 +106,7 @@ class UninstallServiceTest {
   @Test
   void uninstall_whenGuardRefuses_removesNothing() {
     UseCase useCase = treeMap();
-    when(useCaseRepository.findById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
     doThrow(new ResourceInUseException("UseCase", USE_CASE_ID, "Dataset is released"))
         .when(uninstallGuard)
         .requireRemovable(any(), any());
@@ -123,7 +124,7 @@ class UninstallServiceTest {
   @Test
   void uninstall_whenDataSetNoLongerExists_skipsItAndRemovesTheRest() {
     UseCase useCase = treeMap();
-    when(useCaseRepository.findById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
     when(dataSetService.existsById(DATASET_ID)).thenReturn(false);
     when(dataSourceService.existsById(SOURCE_ID)).thenReturn(true);
     when(dataStructureService.existsById(any())).thenReturn(true);
@@ -140,7 +141,7 @@ class UninstallServiceTest {
   @Test
   void uninstall_whenServiceRefusesARemoval_namesTheArtifact() {
     UseCase useCase = treeMap();
-    when(useCaseRepository.findById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
     allArtifactsExist();
     // Lenient: the uninstall removes the street tree first, and only the cadastre row refuses.
     lenient()
