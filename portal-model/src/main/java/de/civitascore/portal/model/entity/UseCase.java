@@ -41,8 +41,8 @@ public class UseCase extends BaseEntity {
 
   /**
    * The identity of the package, as the caller gives it. The journal keeps this value as it is and
-   * does not interpret it. The value does not have to be a CORE URN, because it follows the scheme
-   * of the catalogue.
+   * does not interpret it. The value does not have to be a CORE URN. The source of the package sets
+   * the form of the value.
    */
   @Column(name = "package_id", length = PACKAGE_ID_LENGTH, nullable = false)
   private String packageId;
