@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
+import de.civitascore.portal.config.GatewayRequestFactsConfiguration;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.entity.DataPool;
@@ -14,6 +15,8 @@ import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.UseCaseRepository;
 import de.civitascore.portal.security.AllowedScopesFilter;
+import de.civitascore.portal.security.RequestFactPointers;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -58,7 +61,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   /** The UUID of an Element on another instance. */
   private static final String FOREIGN_ELEMENT_UUID = "5d1c7a2e-3b4f-4a6d-8e9f-0a1b2c3d4e5f";
 
-  /** Identities in the form of the catalogue, which are no CORE URNs of an instance. */
+  /** Identities as the package gives them. They are not CORE URNs of an instance. */
   private static final String SOURCE_URN =
       "urn:core:standard:test:datasource:environment:treedb:al7cx8sr5i";
 
@@ -68,7 +71,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
       "urn:core:standard:test:dataset:environment:trees:q1w2e3r4t5";
   private static final String API_URN = "urn:core:standard:test:api:environment:map:y6u7i8o9p0";
 
-  /** The members of a tree map package, in the form of the catalogue. */
+  /** The members of a tree map package, as the package gives them. */
   private static final String ROW_URN =
       "urn:core:standard:test:datastructure:environment:cadastrerow:ny4qd9zowt";
 
@@ -89,7 +92,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   private static final String TREES_LAYER_URN =
       "urn:core:standard:test:layer:environment:streettrees:r7s8t9u0v1";
 
-  /** The members of an air quality package, in the form of the catalogue. */
+  /** The members of an air quality package, as the package gives them. */
   private static final String MEASUREMENT_URN =
       "urn:core:standard:test:datastructure:environment:airmeasurement:8vuby3re7d";
 
@@ -169,7 +172,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     JsonNode line = onlyLine(json(installed.getBody()));
 
     Map<String, Object> root =
-        registry.fetchStoredModel(line.get("urn").asString()).orElseThrow().content();
+        shapeOf(registry.fetchStoredModel(line.get("urn").asString()).orElseThrow().content());
     String treeReference = referenceOf(root, "tree");
     Map<String, Object> tree =
         registry.fetchStoredModel(registry.logicalUrn(treeReference)).orElseThrow().content();
@@ -236,6 +239,33 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(again.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(useCaseRepository.count()).isEqualTo(1);
     assertThat(dataSourceRepository.count()).isEqualTo(sources);
+  }
+
+  @Test
+  @DisplayName("POST refuses a Data pool that differs from the Data pool OPA decided on")
+  void install_whenRequestFactsNameAnotherDatapool_returnsForbidden() {
+    DataPool pool = portalData.dataPool();
+    DataPool authorized = portalData.dataPool();
+    long structures = dataStructureRepository.count();
+    HttpHeaders headers = authHeaders();
+    headers.set(
+        RequestFactsVerifier.HEADER_NAME,
+        GatewayRequestFactsConfiguration.document(
+            "ok", Map.of(RequestFactPointers.DATAPOOL_ID, authorized.getId().toString())));
+
+    ResponseEntity<String> installed =
+        send(
+            "/use-cases",
+            HttpMethod.POST,
+            new HttpEntity<>(
+                request(
+                    pool.getId(), PACKAGE_ID, member("Tree cadastre", treeModel()), sqlSource()),
+                headers),
+            String.class);
+
+    assertThat(installed.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(useCaseRepository.count()).isZero();
+    assertThat(dataStructureRepository.count()).isEqualTo(structures);
   }
 
   @Test
@@ -1117,6 +1147,25 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
         .stream().filter(node -> kind.equals(node.get("kind"))).findFirst().orElseThrow();
   }
 
+  /**
+   * The shape of a stored model. The install stores a model with a shape as a {@code $defs}
+   * library, whose top-level {@code $ref} names the member with the shape, in the library or in the
+   * registry.
+   */
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> shapeOf(Map<String, Object> model) {
+    if (model.containsKey("properties") || !(model.get("$ref") instanceof String reference)) {
+      return model;
+    }
+    String local = "#/$defs/";
+    if (reference.startsWith(local)) {
+      Map<String, Object> members = (Map<String, Object>) model.get("$defs");
+      return shapeOf((Map<String, Object>) members.get(reference.substring(local.length())));
+    }
+    return shapeOf(
+        registry.fetchStoredModel(registry.logicalUrn(reference)).orElseThrow().content());
+  }
+
   /** The {@code $ref} of a property of a stored document. */
   @SuppressWarnings("unchecked")
   private static String referenceOf(Map<String, Object> document, String property) {
@@ -1133,18 +1182,15 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   private ResponseEntity<String> post(Object body) {
-    return restTemplate.exchange(
-        "/use-cases", HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
+    return send("/use-cases", HttpMethod.POST, new HttpEntity<>(body, authHeaders()), String.class);
   }
 
   private ResponseEntity<String> get(String path) {
-    return restTemplate.exchange(
-        path, HttpMethod.GET, new HttpEntity<>(authHeaders()), String.class);
+    return send(path, HttpMethod.GET, new HttpEntity<>(authHeaders()), String.class);
   }
 
   private ResponseEntity<String> delete(String path) {
-    return restTemplate.exchange(
-        path, HttpMethod.DELETE, new HttpEntity<>(authHeaders()), String.class);
+    return send(path, HttpMethod.DELETE, new HttpEntity<>(authHeaders()), String.class);
   }
 
   private static JsonNode json(String body) {

@@ -70,6 +70,36 @@ record PreparedMember(
   static final String NATIVE_BOUNDING_BOX = "nativeBoundingBox";
   static final String LAT_LON_BOUNDING_BOX = "latLonBoundingBox";
 
+  static final String DEFS = "$defs";
+  static final String REF = "$ref";
+  private static final String LOCAL_DEFS = "#/$defs/";
+  private static final String URN_PREFIX = "urn:";
+  private static final String ROOT_KEY = "Root";
+
+  /** The top-level keys that a model keeps when the install makes it a {@code $defs} library. */
+  private static final List<String> LIBRARY_KEYS =
+      List.of(SCHEMA, TITLE, ModelRegistryGateway.X_UI_STYLES);
+
+  /**
+   * The keywords that give a model a shape of its own. Model Forge replaces a stored Data structure
+   * version only with a model without them, a {@code $defs} library, and it uses the same list.
+   */
+  private static final List<String> SHAPE_KEYWORDS =
+      List.of(
+          "type",
+          "properties",
+          "required",
+          REF,
+          "allOf",
+          "oneOf",
+          "anyOf",
+          "enum",
+          "const",
+          "items",
+          "additionalProperties",
+          "patternProperties",
+          "not");
+
   /**
    * The version token of a reference to the newest version. A Pipeline references its Data sources
    * in this form, as the editor does, and its Mappings and Data sinks by a fixed version.
@@ -120,13 +150,72 @@ record PreparedMember(
    * backend replaces the {@code $id} of each {@code $defs} member itself, so the other keys stay as
    * they are.
    */
-  DataStructureVersionInputDTO dataStructureVersionInput(UUID dataStructureId) {
+  DataStructureVersionInputDTO dataStructureVersionInput() {
     DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
-    input.setDataStructureId(dataStructureId);
     input.setDescription(description);
     input.setModelName(name);
-    input.setModel(withoutKeys(member.getContent(), ID));
+    input.setModel(asDefsLibrary(withoutKeys(member.getContent(), ID), name));
     return input;
+  }
+
+  /**
+   * Returns the model as a {@code $defs} library, because only a library replaces the empty version
+   * 1.0.0 of the copy. The shape of the model becomes a member of {@code $defs}, beside the members
+   * that the model has, and the top-level {@code $ref} points at it. A model that is a library
+   * already stays as it is.
+   */
+  static Map<String, Object> asDefsLibrary(Map<String, Object> model, String name) {
+    if (!hasOwnShape(model)) {
+      return model;
+    }
+    Map<String, Object> shape = new LinkedHashMap<>(model);
+    Map<String, Object> library = new LinkedHashMap<>();
+    for (String key : LIBRARY_KEYS) {
+      if (shape.containsKey(key)) {
+        library.put(key, shape.remove(key));
+      }
+    }
+    Map<String, Object> members = new LinkedHashMap<>();
+    if (shape.remove(DEFS) instanceof Map<?, ?> defs) {
+      defs.forEach((key, member) -> members.put(String.valueOf(key), member));
+    }
+    String rootKey = freeKey(members, name);
+    members.put(rootKey, shape);
+    library.put(DEFS, members);
+    library.put(REF, LOCAL_DEFS + rootKey);
+    return library;
+  }
+
+  /**
+   * Whether the model has a shape of its own. A top-level {@code $ref} to a member of {@code $defs}
+   * or to a URN only names the root member, as in a library.
+   */
+  private static boolean hasOwnShape(Map<String, Object> model) {
+    Map<String, Object> rest = model;
+    if (model.get(REF) instanceof String ref
+        && (ref.startsWith(LOCAL_DEFS) || ref.startsWith(URN_PREFIX))) {
+      rest = withoutKeys(model, REF);
+    }
+    return SHAPE_KEYWORDS.stream().anyMatch(rest::containsKey);
+  }
+
+  /**
+   * Returns the key of the root member: the name as one word, with a number if a member of the
+   * model has this key already.
+   */
+  private static String freeKey(Map<String, Object> members, String name) {
+    StringBuilder word = new StringBuilder();
+    for (String part : name.split("[^\\p{L}\\p{N}]+")) {
+      if (!part.isEmpty()) {
+        word.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+      }
+    }
+    String base = word.isEmpty() ? ROOT_KEY : word.toString();
+    String key = base;
+    for (int number = 1; members.containsKey(key); number++) {
+      key = base + "_" + number;
+    }
+    return key;
   }
 
   /**

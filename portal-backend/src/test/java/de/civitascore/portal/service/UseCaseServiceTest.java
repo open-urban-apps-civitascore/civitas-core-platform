@@ -48,6 +48,8 @@ import de.civitascore.portal.model.input.UseCaseInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.UseCaseRepository;
+import de.civitascore.portal.security.RequestFactPointers;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.connector.ConnectorValidator;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
@@ -61,6 +63,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -87,7 +90,7 @@ class UseCaseServiceTest {
   private static final String FOREIGN_URN =
       "urn:core:platform:civitas:datastructure:common:0b9e5b0e-6a3f-4c1e-9d2a-7f3c2e1a5b4d";
 
-  /** Identities in the form of the catalogue, which are no CORE URNs of an instance. */
+  /** Identities as the package gives them. They are not CORE URNs of an instance. */
   private static final String SOURCE_URN =
       "urn:core:standard:test:datasource:environment:treedb:a1b2c3d4e5";
 
@@ -165,6 +168,7 @@ class UseCaseServiceTest {
   @Mock private StyleService styleService;
   @Mock private LayerService layerService;
   @Mock private ModelRegistryGateway modelRegistryGateway;
+  @Mock private RequestFactsVerifier requestFactsVerifier;
   private final ConnectorValidator connectorValidator = new ConnectorValidator(List.of());
   private final Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
   private final ObjectMapper objectMapper = new ObjectMapper();
@@ -200,10 +204,28 @@ class UseCaseServiceTest {
             layerService,
             modelRegistryGateway,
             packagePreparer,
+            requestFactsVerifier,
             objectMapper);
     lenient()
         .when(modelRegistryGateway.logicalUrn(anyString()))
         .thenAnswer(invocation -> invocation.getArgument(0));
+    lenient()
+        .when(requestFactsVerifier.withVouchedIds(any(), any()))
+        .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
+  }
+
+  @Test
+  void install_whenPackageHasADataSource_vouchesForTheCopiesAndTheCheckedDatapool() {
+    stubCreate();
+    stubDatapool();
+    stubDataSource();
+
+    useCaseService.install(request(DATAPOOL_ID, tree(), sqlSource(FOREIGN_URN)));
+
+    InOrder order = inOrder(requestFactsVerifier, dataStructureService);
+    order.verify(requestFactsVerifier).requireUuid(RequestFactPointers.DATAPOOL_ID, DATAPOOL_ID);
+    order.verify(dataStructureService).create(any());
+    verify(requestFactsVerifier).withVouchedIds(eq(Set.of(VERSION_ID, DATAPOOL_ID)), any());
   }
 
   @Test
@@ -282,12 +304,37 @@ class UseCaseServiceTest {
 
     useCaseService.install(request(member(FOREIGN_URN, "Tree", "Trees", model)));
 
-    verify(dataStructureVersionService).create(versionCaptor.capture());
+    verify(dataStructureVersionService).update(eq(VERSION_ID), versionCaptor.capture());
     Map<String, Object> expected = new LinkedHashMap<>(model);
     expected.remove("$id");
     assertThat(versionCaptor.getValue().getModel()).isEqualTo(expected).doesNotContainKey("$id");
-    assertThat(versionCaptor.getValue().getDataStructureId()).isEqualTo(STRUCTURE_ID);
     assertThat(model).containsEntry("$id", FOREIGN_URN);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void install_whenModelHasAShape_storesItAsADefsLibrary() {
+    stubCreate();
+    Map<String, Object> model = new LinkedHashMap<>();
+    model.put("$schema", "https://json-schema.org/draft/2020-12/schema");
+    model.put("$id", FOREIGN_URN);
+    model.put(TITLE, "Tree cadastre");
+    model.put("type", "object");
+    model.put("properties", Map.of("tree", Map.of("$ref", "#/$defs/Tree")));
+    model.put("$defs", Map.of("Tree", Map.of("type", "object")));
+
+    useCaseService.install(request(member(FOREIGN_URN, "Tree", "Trees", model)));
+
+    verify(dataStructureVersionService).update(eq(VERSION_ID), versionCaptor.capture());
+    Map<String, Object> library = versionCaptor.getValue().getModel();
+    assertThat(library)
+        .containsOnlyKeys("$schema", TITLE, "$defs", "$ref")
+        .containsEntry("$ref", "#/$defs/Tree_1");
+    assertThat((Map<String, Object>) library.get("$defs"))
+        .containsEntry("Tree", Map.of("type", "object"))
+        .containsEntry(
+            "Tree_1",
+            Map.of("type", "object", "properties", Map.of("tree", Map.of("$ref", "#/$defs/Tree"))));
   }
 
   @Test
@@ -843,14 +890,16 @@ class UseCaseServiceTest {
         layerService);
   }
 
+  /** The platform gives a new Data structure an empty version 1.0.0, and the install fills it. */
   private void stubCreate() {
-    DataStructure structure = new DataStructure();
-    structure.setId(STRUCTURE_ID);
-    when(dataStructureService.create(any())).thenReturn(structure);
     DataStructureVersion version = new DataStructureVersion();
     version.setId(VERSION_ID);
     version.setModelUrn(VERSIONED_URN);
-    when(dataStructureVersionService.create(any())).thenReturn(version);
+    DataStructure structure = new DataStructure();
+    structure.setId(STRUCTURE_ID);
+    structure.getDataStructureVersions().add(version);
+    when(dataStructureService.create(any())).thenReturn(structure);
+    when(dataStructureVersionService.update(eq(VERSION_ID), any())).thenReturn(version);
     when(modelRegistryGateway.logicalUrn(VERSIONED_URN)).thenReturn(LOGICAL_URN);
     stubSave();
   }

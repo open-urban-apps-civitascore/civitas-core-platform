@@ -19,15 +19,19 @@ import de.civitascore.portal.model.input.PackageMemberKind;
 import de.civitascore.portal.model.input.UseCaseInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.UseCaseRepository;
+import de.civitascore.portal.security.RequestFactPointers;
+import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.PreparedMember.Copy;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -77,6 +81,7 @@ public class UseCaseService {
   private final LayerService layerService;
   private final ModelRegistryGateway modelRegistryGateway;
   private final PackagePreparer packagePreparer;
+  private final RequestFactsVerifier requestFactsVerifier;
 
   /** Reads the document of a Mapping member into the input that the Mapping API takes. */
   private final ObjectMapper objectMapper;
@@ -97,6 +102,9 @@ public class UseCaseService {
   public UseCase install(UseCaseInputDTO input) {
     PackageManifestInputDTO manifest = input.getPackageManifest();
     UUID datapoolId = input.getDatapoolId();
+    // OPA decided on the Data pool of the body (facts rule use_case_install). The install puts its
+    // Dataset and its Data sources into exactly that Data pool.
+    requestFactsVerifier.requireUuid(RequestFactPointers.DATAPOOL_ID, datapoolId);
     // A package without Data sources and without a Dataset puts nothing into the Data pool, so its
     // record keeps no Data pool. Such a package has only one active use case on this instance.
     return install(manifest, datapoolId, needsDatapool(manifest.getMembers()) ? datapoolId : null);
@@ -209,13 +217,14 @@ public class UseCaseService {
 
   /**
    * Creates the Data structure first, because the backend makes the URN of the model from the id of
-   * the Data structure. Then stores the model as the first version of the Data structure. The later
-   * members reference the copy by each identity of the member.
+   * the Data structure. The new Data structure has an empty version 1.0.0. Then stores the model in
+   * that version. The later members reference the copy by each identity of the member.
    */
   private UseCaseArtifact installDataStructure(PreparedMember prepared, Map<String, Copy> copies) {
     DataStructure structure = dataStructureService.create(prepared.dataStructureInput());
+    DataStructureVersion first = structure.getDataStructureVersions().iterator().next();
     DataStructureVersion version =
-        dataStructureVersionService.create(prepared.dataStructureVersionInput(structure.getId()));
+        dataStructureVersionService.update(first.getId(), prepared.dataStructureVersionInput());
 
     String logicalUrn = modelRegistryGateway.logicalUrn(version.getModelUrn());
     register(
@@ -233,12 +242,31 @@ public class UseCaseService {
   /**
    * Creates the Data source with the connector of its document. The Data source reads the version
    * of its Data structure copy, and only the Data pool of the request can use it. It stays DRAFT.
+   *
+   * <p>The Data source service executes only the ids that OPA saw in the body. The body of the
+   * install names the Data pool, but not the versions of the Data structure copies: the install
+   * created them in this request. So the install vouches for the two kinds of ids:
+   *
+   * <ul>
+   *   <li>The versions of the Data structure copies of this install. OPA asks for read access on
+   *       the Data structure of a version, because the Data source exposes it. The caller gave the
+   *       model of these copies in the body, so the Data source exposes nothing new to the caller.
+   *   <li>The Data pool. {@link #install(UseCaseInputDTO)} checked it against the facts, and the
+   *       facts rule use_case_install asks for read access on it, as for a Data source scope.
+   * </ul>
+   *
+   * <p>REVIEW: We know that this touches the security check. We remove this note after the review.
    */
   private UseCaseArtifact installDataSource(
       PreparedMember prepared, UUID datapoolId, Map<String, Copy> copies) {
+    Set<UUID> vouched = new HashSet<>(createdVersionIds(copies));
+    vouched.add(datapoolId);
     DataSource source =
-        dataSourceService.create(
-            prepared.dataSourceInput(datapoolId, reference -> copyOf(reference, copies)));
+        requestFactsVerifier.withVouchedIds(
+            vouched,
+            () ->
+                dataSourceService.create(
+                    prepared.dataSourceInput(datapoolId, reference -> copyOf(reference, copies))));
 
     register(
         prepared,
@@ -254,6 +282,15 @@ public class UseCaseService {
         source.getId(),
         source.getConfigurationLogicalUrn(),
         source.getConfigurationUrn());
+  }
+
+  /**
+   * The ids of the Data structure versions that this install created. Only those copies have one.
+   */
+  private static Set<UUID> createdVersionIds(Map<String, Copy> copies) {
+    Set<UUID> ids = new HashSet<>();
+    copies.values().stream().map(Copy::versionId).filter(Objects::nonNull).forEach(ids::add);
+    return ids;
   }
 
   /**
