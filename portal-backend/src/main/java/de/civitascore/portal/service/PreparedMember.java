@@ -302,17 +302,38 @@ record PreparedMember(
    * Model Forge gives the Mapping its identity, so the document keeps none.
    */
   MappingInputDTO mappingInput(Function<String, Copy> copies, ObjectMapper objectMapper) {
-    Map<String, Object> document = withoutKeys(member.getContent(), SCHEMA, STAMPED_ID);
+    Map<String, Object> document = mappingDocument(member, name);
     for (String field : List.of(SOURCE, TARGET)) {
       String reference = optionalString(document, field);
       if (reference != null) {
         document.put(field, copies.apply(reference).versionedUrn());
       }
     }
+    return objectMapper.convertValue(document, MappingInputDTO.class);
+  }
+
+  /**
+   * Returns the Mapping that the document of a Mapping member describes, with its {@code source}
+   * and {@code target} as the package gives them. The install reads the document in the same way,
+   * so the checks before the first change see the same input.
+   *
+   * @throws tools.jackson.core.JacksonException if a value of the document does not fit the input,
+   *     for example {@code fields} that is not an object
+   * @throws IllegalArgumentException if the conversion fails in another way, as for the stored
+   *     connector documents in {@code ConnectorJson.readStored}
+   */
+  static MappingInputDTO mappingInput(
+      PackageMemberInputDTO member, String name, ObjectMapper objectMapper) {
+    return objectMapper.convertValue(mappingDocument(member, name), MappingInputDTO.class);
+  }
+
+  /** Returns the document of a Mapping member without the keys that the registry owns. */
+  private static Map<String, Object> mappingDocument(PackageMemberInputDTO member, String name) {
+    Map<String, Object> document = withoutKeys(member.getContent(), SCHEMA, STAMPED_ID);
     if (optionalString(document, TITLE) == null) {
       document.put(TITLE, name);
     }
-    return objectMapper.convertValue(document, MappingInputDTO.class);
+    return document;
   }
 
   /**

@@ -17,6 +17,7 @@ import static de.civitascore.portal.service.PreparedMember.TITLE;
 import static de.civitascore.portal.service.PreparedMember.dataSetInput;
 import static de.civitascore.portal.service.PreparedMember.dataSinkType;
 import static de.civitascore.portal.service.PreparedMember.layerInput;
+import static de.civitascore.portal.service.PreparedMember.mappingInput;
 import static de.civitascore.portal.service.PreparedMember.namedApiInput;
 import static de.civitascore.portal.service.PreparedMember.optionalString;
 import static de.civitascore.portal.service.PreparedMember.requireNodes;
@@ -29,6 +30,7 @@ import de.civitascore.portal.model.connector.ConnectorJson;
 import de.civitascore.portal.model.connector.MalformedDataSourceRequestException;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.model.input.LayerInputDTO;
+import de.civitascore.portal.model.input.MappingInputDTO;
 import de.civitascore.portal.model.input.PackageManifestInputDTO;
 import de.civitascore.portal.model.input.PackageMemberInputDTO;
 import de.civitascore.portal.model.input.PackageMemberKind;
@@ -50,6 +52,8 @@ import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Checks a package before an install changes anything, and returns its members as {@link
@@ -57,8 +61,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>The checks run before the first change to the database or the registry, so that a bad package
  * fails early and the message names the member and the field. The install creates the Inputs of the
- * Dataset, the named APIs, the styles and the layers itself, so no controller validates them; this
- * component applies the same constraints with {@link Validator} and {@link ConnectorValidator}.
+ * Dataset, the Mappings, the named APIs, the styles and the layers itself, so no controller
+ * validates them; this component applies the same constraints with {@link Validator} and {@link
+ * ConnectorValidator}.
  */
 @Component
 @RequiredArgsConstructor
@@ -67,6 +72,13 @@ public class PackagePreparer {
   static final String DATAPOOL_ID = "datapoolId";
   private static final String URN = "urn";
   private static final String DATA_SET_REF = "dataSetRef";
+  private static final String CONTENT = "content";
+
+  /**
+   * Stands in for the id of a copy that the install has not created yet. The checks need a value
+   * where the input of the platform requires an id.
+   */
+  private static final UUID NOT_CREATED_YET = new UUID(0, 0);
 
   /** The kinds whose copies belong to a Dataset. Their members name it in {@code dataSetRef}. */
   private static final Set<PackageMemberKind> PART_OF_DATASET =
@@ -82,6 +94,9 @@ public class PackagePreparer {
   private final ModelRegistryGateway modelRegistryGateway;
   private final ConnectorValidator connectorValidator;
   private final Validator validator;
+
+  /** Reads the document of a Mapping member as the install reads it. */
+  private final ObjectMapper objectMapper;
 
   /**
    * Checks the package before the install changes something, and returns its members in the order
@@ -146,7 +161,11 @@ public class PackagePreparer {
       PackageMemberInputDTO member, Map<String, PackageMemberKind> kinds, UUID datapoolId) {
     String name = requireName(member);
     return switch (member.getKind()) {
-      case DATASTRUCTURE -> new PreparedMember(member, name, requireDescription(member), null);
+      case DATASTRUCTURE -> {
+        String description = requireDescription(member);
+        requireModel(member);
+        yield new PreparedMember(member, name, description, null);
+      }
       case DATASOURCE -> {
         String description = requireDescription(member);
         requireReference(member, ELEMENT, PackageMemberKind.DATASTRUCTURE, kinds);
@@ -164,6 +183,7 @@ public class PackagePreparer {
       case MAPPING -> {
         checkOptionalReference(member, SOURCE, PackageMemberKind.DATASTRUCTURE, kinds);
         checkOptionalReference(member, TARGET, PackageMemberKind.DATASTRUCTURE, kinds);
+        requireValid(readMapping(member, name), member);
         yield new PreparedMember(member, name, null, null);
       }
       case DATASINK -> {
@@ -188,7 +208,9 @@ public class PackagePreparer {
               checkReference(
                   member, ALTERNATIVE_STYLE_REFS, reference, PackageMemberKind.STYLE, kinds));
         }
-        requireValidLayerName(layerInput(member, name), member);
+        LayerInputDTO layer = layerInput(member, name);
+        layer.setDataSinkId(NOT_CREATED_YET);
+        requireValid(layer, member);
         yield new PreparedMember(member, name, null, null);
       }
     };
@@ -368,6 +390,20 @@ public class PackagePreparer {
     return description;
   }
 
+  /**
+   * A Data structure member brings its model in {@code content}. The install removes the root
+   * {@code $id}, so a document with nothing else would give a Data structure without a model.
+   */
+  private static void requireModel(PackageMemberInputDTO member) {
+    if (member.getContent().keySet().stream().allMatch(ID::equals)) {
+      throw new InvalidInputException(
+          CONTENT,
+          member.getUrn(),
+          "Member '%s' needs a model in '%s', not only '%s'."
+              .formatted(member.getUrn(), CONTENT, ID));
+    }
+  }
+
   /** Returns the description of the member or of its document, or null if neither has one. */
   private static String optionalDescription(PackageMemberInputDTO member) {
     return firstWithText(member.getDescription(), member.getContent().get(DESCRIPTION));
@@ -495,15 +531,16 @@ public class PackagePreparer {
   }
 
   /**
-   * Applies the constraints on the name of a layer. The other constraints of the layer apply to the
-   * ids of the copies, which do not exist before the install.
+   * Reads the document of a Mapping member into the input of the Mapping API, as the install reads
+   * it later. A value that does not fit the input fails here, before the first change, and the
+   * message names the member and the field.
    */
-  private void requireValidLayerName(LayerInputDTO input, PackageMemberInputDTO member) {
-    validator.validateProperty(input, LAYER_NAME).stream()
-        .findFirst()
-        .ifPresent(violation -> {
-          throw invalidField(member, LAYER_NAME, violation.getMessage());
-        });
+  private MappingInputDTO readMapping(PackageMemberInputDTO member, String name) {
+    try {
+      return mappingInput(member, name, objectMapper);
+    } catch (JacksonException | IllegalArgumentException e) {
+      throw invalidField(member, CONTENT, "a value has the wrong type for a Mapping");
+    }
   }
 
   private static InvalidInputException invalidField(

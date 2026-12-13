@@ -189,7 +189,7 @@ class UseCaseServiceTest {
   void setUp() {
     PackagePreparer packagePreparer =
         new PackagePreparer(
-            dataPoolRepository, modelRegistryGateway, connectorValidator, validator);
+            dataPoolRepository, modelRegistryGateway, connectorValidator, validator, objectMapper);
     useCaseService =
         new UseCaseService(
             useCaseRepository,
@@ -863,6 +863,84 @@ class UseCaseServiceTest {
   }
 
   @Test
+  void install_whenLayerHasAnIncompleteCqlFilter_changesNothingAndNamesTheField() {
+    stubDatapool();
+    PackageMemberInputDTO layer = layer("trees", null, null);
+    layer.getContent().put("cqlFilter", "status =");
+
+    assertThatThrownBy(
+            () -> useCaseService.install(request(DATAPOOL_ID, dataSet(), frostSink(), layer)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(LAYER_URN)
+        .hasMessageContaining("field 'cqlFilter'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenMappingHasNoFields_changesNothingAndNamesTheField() {
+    stubDatapool();
+    PackageMemberInputDTO withoutFields = mapping();
+    withoutFields.getContent().remove("fields");
+
+    assertThatThrownBy(
+            () -> useCaseService.install(request(DATAPOOL_ID, tree(), dataSet(), withoutFields)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(MAPPING_URN)
+        .hasMessageContaining("field 'fields'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenMappingFieldsIsNotAnObject_changesNothingAndNamesTheField() {
+    stubDatapool();
+    PackageMemberInputDTO textFields = mapping();
+    textFields.getContent().put("fields", "$.treeId");
+
+    // The message goes to the caller, so it must not show the classes of the platform.
+    assertThatThrownBy(
+            () -> useCaseService.install(request(DATAPOOL_ID, tree(), dataSet(), textFields)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(MAPPING_URN)
+        .hasMessageContaining("field '")
+        .hasMessageNotContaining("java.")
+        .hasMessageNotContaining("MappingInputDTO");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenDataStructureHasOnlyItsId_changesNothingAndNamesTheField() {
+    PackageMemberInputDTO withoutModel =
+        member(FOREIGN_URN, "Tree", "Trees of the city", Map.of("$id", FOREIGN_URN));
+
+    assertThatThrownBy(() -> useCaseService.install(request(withoutModel)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(FOREIGN_URN)
+        .hasMessageContaining("needs a model in 'content'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenApiCallNamesItsOwnDataStructure_changesNothingAndNamesTheKey() {
+    stubDatapool();
+    Map<String, Object> apiCall = Map.of("name", "Trees", "path", "/trees", "element", FOREIGN_URN);
+
+    // The install binds only the element of the Data source to the copy. If the connector learns
+    // to read an element for each API call, this test fails, and the install must bind that
+    // element to the copy too.
+    assertThatThrownBy(
+            () -> useCaseService.install(request(DATAPOOL_ID, tree(), httpSource(apiCall))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(SOURCE_URN)
+        .hasMessageContaining("Unknown key: connector.apiCalls[0].element");
+
+    verifyNoChange();
+  }
+
+  @Test
   void findByIdOrThrow_whenUseCaseDoesNotExist_throwsResourceNotFound() {
     UUID unknownId = UUID.fromString("99999999-9999-4000-8000-000000000009");
     when(useCaseRepository.findById(unknownId)).thenReturn(Optional.empty());
@@ -1157,6 +1235,19 @@ class UseCaseServiceTest {
     document.put("columns", List.of("tree_id", "species"));
     document.put("user", "trees");
     document.put("password", "secret");
+    return member(PackageMemberKind.DATASOURCE, SOURCE_URN, null, null, document);
+  }
+
+  /** An HTTP Data source document with one API call, as a package carries it. */
+  private static PackageMemberInputDTO httpSource(Map<String, Object> apiCall) {
+    Map<String, Object> document = new LinkedHashMap<>();
+    document.put("id", SOURCE_URN);
+    document.put(TITLE, "Tree service");
+    document.put("description", "Reads the trees from the service of the city");
+    document.put("connectionType", "http");
+    document.put("element", FOREIGN_URN);
+    document.put("baseUrl", "https://trees.example.org/v1");
+    document.put("apiCalls", List.of(apiCall));
     return member(PackageMemberKind.DATASOURCE, SOURCE_URN, null, null, document);
   }
 

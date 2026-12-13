@@ -10,6 +10,7 @@ import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.UseCase;
+import de.civitascore.portal.model.input.PackageManifestInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
@@ -301,6 +302,49 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
         post(request(PACKAGE_ID, member("Tree cadastre", treeModel()), dashboard));
 
     assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(useCaseRepository.count()).isZero();
+    assertThat(dataStructureRepository.count()).isEqualTo(structures);
+  }
+
+  @Test
+  @DisplayName("POST refuses a package with a member that is null")
+  void install_whenMemberIsNull_returnsBadRequestAndCreatesNothing() {
+    long structures = dataStructureRepository.count();
+    // Built by hand, because request() reads each member.
+    List<Object> members = new ArrayList<>();
+    members.add(member("Tree cadastre", treeModel()));
+    members.add(null);
+
+    ResponseEntity<String> refused =
+        post(Map.of("package", Map.of("id", PACKAGE_ID, "version", "1.0.0", "members", members)));
+
+    assertThat(refused.getStatusCode())
+        .as("%s", refused.getBody())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(useCaseRepository.count()).isZero();
+    assertThat(dataStructureRepository.count()).isEqualTo(structures);
+  }
+
+  @Test
+  @DisplayName("POST refuses a package with more members than the limit")
+  void install_whenPackageHasTooManyMembers_returnsBadRequestAndCreatesNothing() {
+    long structures = dataStructureRepository.count();
+    // Each member has its own identity, so that only the limit can refuse the package.
+    List<Map<String, Object>> members = new ArrayList<>();
+    for (int index = 0; index <= PackageManifestInputDTO.MAX_MEMBERS; index++) {
+      String urn = "urn:core:standard:test:datastructure:environment:tree:t%09d".formatted(index);
+      members.add(
+          member("datastructure", urn, "Tree " + index, "One tree", Map.of("type", "object")));
+    }
+
+    ResponseEntity<String> refused =
+        post(Map.of("package", Map.of("id", PACKAGE_ID, "version", "1.0.0", "members", members)));
+
+    assertThat(refused.getStatusCode())
+        .as("%s", refused.getBody())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(refused.getBody())
+        .contains("must not have more than " + PackageManifestInputDTO.MAX_MEMBERS);
     assertThat(useCaseRepository.count()).isZero();
     assertThat(dataStructureRepository.count()).isEqualTo(structures);
   }
