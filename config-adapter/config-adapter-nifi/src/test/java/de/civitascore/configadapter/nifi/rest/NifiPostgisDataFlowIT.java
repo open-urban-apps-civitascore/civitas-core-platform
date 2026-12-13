@@ -13,6 +13,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import de.civitascore.configadapter.model.dataset.Datasource;
 import de.civitascore.configadapter.nifi.credentials.CredentialResolver;
 import de.civitascore.configadapter.nifi.flow.DeploymentPlan;
@@ -23,6 +24,7 @@ import de.civitascore.configadapter.nifi.flow.PipelineDeploymentRequest;
 import de.civitascore.configadapter.nifi.flow.PlatformSinkConfig;
 import de.civitascore.configadapter.nifi.flow.SqlSourceProbe;
 import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkSpec;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.testsupport.TestContainerImages;
 import java.io.File;
 import java.math.BigDecimal;
@@ -82,6 +84,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
   private static final String CHAINED_FANOUT_TOPIC = "civitas/it/postgis-fanout-chained";
   private static final String GEO_TOPIC = "civitas/it/postgis-geo";
   private static final String GEO_25832_TOPIC = "civitas/it/postgis-geo-25832";
+  private static final String GEOJSON_TOPIC = "civitas/it/postgis-geojson";
+  private static final String FAILED_RECORD_TOPIC = "civitas/it/postgis-failed-record";
   private static final String NUMERIC_TOPIC = "civitas/it/postgis-numeric";
   private static final String TEMPORAL_TOPIC = "civitas/it/postgis-temporal";
   private static final String CONVERTED_TOPIC = "civitas/it/postgis-converted";
@@ -1023,6 +1027,86 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
     }
   }
 
+  @Test
+  void aGeoJsonPolygonCopiedFromTheSourceLandsInAGeometryColumn() throws Exception {
+    deployAndPublishOnce(
+        "ds-pg-geojson-it",
+        "pg-geojson-it",
+        GEOJSON_TOPIC,
+        fanoutGraph(),
+        fanoutMappings("{ \"$.stationid\": \"$.stationid\", \"$.area\": \"$.zone\" }"),
+        new PostgisSinkSpec("geojson_observation"),
+        """
+        {"stationid": "S30", "zone": {"type": "Polygon", "coordinates":
+          [[[7.641, 51.952], [7.646, 51.952], [7.646, 51.951], [7.641, 51.952]]]}}
+        """,
+        publisher -> rowCount("geojson_observation", "true") > 0);
+
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                "SELECT ST_AsText(area) AS wkt, ST_SRID(area) AS srid FROM geojson_observation")) {
+      rs.next();
+      assertEquals(
+          "POLYGON((7.641 51.952,7.646 51.952,7.646 51.951,7.641 51.952))", rs.getString("wkt"));
+      assertEquals(4326, rs.getInt("srid"));
+    }
+  }
+
+  /**
+   * Without this test a record that fails its Mapping could hold back the valid records of its
+   * batch, or be dropped without a trace in the NiFi log.
+   */
+  @Test
+  void aRecordThatFailsItsMappingReachesTheErrorSinkAndTheRestOfTheBatchIsWritten()
+      throws Exception {
+    deployAndPublishOnce(
+        "ds-pg-failed-record-it",
+        "pg-failed-record-it",
+        FAILED_RECORD_TOPIC,
+        fanoutGraph(),
+        fanoutMappings(
+            """
+            { "$.stationid": "$.stationid", "$.count": { "op": "toInt", "input": "$.count" } }
+            """),
+        new PostgisSinkSpec("failed_record_observation"),
+        """
+        [{"stationid": "S31", "count": "1"}, {"stationid": "S32", "count": "many"},
+         {"stationid": "S33", "count": 3}]
+        """,
+        publisher ->
+            errorSinkLogged(
+                JsltMappingCompiler.FAILURE_ATTRIBUTE
+                    + "=toInt failed for target '$.count': the value is not a number"));
+
+    settleBeforeCounting();
+    assertEquals(List.of("S31=1", "S33=3"), failedRecordRows());
+  }
+
+  private static List<String> failedRecordRows() throws Exception {
+    List<String> rows = new ArrayList<>();
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                "SELECT stationid, count FROM failed_record_observation ORDER BY stationid")) {
+      while (rs.next()) {
+        rows.add(rs.getString("stationid") + "=" + rs.getObject("count"));
+      }
+    }
+    return rows;
+  }
+
+  private static boolean errorSinkLogged(String reason) throws Exception {
+    for (JsonNode entry : client.readBulletins()) {
+      if (entry.path("bulletin").path("message").asText().contains(reason)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Asserts the geoPoint landed in the 25832 column with the column SRID stamped onto it. */
   private boolean geometry25832RowLanded() throws Exception {
     try (Connection c = dbConnection();
@@ -1336,6 +1420,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
               + " ('true', 'false') THEN reading::boolean END) STORED)");
       st.execute("CREATE TABLE geo_observation (stationid text, geom geometry(Point,4326))");
       st.execute("CREATE TABLE geo_observation_25832 (stationid text, geom geometry(Point,25832))");
+      st.execute("CREATE TABLE geojson_observation (stationid text, area geometry(Polygon,4326))");
+      st.execute("CREATE TABLE failed_record_observation (stationid text, count integer)");
     }
   }
 

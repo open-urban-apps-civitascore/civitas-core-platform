@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -281,14 +282,15 @@ class JsltMappingCompilerTest {
                 .asText()));
   }
 
-  @Test
-  void writesNoGeoJsonPointWhenACoordinateIsMissing() throws Exception {
+  @ParameterizedTest
+  @EnumSource(GeometryEncoding.class)
+  void writesNoGeoPointWhenACoordinateIsMissing(GeometryEncoding encoding) throws Exception {
     String fields =
         """
         {"$.geo": {"op": "geoPoint", "lon": "$.lon", "lat": "$.lat"}}
         """;
 
-    JsonNode rows = apply(compile(null, fields, GeometryEncoding.GEOJSON), "{\"lon\": 7.62}");
+    JsonNode rows = apply(compile(null, fields, encoding), "{\"lon\": 7.62}");
 
     assertTrue(rows.get(0).get("geo").isNull(), rows.toString());
   }
@@ -466,6 +468,144 @@ class JsltMappingCompilerTest {
     assertEquals(
         "[{\"out\":\"text\"}]",
         run(schema, "{\"$.out\": \"$.v\"}", "{\"v\": \"text\"}").toString());
+  }
+
+  /**
+   * Without this test, resolving {@code $ref} in the adapter could recurse without end on a Data
+   * structure that references itself.
+   */
+  @Test
+  void copiesAFieldThatReferencesItsOwnDataStructureWhole() throws Exception {
+    String schema =
+        """
+        {"type": "object", "properties": {
+          "stationId": {"type": "string"},
+          "parent": {"$ref": "urn:core:platform:civitas:element:common:station:1.0.0"}},
+         "$defs": {"Station": {
+           "$id": "urn:core:platform:civitas:element:common:station",
+           "type": "object", "properties": {
+             "stationId": {"type": "string"},
+             "parent": {"$ref": "urn:core:platform:civitas:element:common:station:1.0.0"}}}}}
+        """;
+    String record =
+        """
+        {"stationId": "A", "parent": {"stationId": "B", "parent": {"stationId": "C"}}}
+        """;
+
+    assertEquals(
+        MAPPER.readTree("[" + record + "]"),
+        run(schema, "{\"$.stationId\": \"$.stationId\", \"$.parent\": \"$.parent\"}", record));
+  }
+
+  @Test
+  void copiesAFieldWhoseNameHoldsASpaceBracketsAndAUnit() throws Exception {
+    assertEquals(
+        "[{\"temperature\":21.5}]",
+        run(null, "{\"$.temperature\": \"$.Messwert (°C)\"}", "{\"Messwert (°C)\": 21.5}")
+            .toString());
+  }
+
+  @Test
+  void anElementWithoutTheFieldGetsNoValueFromTheParentField() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.status": "$.readings[].status", "$.value": "$.readings[].value"}
+            """,
+            """
+            {"status": "maintenance", "readings": [{"value": 1, "status": "ok"}, {"value": 2}]}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"status": "ok", "value": 1}, {"status": null, "value": 2}]
+            """),
+        rows);
+  }
+
+  @Test
+  void aRuleOnOneChildOfACopiedObjectReplacesOnlyThatChild() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.address": "$.address",
+             "$.address.street": {"op": "concat", "separator": " ",
+                                  "inputs": ["$.address.street", "$.address.houseNumber"]}}
+            """,
+            """
+            {"address": {"city": "Münster", "street": "Domplatz", "houseNumber": "1"}}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"address": {"city": "Münster", "street": "Domplatz 1", "houseNumber": "1"}}]
+            """),
+        rows);
+  }
+
+  @Test
+  void buildsNestedTargetArraysFromTheElementsOfTheirOwnParent() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.stations[].id": "$.stations[].stationId",
+             "$.stations[].measurements[].val": "$.stations[].readings[].value",
+             "$.stations[].measurements[].time": {"op": "concat", "separator": "", "inputs": [
+               {"op": "const", "value": "at:", "valueType": "String"},
+               "$.stations[].readings[].ts"]}}
+            """,
+            """
+            {"stations": [
+              {"stationId": "A", "readings": [{"ts": "10:00", "value": 1}, {"ts": "10:05", "value": 2}]},
+              {"stationId": "B", "readings": [{"ts": "11:00", "value": 3}]}]}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"stations": [
+              {"id": "A", "measurements": [{"val": 1, "time": "at:10:00"}, {"val": 2, "time": "at:10:05"}]},
+              {"id": "B", "measurements": [{"val": 3, "time": "at:11:00"}]}]}]
+            """),
+        rows);
+  }
+
+  @Test
+  void copiesTheWholeRecordWithoutTheFieldsTheDataStructureOmits() throws Exception {
+    JsonNode rows =
+        run(
+            READINGS_SCHEMA,
+            "{\"$\": \"$\"}",
+            """
+            {"stationId": "A", "owner": "Max Mustermann", "address": {"city": "Münster", "secret": "x"}}
+            """);
+
+    assertEquals(
+        MAPPER.readTree(
+            """
+            [{"stationId": "A", "address": {"city": "Münster"},
+              "readings": null, "pm2.5": null, "tags": null}]
+            """),
+        rows);
+  }
+
+  @Test
+  void readsADateTimeTextInEpochMode() throws Exception {
+    JsonNode rows =
+        run(
+            null,
+            """
+            {"$.at": {"op": "toDateTime", "inputType": "epoch", "unit": "milliseconds",
+                      "input": "$.v"}}
+            """,
+            "{\"v\": \"2026-11-16T10:30:00+01:00\"}");
+
+    assertEquals("2026-11-16T09:30:00.000Z", rows.get(0).get("at").asText());
   }
 
   @Test
