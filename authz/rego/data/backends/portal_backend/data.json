@@ -254,7 +254,8 @@
     "/v1/use-cases": {
       "_collection": true,
       "GET": "USECASE_READ",
-      "POST": ["USECASE_CREATE", "DATASTRUCTURE_CREATE", "DATASTRUCTURE_UPDATE", "DATASOURCE_CREATE", "DATASET_CREATE", "DATASET_UPDATE"]
+      "POST": ["USECASE_CREATE", "DATASTRUCTURE_CREATE", "DATASTRUCTURE_UPDATE", "DATASOURCE_CREATE", "DATASET_CREATE", "DATASET_UPDATE"],
+      "_facts_rules": {"POST": "use_case_install"}
     },
     "/v1/use-cases/{id}": {
       "GET": "USECASE_READ",

@@ -1,5 +1,5 @@
-# Decisions that depend on request facts: dataset create, dataset pool move and data source
-# Datapool Scope. Each case runs the full decision (main.rego) with one persona, the facts the
+# Decisions that depend on request facts: dataset create, dataset pool move, data source
+# Datapool Scope and use case install. Each case runs the full decision (main.rego) with one persona, the facts the
 # gateway would send, and the stored state the AuthZ Repository returns for the dataset.
 
 package civitas.authz.facts_rules_test
@@ -678,5 +678,54 @@ test_datastructure_from_version_ignores_bad_header if {
 	every bad in bad_headers {
 		result := decide({"ctx": user([on(structure_steward, "TENANT", null)]), "header": bad.header, "method": "POST", "path": from_version_path})
 		result.allow == true
+	}
+}
+
+# =============================================================================
+# USE CASE INSTALL
+# =============================================================================
+
+# The route permissions of POST /v1/use-cases. A use case has no scope, so only a tenant-wide grant
+# gives them (endpoint_coverage_test). The rule adds DATAPOOL_READ on the body's pool.
+installer := ["USECASE_CREATE", "DATASTRUCTURE_CREATE", "DATASTRUCTURE_UPDATE", "DATASOURCE_CREATE", "DATASET_CREATE", "DATASET_UPDATE"]
+
+tenant_installer := user([on(array.concat(installer, ["DATAPOOL_READ"]), "TENANT", null)])
+
+installer_without_pool_read := user([on(installer, "TENANT", null)])
+
+installer_reading_b := user([on(installer, "TENANT", null), on(["DATAPOOL_READ"], "DATAPOOL", pool_b)])
+
+install_allow := [
+	{"name": "installer reading B installs into B", "ctx": installer_reading_b, "facts": {"/datapoolId": pool_b}},
+	{"name": "tenant installer installs into any pool", "ctx": tenant_installer, "facts": {"/datapoolId": pool_a}},
+	{"name": "installer without DATAPOOL_READ, explicit null", "ctx": installer_without_pool_read, "facts": {"/datapoolId": null}},
+	{"name": "installer without DATAPOOL_READ, field absent", "ctx": installer_without_pool_read, "facts": {}},
+]
+
+install_deny := [
+	{"name": "installer reading B installs into A", "ctx": installer_reading_b, "facts": {"/datapoolId": pool_a}},
+	{"name": "installer without DATAPOOL_READ installs into a pool", "ctx": installer_without_pool_read, "facts": {"/datapoolId": pool_a}},
+	{"name": "pool id is not a UUID", "ctx": tenant_installer, "facts": {"/datapoolId": "pool-a"}},
+]
+
+test_use_case_install_allow if {
+	every case in install_allow {
+		result := decide(object.union(case, {"method": "POST", "path": "/v1/use-cases"}))
+		result.allow == true
+		result.reason == "permission_granted"
+	}
+}
+
+test_use_case_install_deny if {
+	every case in install_deny {
+		result := decide(object.union(case, {"method": "POST", "path": "/v1/use-cases"}))
+		denied(result)
+	}
+}
+
+test_use_case_install_bad_header_denies if {
+	every bad in bad_headers {
+		result := decide({"ctx": tenant_installer, "header": bad.header, "method": "POST", "path": "/v1/use-cases"})
+		denied(result)
 	}
 }

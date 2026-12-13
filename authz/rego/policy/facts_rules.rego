@@ -57,6 +57,11 @@ satisfied if {
 	datastructure_create_from_version
 }
 
+satisfied if {
+	rule_name == "use_case_install"
+	use_case_install
+}
+
 # =============================================================================
 # DATASET IN A DATA POOL
 # =============================================================================
@@ -191,6 +196,33 @@ datasource_api_call_structures if {
 # POST /v1/datastructures does. The rule reads no fact.
 
 datastructure_create_from_version if permission_eval.holds_tenant_wide("DATASTRUCTURE_CREATE")
+
+# =============================================================================
+# USE CASE INSTALL
+# =============================================================================
+# POST /v1/use-cases installs a package into the body's pool. The install creates the Datasets of
+# the package in that pool, as POST /v1/datasets does, and Data sources whose Datapool Scope names
+# only that pool, as POST /v1/datasources does. So the caller needs DATASET_CREATE and
+# DATAPOOL_READ on the pool. A use case has no scope, so the route permissions need a tenant-wide
+# grant, and DATASET_CREATE always holds on the pool today: DATAPOOL_READ is the condition that
+# counts. The backend refuses Data sources and Datasets without a pool, so a null or absent pool
+# adds no condition.
+#
+# The Data sources read the data structure versions that the install creates in the same request.
+# OPA cannot see these ids. The backend vouches for them and for the pool that this rule checked
+# (UseCaseService, RequestFactsVerifier.withVouchedIds).
+
+use_case_install if {
+	request_facts.ok
+	request_facts.value_or_null("/datapoolId") == null
+}
+
+use_case_install if {
+	pool_id := request_facts.value("/datapoolId")
+	request_facts.is_uuid(pool_id)
+	holds_on_pool("DATASET_CREATE", pool_id)
+	holds_on_pool("DATAPOOL_READ", pool_id)
+}
 
 # =============================================================================
 # HELPERS

@@ -252,6 +252,67 @@ class RequestFactsVerifierTest {
   }
 
   @Nested
+  @DisplayName("withVouchedIds")
+  class WithVouchedIds {
+
+    @Test
+    @DisplayName("accepts vouched ids without facts inside the action")
+    void vouchedInside() {
+      RequestFactsVerifier verifier = verifierWith(null);
+
+      assertThatCode(() ->
+              verifier.withVouchedIds(
+                  Set.of(POOL_A, POOL_B),
+                  () -> {
+                    verifier.requireUuidOrUnchanged("/id", POOL_A, null);
+                    verifier.requireUuidsOrUnchanged("/ids", List.of(POOL_A, POOL_B), Set.of());
+                    return null;
+                  }))
+          .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("reads the facts when one id is not vouched for")
+    void notAllVouched() {
+      RequestFactsVerifier verifier = verifierWith(ok(Map.of()));
+
+      assertThatThrownBy(() ->
+              verifier.withVouchedIds(
+                  Set.of(POOL_A),
+                  () -> {
+                    verifier.requireUuidsOrUnchanged("/ids", List.of(POOL_A, POOL_B), Set.of());
+                    return null;
+                  }))
+          .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("vouches for nothing after the action")
+    void notAfter() {
+      RequestFactsVerifier verifier = verifierWith(ok(Map.of()));
+      verifier.withVouchedIds(Set.of(POOL_A), () -> null);
+
+      assertThatThrownBy(() -> verifier.requireUuidOrUnchanged("/id", POOL_A, null))
+          .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("does not vouch for null")
+    void notNull() {
+      RequestFactsVerifier verifier = verifierWith(ok(facts("/datapoolId", POOL_A.toString())));
+
+      assertThatThrownBy(() ->
+              verifier.withVouchedIds(
+                  Set.of(POOL_B),
+                  () -> {
+                    verifier.requireUuid("/datapoolId", null);
+                    return null;
+                  }))
+          .isInstanceOf(AccessDeniedException.class);
+    }
+  }
+
+  @Nested
   @DisplayName("an unusable header")
   class UnusableHeader {
 

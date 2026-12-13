@@ -439,6 +439,21 @@ mock_send_installer_without_dataset_create(_) := {"status_code": 200, "body": mo
 mock_send_installer_without_dataset_update(_) := {"status_code": 200, "body": mock_http.user_with_permissions(installer_permissions_without("DATASET_UPDATE"))}
 mock_send_pool_installer(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(installer_permissions, "DATAPOOL", "pool-1")}
 
+# POST /v1/use-cases with the facts header of a body without a Data pool, as the gateway sets it.
+# The facts rule use_case_install then adds no condition, so these tests show the route
+# permissions alone. facts_rules_test shows the rule.
+install_request := {
+	"request": {
+		"method": "POST",
+		"path": "/v1/use-cases",
+		"headers": {
+			"x-userinfo": mock_http.encode_userinfo("test-user"),
+			"x-civitas-request-facts": mock_http.encode_facts({}),
+		},
+	},
+	"service": {"name": "portal-backend"},
+}
+
 test_use_case_read_allowed_with_tenant_grant if {
 	result := authz.decision with http.send as mock_send_use_case_reader
 		with data.config as mock_http.mock_config
@@ -451,7 +466,7 @@ test_use_case_read_allowed_with_tenant_grant if {
 test_install_allowed_with_all_required_permissions if {
 	result := authz.decision with http.send as mock_send_installer
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == true
 	result.reason == "permission_granted"
 	result.required_permissions == {permission | some permission in installer_permissions}
@@ -461,7 +476,7 @@ test_install_allowed_with_all_required_permissions if {
 test_install_denied_without_datastructure_create if {
 	result := authz.decision with http.send as mock_send_installer_without_datastructure_create
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
@@ -470,7 +485,7 @@ test_install_denied_without_datastructure_create if {
 test_install_denied_without_datastructure_update if {
 	result := authz.decision with http.send as mock_send_installer_without_datastructure_update
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
@@ -479,7 +494,7 @@ test_install_denied_without_datastructure_update if {
 test_install_denied_without_use_case_create if {
 	result := authz.decision with http.send as mock_send_installer_without_use_case_create
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
@@ -488,7 +503,7 @@ test_install_denied_without_use_case_create if {
 test_install_denied_without_datasource_create if {
 	result := authz.decision with http.send as mock_send_installer_without_datasource_create
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
@@ -497,7 +512,7 @@ test_install_denied_without_datasource_create if {
 test_install_denied_without_dataset_create if {
 	result := authz.decision with http.send as mock_send_installer_without_dataset_create
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
@@ -507,7 +522,7 @@ test_install_denied_without_dataset_create if {
 test_install_denied_without_dataset_update if {
 	result := authz.decision with http.send as mock_send_installer_without_dataset_update
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
@@ -516,7 +531,7 @@ test_install_denied_without_dataset_update if {
 test_install_denied_with_pool_grant if {
 	result := authz.decision with http.send as mock_send_pool_installer
 		with data.config as mock_http.mock_config
-		with input as portal_request("POST", "/v1/use-cases")
+		with input as install_request
 	result.allow == false
 	result.reason == "permission_denied"
 }
