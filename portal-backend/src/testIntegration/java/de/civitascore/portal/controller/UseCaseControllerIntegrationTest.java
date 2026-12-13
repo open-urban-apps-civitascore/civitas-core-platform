@@ -11,6 +11,7 @@ import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.UseCase;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.UseCaseRepository;
@@ -36,6 +37,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -122,7 +124,9 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private UseCaseRepository useCaseRepository;
   @Autowired private DataStructureRepository dataStructureRepository;
   @Autowired private DataSourceRepository dataSourceRepository;
+  @Autowired private DataSetRepository dataSetRepository;
   @Autowired private ModelRegistryGateway registry;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @AfterEach
   void cleanup() {
@@ -408,6 +412,54 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(refused.getBody()).contains("connector.client_id");
     assertThat(useCaseRepository.count()).isZero();
     assertThat(dataStructureRepository.count()).isEqualTo(structures);
+  }
+
+  @Test
+  @DisplayName("POST keeps nothing of an install that fails after its first changes")
+  void install_whenAMemberFailsAfterTheFirstChanges_returnsBadRequestAndKeepsNothing() {
+    DataPool pool = portalData.dataPool();
+    long structures = dataStructureRepository.count();
+    long sources = dataSourceRepository.count();
+    long dataSets = dataSetRepository.count();
+    long artifacts = registryArtifacts();
+
+    // An OWS API needs a PostGIS Data sink, which this package does not have. The install finds
+    // this only after it created the Data structure, the Data source and the Dataset. If
+    // PackagePreparer checks this rule before the first change, this test needs another member
+    // that fails late.
+    ResponseEntity<String> refused =
+        post(
+            request(
+                pool.getId(),
+                PACKAGE_ID,
+                member("Tree cadastre", treeModel()),
+                sqlSource(),
+                dataSet(),
+                treeMap()));
+
+    assertThat(refused.getStatusCode())
+        .as("%s", refused.getBody())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(refused.getBody()).contains("OWS");
+    assertThat(useCaseRepository.count()).isZero();
+    assertThat(dataStructureRepository.count()).isEqualTo(structures);
+    assertThat(dataSourceRepository.count()).isEqualTo(sources);
+    assertThat(dataSetRepository.count()).isEqualTo(dataSets);
+    assertThat(registryArtifacts()).isEqualTo(artifacts);
+
+    ResponseEntity<String> corrected =
+        post(
+            request(
+                pool.getId(),
+                PACKAGE_ID,
+                member("Tree cadastre", treeModel()),
+                sqlSource(),
+                dataSet(),
+                customTreeApi()));
+
+    assertThat(corrected.getStatusCode())
+        .as("%s", corrected.getBody())
+        .isEqualTo(HttpStatus.CREATED);
   }
 
   @Test
@@ -1139,6 +1191,14 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   /** The document that the registry keeps for the version of a line. */
   private Map<String, Object> storedContent(JsonNode line) {
     return registry.fetchPayload(line.get("versionedUrn").asString()).orElseThrow().content();
+  }
+
+  /**
+   * The number of artifacts in the tables of the registry. After a failed install the test knows no
+   * URN of what the install created, so it compares the numbers before and after.
+   */
+  private long registryArtifacts() {
+    return jdbcTemplate.queryForObject("select count(*) from model_forge.artifact", Long.class);
   }
 
   @SuppressWarnings("unchecked")
