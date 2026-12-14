@@ -74,15 +74,10 @@ public final class MappingNodeType implements TransformNodeType {
       return compileForFrost(mappingConfigs, sink, sinkSpec, artifacts);
     }
     List<CompiledTransform> units = new ArrayList<>();
-    // Each node compiles in isolation, against the paths it was authored with: nothing here derives
-    // the shape its predecessor emits. So a second node deriving its own fan-out is blind to one an
-    // earlier node already applied, and its fan-out reads an array the record has lost. That shape
-    // is unreachable while both nodes declare structure URNs — a node that fans out has no array
-    // target, so its declared target is flat and the handover rule forces the next node's source
-    // to be that flat structure — but nothing enforces it on the undeclared path. It fails loudly
-    // there (the empty fan-out routes the record to the failure route), so it is left to the
-    // chain-shape refactoring rather than papered over with a third rule saying what two already
-    // imply.
+    // A node compiles against its own source paths, not against the shape its predecessor emits,
+    // so a later fan-out can read an array that an earlier node removed. When the later node
+    // declares its source Data structure, the compiler rejects a path that the structure does not
+    // declare; otherwise the fan-out finds no element and the record goes to the error sink.
     int last = mappingConfigs.size() - 1;
     for (int i = 0; i <= last; i++) {
       MappingConfig config = mappingConfigs.get(i);

@@ -20,7 +20,7 @@
         <wiremock.version>3.13.2</wiremock.version>
         <archunit.version>1.5.1</archunit.version>
         <paho.version>1.2.5</paho.version>
-        <!-- Must track the NiFi version the flows are deployed to (apache/nifi:2.9.0), so the tests
+        <!-- Must track the NiFi version the flows are deployed to (apache/nifi:2.13.0), so the tests
              parse RecordPath and Expression Language with the same grammar that runs them. -->
         <nifi.version>2.13.0</nifi.version>
     </properties>
@@ -70,7 +70,7 @@
         <dependency>
             <groupId>com.schibsted.spt.data</groupId>
             <artifactId>jslt</artifactId>
-            <version>0.1.14</version>
+            <version>0.1.15</version>
             <scope>test</scope>
         </dependency>
 

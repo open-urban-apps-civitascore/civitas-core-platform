@@ -11,11 +11,6 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
-import de.civitascore.configadapter.nifi.mapping.ValueNode.ConcatNode;
-import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
-import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
-import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
-import de.civitascore.configadapter.nifi.mapping.ValueNode.GeoPointNode;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -88,8 +83,7 @@ public record ForkPlan(List<String> forkedArray) {
   }
 
   /**
-   * The innermost of several array contexts, which must all lie on one hierarchical line — the
-   * outer levels then ride along as parent fields.
+   * The innermost of several array contexts, which must all lie on one hierarchical line.
    *
    * @param contexts each array context mapped to the target field of the rule that introduced it
    */
@@ -124,43 +118,17 @@ public record ForkPlan(List<String> forkedArray) {
    * @param rule the rule's value node; a rule with no source at all (a literal) reads no element
    */
   public boolean readsAnElement(ValueNode rule) {
-    return switch (rule) {
-      case CopyNode copy -> {
-        try {
-          yield isBelow(JsonPaths.parse(copy.sourcePath()), forkedArray);
-        } catch (IllegalArgumentException malformed) {
-          // Left for the compiler to reject with its own message rather than second-guessed here.
-          yield false;
-        }
-      }
-      case ConstNode ignored -> false;
-      case ConcatNode concat -> concat.inputs().stream().anyMatch(this::readsAnElement);
-      case ConvertNode convert -> readsAnElement(convert.input());
-      case GeoPointNode geoPoint ->
-          readsAnElement(geoPoint.lon()) || readsAnElement(geoPoint.lat());
-    };
+    return rule.sourcePaths().stream()
+        .anyMatch(path -> isBelow(JsonPaths.parse(path), forkedArray));
   }
 
   private static void collectArrayContexts(
       String targetPath, ValueNode node, Map<List<String>, String> contexts)
       throws FatalAdapterException {
-    switch (node) {
-      case CopyNode copy -> {
-        JsonPaths.ParsedPath path = parse(copy.sourcePath());
-        if (path.hasArrayContext()) {
-          contexts.putIfAbsent(path.arrayContext(), targetPath);
-        }
-      }
-      case ConstNode ignored -> {}
-      case ConcatNode concat -> {
-        for (ValueNode input : concat.inputs()) {
-          collectArrayContexts(targetPath, input, contexts);
-        }
-      }
-      case ConvertNode convert -> collectArrayContexts(targetPath, convert.input(), contexts);
-      case GeoPointNode geoPoint -> {
-        collectArrayContexts(targetPath, geoPoint.lon(), contexts);
-        collectArrayContexts(targetPath, geoPoint.lat(), contexts);
+    for (String source : node.sourcePaths()) {
+      JsonPaths.ParsedPath path = parse(source);
+      if (path.hasArrayContext()) {
+        contexts.putIfAbsent(path.arrayContext(), targetPath);
       }
     }
   }

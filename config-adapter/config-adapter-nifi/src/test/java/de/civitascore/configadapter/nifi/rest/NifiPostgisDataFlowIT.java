@@ -864,8 +864,7 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
   @Test
   void secondMappingNodeSeesThePostForkRecordShape() throws Exception {
     // Two mapping nodes in sequence: the first forks, so the second one's paths must resolve
-    // against
-    // the already-forked (flat) record. A second fork would double the fan-out.
+    // against the already-forked (flat) record. A second fork would double the fan-out.
     Map<String, Object> graph =
         map(
             """

@@ -1419,7 +1419,8 @@ class FlowDeploymentPlannerTest {
               .snapshotJson();
       assertTrue(
           jslt(snapshot)
-              .contains("wkt-point(field($r, \"lon\", \"$.lon\"), field($r, \"lat\", \"$.lat\"))"));
+              .contains(
+                  "wkt-point(field($r, \"lon\", \"$.lon\"), field($r, \"lat\", \"$.lat\"), "));
     }
   }
 

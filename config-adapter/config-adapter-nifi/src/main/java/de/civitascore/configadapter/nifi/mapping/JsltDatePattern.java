@@ -35,9 +35,9 @@ record JsltDatePattern(String pattern, String local, String offset) {
    * Checks the pattern and splits off its offset.
    *
    * @throws FatalAdapterException {@code NIFI_MAPPING_ERROR} if the pattern uses a letter whose
-   *     meaning differs between the two formatters or that is not supported, a fraction other than
-   *     {@code SSS}, a two-digit year, an offset that does not end the pattern, or an unclosed
-   *     quote
+   *     meaning or count differs between the two formatters or that is not supported, a fraction
+   *     other than {@code SSS}, a two-digit year, an offset that does not end the pattern, or an
+   *     unclosed quote
    */
   static JsltDatePattern parse(String pattern) throws FatalAdapterException {
     String unquoted = unquoted(pattern);
@@ -84,15 +84,22 @@ record JsltDatePattern(String pattern, String local, String offset) {
     if (RESERVED.indexOf(c) >= 0 || (letter && LETTERS.indexOf(c) < 0)) {
       throw reject(pattern, "'" + c + "' is not supported");
     }
-    if (c == 'S' && count != 3) {
-      throw reject(pattern, "a fraction of a second must be 'SSS'");
+    String unsupportedCount = unsupportedCount(c, count);
+    if (unsupportedCount != null) {
+      throw reject(pattern, unsupportedCount);
     }
-    if (c == 'y' && count == 2) {
-      throw reject(pattern, "a two-digit year 'yy' is not supported");
-    }
-    if (c == 'X' && count > 3) {
-      throw reject(pattern, OFFSET_RULE);
-    }
+  }
+
+  /** Why the number of repetitions of a letter is not supported, or null when it is. */
+  private static String unsupportedCount(char c, int count) {
+    return switch (c) {
+      case 'S' -> count == 3 ? null : "a fraction of a second must be 'SSS'";
+      case 'y' -> count == 2 ? "a two-digit year 'yy' is not supported" : null;
+      case 'X' -> count > 3 ? OFFSET_RULE : null;
+      case 'G' -> count >= 4 ? "'GGGG' or longer is not supported" : null;
+      case 'M', 'E' -> count >= 5 ? "five or more '" + c + "' are not supported" : null;
+      default -> null;
+    };
   }
 
   private static String offsetRegex(int letters) {

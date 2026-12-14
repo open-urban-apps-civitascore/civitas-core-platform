@@ -39,7 +39,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Runs the generated expressions through the JSLT version that NiFi 2.12 bundles, parsed the way
+ * Runs the generated expressions through the JSLT version that NiFi 2.13 bundles, parsed the way
  * {@code JSLTTransformJSON} parses them with the fragment's result filter.
  */
 class JsltMappingCompilerTest {
@@ -209,8 +209,31 @@ class JsltMappingCompilerTest {
     JsltMapping mapping =
         compile(READINGS_SCHEMA, "{\"$.value\": \"$.readings[].value\"}", GeometryEncoding.WKT);
 
-    assertRecordFails(mapping, "{\"readings\": []}", "the array is empty or missing");
-    assertRecordFails(mapping, "{}", "the array is empty or missing");
+    assertRecordFails(mapping, "{\"readings\": []}", "no array on the path has an element");
+    assertRecordFails(mapping, "{}", "no array on the path has an element");
+  }
+
+  @Test
+  void rejectsAMappingWithoutRules() {
+    FatalAdapterException rejected = assertMappingError(() -> compile(null, "{}", WKT));
+
+    assertTrue(rejected.getMessage().contains("no rules"), rejected.getMessage());
+  }
+
+  /** Without this test a rule on a parent field is copied into the rule of each child again. */
+  @Test
+  void theExpressionGrowsLinearlyWithTheRulesBelowAParentRule() throws Exception {
+    assertTrue(parentWithChildRules(200) < 3 * parentWithChildRules(100));
+  }
+
+  private static int parentWithChildRules(int count) throws Exception {
+    var fields = MAPPER.createObjectNode();
+    var parent = fields.putObject("$.a").put("op", "concat");
+    for (int i = 0; i < count; i++) {
+      parent.withArray("inputs").add("$.f" + i);
+      fields.put("$.a.c" + i + ".g", "$.x");
+    }
+    return compile(null, fields.toString(), WKT).expression().length();
   }
 
   @Test
@@ -254,7 +277,7 @@ class JsltMappingCompilerTest {
     JsonNode expected =
         MAPPER.readTree(
             """
-            [{"count": 42, "at": "2026-11-16T10:30:00.000Z", "hour": "10:30",
+            [{"count": 42, "at": "2026-11-16T10:30:00.000Z", "hour": "09:30",
               "epoch": "2026-11-16T12:00:00.000Z", "label": "x y"}]
             """);
 
@@ -284,15 +307,19 @@ class JsltMappingCompilerTest {
 
   @ParameterizedTest
   @EnumSource(GeometryEncoding.class)
-  void writesNoGeoPointWhenACoordinateIsMissing(GeometryEncoding encoding) throws Exception {
-    String fields =
-        """
-        {"$.geo": {"op": "geoPoint", "lon": "$.lon", "lat": "$.lat"}}
-        """;
+  void writesNoGeoPointWithoutCoordinatesAndFailsTheRecordWithOnlyOne(GeometryEncoding encoding)
+      throws Exception {
+    JsltMapping mapping =
+        compile(
+            null,
+            "{\"$.geo\": {\"op\": \"geoPoint\", \"lon\": \"$.lon\", \"lat\": \"$.lat\"}}",
+            encoding);
 
-    JsonNode rows = apply(compile(null, fields, encoding), "{\"lon\": 7.62}");
+    JsonNode rows = apply(mapping, "{\"lon\": null}");
 
     assertTrue(rows.get(0).get("geo").isNull(), rows.toString());
+    assertRecordFails(
+        mapping, "{\"lon\": 7.62}", "geoPoint failed for target '$.geo': a coordinate is missing");
   }
 
   @Test
@@ -343,12 +370,80 @@ class JsltMappingCompilerTest {
   }
 
   /** The reason reaches the NiFi log, and the value can be personal data. */
-  @Test
-  void theFailureReasonDoesNotContainTheValue() throws Exception {
-    JsonNode rows = apply(compile(null, TO_INT_RULE, WKT), "{\"v\": \"Max Mustermann\"}");
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"op\": \"toInt\", \"input\": \"$.v\"}",
+        "{\"op\": \"toFloat\", \"input\": \"$.v\"}",
+        "{\"op\": \"toUuid\", \"input\": \"$.v\"}",
+        "{\"op\": \"toDate\", \"input\": \"$.v\", \"pattern\": \"dd.MM.yyyy\"}",
+        "{\"op\": \"toDateTime\", \"input\": \"$.v\", \"pattern\": \"dd.MM.yyyy HH:mm\"}",
+        "{\"op\": \"toDateTime\", \"input\": \"$.v\", \"inputType\": \"epoch\", \"unit\": \"seconds\"}",
+        "{\"op\": \"format\", \"input\": \"$.v\", \"pattern\": \"HH:mm\"}",
+        "\"$.v[].x\""
+      })
+  void theFailureReasonDoesNotContainTheValue(String rule) throws Exception {
+    JsonNode rows =
+        apply(compile(null, "{\"$.out\": " + rule + "}", WKT), "{\"v\": \"Max Mustermann\"}");
 
     String reason = rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText();
     assertTrue(!reason.contains("Mustermann"), reason);
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "2024-03-01T10:00:00.123Z      | HH:mm:ss.SSS             | 10:00:00.123",
+        "2024-03-01T10:00:00.1+02:00   | HH:mm:ss.SSSXXX          | 08:00:00.100Z",
+        "2024-03-01T10:00:00.123456Z   | HH:mm:ss.SSS             | 10:00:00.123",
+        "2024-03-01T10:00:00+02:00     | yyyy-MM-dd'T'HH:mm:ssXXX | 2024-03-01T08:00:00Z",
+        "2024-03-01T10:00:00           | HH:mm                    | 10:00"
+      })
+  void formatsTheInstantOfADateTimeText(String value, String pattern, String expected)
+      throws Exception {
+    JsonNode row =
+        run(
+            null,
+            dateRule("format", pattern),
+            MAPPER.createObjectNode().put("v", value).toString());
+
+    assertEquals(expected, row.get(0).get("out").asText());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"2024-03-01T10:00:00.123+23:59", "2024-03-01T10:00:00+19:00"})
+  void formatFailsTheRecordOnAnOffsetBeyondEighteenHours(String value) throws Exception {
+    assertRecordFails(
+        compile(null, dateRule("format", "HH:mm"), WKT),
+        MAPPER.createObjectNode().put("v", value).toString(),
+        "format failed for target '$.out': the value does not match the date pattern");
+  }
+
+  @Test
+  void anEpochToDateTimeKeepsTheFractionOfADateText() throws Exception {
+    String fields =
+        """
+        {"$.out": {"op": "toDateTime", "input": "$.v", "inputType": "epoch", "unit": "milliseconds"}}
+        """;
+
+    assertEquals(
+        "2024-03-01T04:30:00.123Z",
+        run(null, fields, "{\"v\": \"2024-03-01T10:00:00.123+05:30\"}").get(0).get("out").asText());
+  }
+
+  @Test
+  void formatKeepsTheMillisecondsOfAConvertedEpoch() throws Exception {
+    String fields =
+        """
+        {"$.out": {"op": "format", "pattern": "dd.MM.yyyy HH:mm:ss.SSS",
+                   "input": {"op": "toDateTime", "input": "$.v", "inputType": "epoch",
+                             "unit": "milliseconds"}}}
+        """;
+
+    assertEquals(
+        "01.03.2024 10:00:00.123",
+        run(null, fields, "{\"v\": 1709287200123}").get(0).get("out").asText());
   }
 
   /** Source data must not be able to fail a record or choose the text of the logged reason. */
@@ -750,7 +845,7 @@ class JsltMappingCompilerTest {
   }
 
   @Test
-  void failsTheRecordWhenAnInnerFanOutArrayIsEmptyOrMissing() throws Exception {
+  void anEmptyOrMissingInnerArrayYieldsNoRowForItsElementOnly() throws Exception {
     JsltMapping mapping =
         compile(
             null,
@@ -759,16 +854,19 @@ class JsltMappingCompilerTest {
             """,
             WKT);
 
+    assertEquals(
+        "[{\"station\":\"C\",\"value\":3}]",
+        apply(
+                mapping,
+                """
+                {"stations": [{"id": "A", "readings": []}, {"id": "B"},
+                              {"id": "C", "readings": [{"value": 3}]}]}
+                """)
+            .toString());
     assertRecordFails(
         mapping,
-        """
-        {"stations": [{"id": "A", "readings": []}, {"id": "B", "readings": [{"value": 3}]}]}
-        """,
-        "fan-out failed over source '$.stations[].readings[]': the array is empty or missing");
-    assertRecordFails(
-        mapping,
-        "{\"stations\": [{\"id\": \"A\"}]}",
-        "fan-out failed over source '$.stations[].readings[]': the array is empty or missing");
+        "{\"stations\": [{\"id\": \"A\", \"readings\": []}, {\"id\": \"B\"}]}",
+        "fan-out failed over source '$.stations[].readings[]': no array on the path has an element");
   }
 
   /** Without this test JSLT could read the table-row loop as an index on the fan-out rows. */
@@ -844,7 +942,10 @@ class JsltMappingCompilerTest {
         "toDateTime | yyyy-MM-dd'T'HH:mm:ss.S",
         "toDateTime | yyyy-MM-dd'T'HH:mm:ssXXX'Z'",
         "toDateTime | yyyy-MM-dd'T'HH:mm:ssZ",
-        "format     | dd.MM.uuuu"
+        "format     | dd.MM.uuuu",
+        "format     | dd MMMMM yyyy",
+        "format     | EEEEE",
+        "format     | GGGG"
       })
   void rejectsADatePatternThatJsltWouldReadDifferently(String op, String pattern) {
     FatalAdapterException rejected =
