@@ -30,7 +30,20 @@ public enum SagaType {
    * project) is deliberately kept so a later re-release reuses it. Best-effort execution, no
    * compensation.
    */
-  DATASET_UNRELEASE("dataset-unrelease");
+  DATASET_UNRELEASE("dataset-unrelease"),
+
+  /**
+   * Dashboard sync of an AVAILABLE dataset: PostGIS readable views (conditional) → Superset. Brings
+   * dashboards and dashboard rights to Superset without touching FROST, APISIX, GeoServer or the
+   * pipelines. No compensation.
+   */
+  DATASET_DASHBOARD_SYNC("dataset-dashboard-sync"),
+
+  /**
+   * Cleanup of the Superset objects of a deleted dataset, after the optional Superset step of its
+   * delete saga failed. No compensation.
+   */
+  DATASET_DASHBOARD_CLEANUP("dataset-dashboard-cleanup");
 
   private final String key;
 

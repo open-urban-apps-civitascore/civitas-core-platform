@@ -30,11 +30,11 @@ import org.apache.kafka.clients.admin.NewTopic;
 
 /**
  * In-process helper that runs the production saga stack — the Flowable orchestrator with real
- * FROST, APISIX, and PostGIS handlers — for E2E integration tests.
+ * FROST, APISIX and PostGIS handlers — for E2E integration tests.
  *
- * <p>The pipeline-engine step ({@code nifi}) and the GeoServer steps are stubbed with
- * always-success handlers: pipeline deployment awaits the new engine handler, and GeoServer
- * provisioning is covered by the config-adapter's own integration tests.
+ * <p>The pipeline-engine step ({@code nifi}), the GeoServer steps and the dashboard step are
+ * stubbed with always-success handlers: pipeline deployment awaits the new engine handler, and
+ * GeoServer and dashboard provisioning are covered by the config-adapter's own integration tests.
  */
 @Slf4j
 public class FlowableSagaTestHelper implements AutoCloseable {
@@ -107,6 +107,8 @@ public class FlowableSagaTestHelper implements AutoCloseable {
     handlers.put("frost", frostHandler);
     handlers.put("apisix", apisixHandler);
     handlers.put("postgis", postgisHandler);
+    // The config-adapter names the handler of the dashboard step after its engine.
+    handlers.put("superset", stubSuccess("superset"));
     handlers.put("geoserver", stubSuccess("geoserver"));
     handlers.put("nifi", stubSuccess("nifi"));
 

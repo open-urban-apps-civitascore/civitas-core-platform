@@ -144,6 +144,12 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
     }
 
     @Override
+    public String storeDashboard(String id, JsonNode dashboard, VersionAssignment assignment) {
+        return writeArtifact(id, RegistryMapping.TYPE_DASHBOARD, RegistryMapping.FORMAT_CORE_JSON,
+            RegistryMapping.CONTENT_TYPE_JSON, writeJson(dashboard), null, List.of(), assignment, null, null);
+    }
+
+    @Override
     public String storeDataSet(String urn, JsonNode manifest, VersionAssignment assignment) {
         return writeArtifact(UrnParser.logicalUrn(urn), RegistryMapping.TYPE_DATASET, RegistryMapping.FORMAT_CORE_JSON,
             RegistryMapping.CONTENT_TYPE_JSON, writeJson(manifest), null, ReferenceExtraction.dataSetRefs(manifest), assignment, null, null);
@@ -726,6 +732,53 @@ public class PostgresArtifactRegistryClient implements ArtifactRegistry {
                 }
             }
             return held;
+        });
+    }
+
+    @Override
+    public Map<String, JsonNode> fetchAll(Collection<String> urns) {
+        if (urns == null || urns.isEmpty()) {
+            return Map.of();
+        }
+        List<String> requested = urns.stream()
+            .filter(urn -> urn != null && !urn.isBlank())
+            .distinct()
+            .toList();
+        if (requested.isEmpty()) {
+            return Map.of();
+        }
+        List<String> pinnedVersions = requested.stream()
+            .map(UrnParser::versionFromUrn)
+            .filter(version -> version != null && !UrnParser.LATEST.equals(version))
+            .distinct()
+            .toList();
+        return read(() -> {
+            // logical URN -> version -> authored content, and the current version of each artifact
+            Map<String, Map<String, String>> contents = new HashMap<>();
+            Map<String, String> currentVersions = new HashMap<>();
+            List<String> logicals = requested.stream().map(UrnParser::logicalUrn).distinct().toList();
+            for (int from = 0; from < logicals.size(); from += EXISTENCE_BATCH_SIZE) {
+                List<String> batch =
+                    logicals.subList(from, Math.min(from + EXISTENCE_BATCH_SIZE, logicals.size()));
+                for (ArtifactVersionContent row : artifacts.findVersionContents(batch, pinnedVersions)) {
+                    currentVersions.put(row.logicalUrn(), row.currentVersion());
+                    contents.computeIfAbsent(row.logicalUrn(), urn -> new HashMap<>())
+                        .put(row.version(), row.contentJson());
+                }
+            }
+            Map<String, JsonNode> fetched = new LinkedHashMap<>();
+            for (String urn : requested) {
+                String logical = UrnParser.logicalUrn(urn);
+                String version = UrnParser.versionFromUrn(urn);
+                String target = (version == null || UrnParser.LATEST.equals(version))
+                    ? currentVersions.get(logical) : version;
+                String json = target == null
+                    ? null : contents.getOrDefault(logical, Map.of()).get(target);
+                if (json != null && !json.isBlank()) {
+                    fetched.put(urn, readJson(json));
+                }
+            }
+            return fetched;
         });
     }
 

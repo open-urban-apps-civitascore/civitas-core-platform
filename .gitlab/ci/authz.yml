@@ -48,10 +48,12 @@ test-authz-rego:
     # The NGSI-LD operations are shared with the tests of the ngsi-ld-guard plugin, the read
     # right on a dataset with the tests of the NGSI-LD config adapter.
     - opa test --timeout 30s policy lib providers test data ../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json cases/payload-read-cases.json -v || FAILED=1
+    # Coverage of all Rego files. It was 98.7 % (OPA 1.21.1 and 1.23.0) when the threshold was set.
+    # Only the JSON report goes to /dev/null; a value below the threshold is printed on stderr.
+    - opa test --timeout 30s policy lib providers test data ../../apisix-plugins/ngsi-ld-guard/t/operation-cases.json cases/payload-read-cases.json --coverage --threshold 98 > /dev/null || FAILED=1
     - test -z "$FAILED"
     - echo "Building OPA bundle (revision ${REVISION:-$CI_COMMIT_SHORT_SHA})..."
-    # Create bundle directory structure at /bundle (not /tmp/bundle) so that
-    # opa build embeds "bundle/" as prefix — matching the Dockerfile COPY paths.
+    # opa build archives paths relative to /bundle, matching the Dockerfile COPY paths.
     # Note: backends go at /bundle/backends/ (not data/backends/) because
     # OPA bundles treat data/ as a special prefix that conflicts with manifest roots
     - mkdir -p /bundle/backends

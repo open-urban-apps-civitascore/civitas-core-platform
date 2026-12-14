@@ -329,14 +329,20 @@ public class PortalTestDataFactory {
             .dataSetStatus(DataSetStatus.DRAFT)
             .openDataAccess(false);
     customizer.accept(builder);
-    return dataSetRepository.save(builder.build());
+    DataSet dataSet = dataSetRepository.save(builder.build());
+    ModelRegistryGateway.ModelPin manifest =
+        modelRegistryGateway.createDataSetManifest(
+            dataSet.getId(), dataSet.getName(), dataSet.getStaticName());
+    dataSet.setManifestLogicalUrn(manifest.logicalUrn());
+    return dataSetRepository.save(dataSet);
   }
 
   /** A dataset whose manifest the registry holds, so Mappings can be stored under it. */
   public DataSet dataSetWithManifest() {
     DataSet dataSet = dataSet();
     ModelRegistryGateway.ModelPin pin =
-        modelRegistryGateway.createDataSetManifest(dataSet.getId(), dataSet.getName());
+        modelRegistryGateway.createDataSetManifest(
+            dataSet.getId(), dataSet.getName(), dataSet.getStaticName());
     dataSet.setManifestLogicalUrn(pin.logicalUrn());
     return dataSetRepository.save(dataSet);
   }

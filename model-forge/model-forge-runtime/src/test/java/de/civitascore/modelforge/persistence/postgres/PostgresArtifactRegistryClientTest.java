@@ -17,6 +17,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -70,6 +71,15 @@ class PostgresArtifactRegistryClientTest {
         // letting it leak or collapsing it into an empty/"not found" result. An empty result here
         // would build a graph with no edges, and a dependency check over one objects to nothing.
         assertThatThrownBy(client::referenceEdgesByVersion)
+            .isInstanceOf(RegistryUnavailableException.class);
+    }
+
+    @Test
+    void fetchAll_storageOutage_surfacesAsRegistryUnavailableException() {
+        // A failed bulk read must not look like "none of these artifacts exist".
+        var client = clientWithFailingDb();
+        assertThatThrownBy(() -> client.fetchAll(List.of(
+                "urn:core:platform:civitas:dashboard:common:f51bac76-4d03-87ae-9d36-53de0b058bcc")))
             .isInstanceOf(RegistryUnavailableException.class);
     }
 

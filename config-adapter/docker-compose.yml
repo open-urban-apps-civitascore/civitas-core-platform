@@ -1,3 +1,6 @@
+include:
+  - path: ../dev-environment/postgres/docker-compose.yml
+
 services:
   kafka:
     image: confluentinc/cp-kafka:8.4.1@sha256:aacc720b6b59b90ca1e27676dc4524e45e1cf60ae23fe6a149c7958eac2af3f5
@@ -30,28 +33,13 @@ services:
     networks:
       - civitas-network
 
-  postgres:
-    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
-    container_name: keycloak-db
-    environment:
-      POSTGRES_DB: keycloak
-      POSTGRES_USER: keycloak
-      POSTGRES_PASSWORD: keycloak
-    ports:
-      - "5433:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres/init-flowable.sql:/docker-entrypoint-initdb.d/init-flowable.sql:ro
-    networks:
-      - civitas-network
-
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     container_name: keycloak
     command: start-dev
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_URL: jdbc:postgresql://postgis-dev-env:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: keycloak
       KEYCLOAK_ADMIN: admin
@@ -61,15 +49,15 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      - postgres
+      postgis-dev-env:
+        condition: service_healthy
     networks:
       - civitas-network
 
 networks:
   civitas-network:
     name: civitas-network
-    driver: bridge
+    external: true
 
 volumes:
-  postgres_data:
   kafka_kraft_data:

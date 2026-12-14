@@ -239,6 +239,26 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             .map(content -> new ArtifactView(artifactId, content));
     }
 
+    /** Reads all contents with one registry query, see {@link ArtifactRegistry#fetchAll}. */
+    @Override
+    public Map<ArtifactId, ArtifactView> getArtifacts(Collection<ArtifactId> artifactIds) {
+        if (artifactIds == null || artifactIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, JsonNode> contents = registry.fetchAll(artifactIds.stream()
+            .filter(Objects::nonNull)
+            .map(ArtifactId::value)
+            .toList());
+        Map<ArtifactId, ArtifactView> views = new LinkedHashMap<>();
+        for (ArtifactId artifactId : artifactIds) {
+            JsonNode content = artifactId == null ? null : contents.get(artifactId.value());
+            if (content != null) {
+                views.put(artifactId, new ArtifactView(artifactId, content));
+            }
+        }
+        return views;
+    }
+
     @Override
     public Optional<ArtifactView> getBundledView(SchemaViewQuery query) {
         var content = query.maxDepth() != null
@@ -628,6 +648,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case PIPELINE -> registerWritten(registry.storePipeline(urn, content, assignment), urn);
             case DATA_SOURCE -> registerWritten(registry.storeDataSource(urn, content, assignment), urn);
             case DATA_SINK -> registerWritten(registry.storeDataSink(urn, content, assignment), urn);
+            case DASHBOARD -> registerWritten(registry.storeDashboard(urn, content, assignment), urn);
             case DATA_SET -> registerWritten(registry.storeDataSet(urn, content, assignment), urn);
         };
         // Defensive fallback (a registry double may return nothing): the honest unversioned
@@ -674,6 +695,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case "mapping" -> ArtifactKind.MAPPING;
             case "datasource" -> ArtifactKind.DATA_SOURCE;
             case "datasink" -> ArtifactKind.DATA_SINK;
+            case "dashboard" -> ArtifactKind.DASHBOARD;
             case "datastructure" -> ArtifactKind.DATA_STRUCTURE;
             default -> null;
         };
@@ -687,6 +709,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case DATA_SINK -> "dataSinkRefs";
             case MAPPING -> "mappingRefs";
             case DATA_STRUCTURE -> "datastructureRefs";
+            case DASHBOARD -> "dashboardRefs";
             case DATA_SET, ELEMENT -> null;
         };
     }
@@ -733,7 +756,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
                 }
             }
             if (!present) {
-                requireOwnMapping(dataSetUrn, entry.getValue(), memberLogical);
+                requireOwnSingleDataSetMembership(dataSetUrn, entry.getValue(), memberLogical);
                 refs.add(memberLogical);
                 changed = true;
             }
@@ -745,12 +768,13 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     }
 
     /**
-     * A Mapping belongs to one Data Set — membership is the only condition that lets a caller read
-     * one, so a second link would grant that read. A Mapping that does not exist is refused in the
-     * same words, or the difference would tell a caller which URNs are taken.
+     * A Mapping or a Dashboard belongs to one Data Set — membership is the only condition that lets
+     * a caller read one, so a second link would grant that read. One that does not exist is refused
+     * in the same words, or the difference would tell a caller which URNs are taken.
      */
-    private void requireOwnMapping(String dataSetUrn, ArtifactKind kind, String memberLogical) {
-        if (kind != ArtifactKind.MAPPING) {
+    private void requireOwnSingleDataSetMembership(
+            String dataSetUrn, ArtifactKind kind, String memberLogical) {
+        if (kind != ArtifactKind.MAPPING && kind != ArtifactKind.DASHBOARD) {
             return;
         }
         String own = UrnParser.logicalUrn(dataSetUrn);
@@ -759,7 +783,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
                 .allMatch(holder -> own.equals(UrnParser.logicalUrn(holder)));
         if (!ours) {
             throw new ValidationFailedException(
-                "Mapping " + memberLogical + " is not a Mapping of this Data Set", List.of());
+                kind + " " + memberLogical + " is not owned by this Data Set", List.of());
         }
     }
 
@@ -979,6 +1003,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case DATA_SINK -> "datasink";
             case DATA_STRUCTURE -> "datastructure";
             case DATA_SET -> "dataset";
+            case DASHBOARD -> "dashboard";
             case ELEMENT -> "element";
         };
     }

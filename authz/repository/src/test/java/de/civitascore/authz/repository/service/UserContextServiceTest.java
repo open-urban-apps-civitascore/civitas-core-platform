@@ -165,6 +165,26 @@ class UserContextServiceTest {
     }
 
     @Test
+    @DisplayName("adds DATASET_DASHBOARD_READ to a role that only carries DATASET_DASHBOARD_UPDATE")
+    void getUserContext_dashboardUpdate_includesDashboardRead() {
+      User user = createUser();
+      Group group = createGroup("Test Group");
+      Role role = createRole("Dashboard Editor", RoleType.DATA);
+      Permission dashboardUpdate = createPermission("DATASET_DASHBOARD_UPDATE");
+      when(role.getPermissions()).thenReturn(Set.of(dashboardUpdate));
+      Assignment assignment = createAssignment(group, role, ScopeType.DATASET, SCOPE_ID_1);
+      when(group.getAssignments()).thenReturn(Set.of(assignment));
+      when(user.getGroups()).thenReturn(Set.of(group));
+      when(userRepository.findByExternalIdWithContext(EXTERNAL_ID)).thenReturn(Optional.of(user));
+
+      Optional<UserContextResponse> result = userContextService.getUserContext(EXTERNAL_ID);
+
+      assertThat(result).isPresent();
+      assertThat(result.get().getGroups().get(0).getAssignments().get(0).getPermissions())
+          .containsExactly("DATASET_DASHBOARD_READ", "DATASET_DASHBOARD_UPDATE");
+    }
+
+    @Test
     @DisplayName("maps all assignment fields correctly")
     void getUserContext_completeAssignment_mapsAllFieldsCorrectly() {
       User user = createUser();

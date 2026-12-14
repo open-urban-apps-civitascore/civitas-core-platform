@@ -253,7 +253,8 @@
     "datastructures": "Data structures",
     "access-management": "Access management",
     "apis": "APIs",
-    "datapools": "Data pools"
+    "datapools": "Data pools",
+    "visualizations": "Visualizations"
   },
   "datasets": {
     "title": "Datasets",
@@ -600,6 +601,113 @@
                 "internalAddress": "The URL pattern must not name a loopback, private or other internal address."
               },
               "allowlistEmpty": "No target URLs. New subscriptions through this API are rejected."
+            }
+          }
+        },
+        "visualizations": {
+          "title": "Visualizations",
+          "accessPending": "Changed Permissions have not fully reached the dashboards yet. Access to dashboards and data already follows the current Permissions.",
+          "empty": "No visualizations available yet",
+          "loadError": "The visualizations could not be loaded.",
+          "noDescription": "No description available",
+          "addButton": "Create visualization",
+          "dashboard": "Dashboard",
+          "dashboardSubtitle": "Charts",
+          "card": {
+            "actions": {
+              "edit": "Edit",
+              "view": "Show details",
+              "delete": "Delete",
+              "openDashboard": "Open dashboard",
+              "copyUrl": "Copy URL"
+            },
+            "notYetProvisionedTooltip": "The dashboard is not available yet.",
+            "draftBadge": "Not published",
+            "syncFailedBadge": "Synchronization failed",
+            "deleteConfirm": {
+              "title": "Delete dashboard",
+              "description": "The dashboard \"{name}\" will be deleted permanently. This action cannot be undone.",
+              "confirm": "Delete"
+            },
+            "messages": {
+              "deleteSuccess": "The dashboard was deleted.",
+              "deleteError": "An error occurred while deleting the dashboard. Please try again.",
+              "sagaInFlightError": "The Dataset is currently being processed. Please try again later.",
+              "copySuccess": "URL copied to clipboard.",
+              "syncError": "The dashboard \"{name}\" could not be transferred to the dashboard service."
+            },
+            "menuLabel": "Actions for {name}",
+            "provisioningBadge": "Being set up",
+            "provisioningHint": "The dashboard service sets up the dashboard. This usually takes a few seconds.",
+            "syncFailedRetryScheduled": "The last transfer to the dashboard service failed. The Platform tries again automatically. Next attempt: {time}.",
+            "syncFailedRetryExhausted": "The last transfer to the dashboard service failed. The automatic attempts have ended. The next change of the Dataset, of its dashboards or of the Permissions starts the transfer again.",
+            "syncErrorDetail": "Error message: {error}"
+          },
+          "config": {
+            "title": {
+              "dashboard": "New dashboard"
+            },
+            "type": {
+              "dashboard": "Dashboard"
+            },
+            "protectedBadge": "Protected",
+            "protectedBadgeTooltip": "Access to this dashboard is restricted and requires appropriate Permissions.",
+            "openDataBadge": "Open Data",
+            "tabs": {
+              "basicInfo": "Basic information",
+              "options": "Options"
+            },
+            "options": {
+              "standalone": {
+                "title": "Display",
+                "description": "Defines which elements appear around the dashboard.",
+                "label": "Dashboard view",
+                "values": {
+                  "0": "Normal dashboard view",
+                  "1": "Hide top navigation",
+                  "2": "Hide top navigation and title",
+                  "3": "Hide top navigation, title, and tabs"
+                }
+              },
+              "publication": {
+                "title": "Publication",
+                "description": "Defines whether Users with the Permission \"Dataset Dashboard: Read\" see the dashboard. The publication can only be changed here.",
+                "releasedLabel": "Publish dashboard",
+                "releasedDescription": "Only Users with the Permission \"Dataset Dashboard: Update\" see an unpublished dashboard. A published dashboard of an Open Data Dataset is public."
+              },
+              "filters": {
+                "title": "Filters",
+                "description": "Defines the filter bar and its initial state.",
+                "showLabel": "Show filter bar",
+                "showDescription": "When disabled, the dashboard opens without a filter bar.",
+                "expansionLabel": "Initial filter bar state",
+                "expansionValues": {
+                  "DEFAULT": "Default",
+                  "COLLAPSED": "Collapsed",
+                  "EXPANDED": "Expanded"
+                }
+              }
+            },
+            "form": {
+              "sectionTitle": "Basic information",
+              "type": "Type",
+              "title": "Name",
+              "titlePlaceholder": "",
+              "description": "Description",
+              "descriptionHint": "max. 150 characters, optional",
+              "descriptionPlaceholder": "Optional description, if needed later."
+            },
+            "messages": {
+              "createSuccess": "The dashboard was created.",
+              "updateSuccess": "The dashboard was saved.",
+              "saveError": "An error occurred while saving. Please try again.",
+              "sagaInFlightError": "The Dataset is currently being processed. Please try again later."
+            },
+            "errors": {
+              "title": {
+                "required": "Name is required",
+                "maxLength": "Name must be 255 characters or less"
+              }
             }
           }
         }
@@ -957,6 +1065,7 @@
       }
     },
     "permissionsTab": {
+      "dashboardWithoutPayloadHint": "Permissions for Dataset Dashboards only open the dashboard. To show data in charts, the Permission \"Dataset Payload: Read\" is also necessary (except for Open Data).",
       "heading": "Permissions",
       "searchPermissions": "Search permission...",
       "selectedPersmissions": "{count} selected",
@@ -970,6 +1079,7 @@
       "dataPermissions": {
         "dataset": "Dataset",
         "datasetPayload": "Dataset Payload",
+        "datasetDashboard": "Dataset Dashboard",
         "datasource": "Data source",
         "datastructure": "Data structure",
         "datapool": "Data pool",

@@ -253,7 +253,8 @@
     "datastructures": "Datenstrukturen",
     "access-management": "Zugriffsmanagement",
     "apis": "APIs",
-    "datapools": "Datenpools"
+    "datapools": "Datenpools",
+    "visualizations": "Visualisierungen"
   },
   "datasets": {
     "title": "Datensätze",
@@ -600,6 +601,113 @@
                 "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
               },
               "allowlistEmpty": "Keine Ziel-URLs. Neue Subscriptions über diese API werden abgelehnt."
+            }
+          }
+        },
+        "visualizations": {
+          "title": "Visualisierungen",
+          "accessPending": "Geänderte Berechtigungen sind noch nicht vollständig an die Dashboards übertragen. Der Zugriff auf Dashboards und Daten folgt trotzdem schon den aktuellen Berechtigungen.",
+          "empty": "Noch keine Visualisierungen vorhanden",
+          "loadError": "Die Visualisierungen konnten nicht geladen werden.",
+          "noDescription": "Keine Beschreibung vorhanden",
+          "addButton": "Visualisierung erstellen",
+          "dashboard": "Dashboard",
+          "dashboardSubtitle": "Diagramme",
+          "card": {
+            "actions": {
+              "edit": "Bearbeiten",
+              "view": "Details anzeigen",
+              "delete": "Löschen",
+              "openDashboard": "Dashboard öffnen",
+              "copyUrl": "URL kopieren"
+            },
+            "notYetProvisionedTooltip": "Das Dashboard ist noch nicht verfügbar.",
+            "draftBadge": "Nicht veröffentlicht",
+            "syncFailedBadge": "Synchronisierung fehlgeschlagen",
+            "deleteConfirm": {
+              "title": "Dashboard löschen",
+              "description": "Das Dashboard \"{name}\" wird endgültig gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+              "confirm": "Löschen"
+            },
+            "messages": {
+              "deleteSuccess": "Das Dashboard wurde gelöscht.",
+              "deleteError": "Beim Löschen des Dashboards ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte später erneut versuchen.",
+              "copySuccess": "URL wurde in die Zwischenablage kopiert.",
+              "syncError": "Das Dashboard \"{name}\" konnte nicht an den Dashboard-Dienst übertragen werden."
+            },
+            "menuLabel": "Aktionen für {name}",
+            "provisioningBadge": "Wird eingerichtet",
+            "provisioningHint": "Das Dashboard wird im Dashboard-Dienst eingerichtet. Das dauert meist nur wenige Sekunden.",
+            "syncFailedRetryScheduled": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die Plattform versucht es automatisch erneut. Nächster Versuch: {time}.",
+            "syncFailedRetryExhausted": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die automatischen Versuche sind beendet. Die nächste Änderung am Datensatz, an seinen Dashboards oder an den Berechtigungen startet die Übertragung erneut.",
+            "syncErrorDetail": "Fehlermeldung: {error}"
+          },
+          "config": {
+            "title": {
+              "dashboard": "Neues Dashboard"
+            },
+            "type": {
+              "dashboard": "Dashboard"
+            },
+            "protectedBadge": "Geschützt",
+            "protectedBadgeTooltip": "Der Zugriff auf dieses Dashboard ist eingeschränkt und erfordert entsprechende Berechtigungen.",
+            "openDataBadge": "Open Data",
+            "tabs": {
+              "basicInfo": "Basisinformationen",
+              "options": "Optionen"
+            },
+            "options": {
+              "standalone": {
+                "title": "Darstellung",
+                "description": "Bestimmt, welche Elemente um das Dashboard herum erscheinen.",
+                "label": "Dashboard-Ansicht",
+                "values": {
+                  "0": "Normale Dashboard-Ansicht",
+                  "1": "Obere Navigation ausblenden",
+                  "2": "Obere Navigation und Titel ausblenden",
+                  "3": "Obere Navigation, Titel und Tabs ausblenden"
+                }
+              },
+              "publication": {
+                "title": "Veröffentlichung",
+                "description": "Bestimmt, ob User mit der Berechtigung „Datensatz-Dashboard: Lesen“ das Dashboard sehen. Die Veröffentlichung kann nur hier geändert werden.",
+                "releasedLabel": "Dashboard veröffentlichen",
+                "releasedDescription": "Ein nicht veröffentlichtes Dashboard ist nur für User mit der Berechtigung „Datensatz-Dashboard: Aktualisieren“ sichtbar. Ein veröffentlichtes Dashboard eines Open-Data-Datensatzes ist öffentlich."
+              },
+              "filters": {
+                "title": "Filter",
+                "description": "Bestimmt die Filterleiste und ihren Anfangszustand.",
+                "showLabel": "Filterleiste anzeigen",
+                "showDescription": "Wenn deaktiviert, öffnet sich das Dashboard ohne Filterleiste.",
+                "expansionLabel": "Anfangszustand der Filterleiste",
+                "expansionValues": {
+                  "DEFAULT": "Standard",
+                  "COLLAPSED": "Eingeklappt",
+                  "EXPANDED": "Ausgeklappt"
+                }
+              }
+            },
+            "form": {
+              "sectionTitle": "Basisinformationen",
+              "type": "Typ",
+              "title": "Name",
+              "titlePlaceholder": "",
+              "description": "Beschreibung",
+              "descriptionHint": "max. 150 Zeichen, optional",
+              "descriptionPlaceholder": "Optionale Beschreibung, falls später benötigt."
+            },
+            "messages": {
+              "createSuccess": "Das Dashboard wurde erstellt.",
+              "updateSuccess": "Das Dashboard wurde gespeichert.",
+              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte später erneut versuchen."
+            },
+            "errors": {
+              "title": {
+                "required": "Name ist erforderlich",
+                "maxLength": "Name darf maximal 255 Zeichen lang sein"
+              }
             }
           }
         }
@@ -957,6 +1065,7 @@
       }
     },
     "permissionsTab": {
+      "dashboardWithoutPayloadHint": "Berechtigungen für Datensatz-Dashboards öffnen nur das Dashboard. Damit Diagramme Daten anzeigen, ist zusätzlich die Berechtigung „Datensatz-Payload: Lesen“ erforderlich (außer bei Open Data).",
       "heading": "Berechtigungen",
       "searchPermissions": "Berechtigung suchen...",
       "selectedPersmissions": "{count} ausgewählt",
@@ -970,6 +1079,7 @@
       "dataPermissions": {
         "dataset": "Datensatz",
         "datasetPayload": "Datensatz-Payload",
+        "datasetDashboard": "Datensatz-Dashboard",
         "datasource": "Datenquelle",
         "datastructure": "Datenstruktur",
         "datapool": "Datenpool",

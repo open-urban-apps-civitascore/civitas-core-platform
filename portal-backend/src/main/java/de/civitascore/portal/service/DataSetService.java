@@ -10,6 +10,7 @@ import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.embedded.ReleasableStatus;
+import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
@@ -21,6 +22,7 @@ import de.civitascore.portal.model.input.DataSetMetaInputDTO;
 import de.civitascore.portal.model.input.DataSetMoveInputDTO;
 import de.civitascore.portal.model.input.NamedApiInputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
@@ -80,12 +82,15 @@ public class DataSetService
   private static final String DRIFT_UNPROVISIONED_SLUGS = "unprovisioned-slugs";
   private static final String DRIFT_REPLACED_ROUTEID = "replaced-routeid";
   private static final String DRIFT_UNEXPECTED_ROUTEIDS = "unexpected-routeids";
+  private static final String DRIFT_UNKNOWN_DASHBOARD = "unknown-dashboard";
+  private static final String DRIFT_FOREIGN_DASHBOARD = "foreign-dashboard";
 
   private final DataSetRepository dataSetRepository;
   private final DataSinkRepository dataSinkRepository;
   private final LayerRepository layerRepository;
   private final DataSetMapper dataSetMapper;
   private final DataPoolRepository dataPoolRepository;
+  private final DashboardRepository dashboardRepository;
 
   private final AssignmentFactory assignmentFactory;
   private final AssignmentChangeAuthorizer assignmentChangeAuthorizer;
@@ -107,6 +112,8 @@ public class DataSetService
   private final NgsiLdProperties ngsiLdProperties;
   private final NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
   private final DataSinkRemovalService dataSinkRemovalService;
+  private final DashboardAccessSyncService dashboardAccessSyncService;
+  private final DashboardCleanupService dashboardCleanupService;
 
   public DataSetService(
       DataSetRepository dataSetRepository,
@@ -114,6 +121,7 @@ public class DataSetService
       LayerRepository layerRepository,
       DataSetMapper dataSetMapper,
       DataPoolRepository dataPoolRepository,
+      DashboardRepository dashboardRepository,
       AssignmentFactory assignmentFactory,
       AssignmentChangeAuthorizer assignmentChangeAuthorizer,
       DataSetSagaPublisher sagaPublisher,
@@ -127,12 +135,15 @@ public class DataSetService
       PipelineClosureValidator pipelineClosureValidator,
       NgsiLdProperties ngsiLdProperties,
       NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator,
-      DataSinkRemovalService dataSinkRemovalService) {
+      DataSinkRemovalService dataSinkRemovalService,
+      DashboardAccessSyncService dashboardAccessSyncService,
+      DashboardCleanupService dashboardCleanupService) {
     this.dataSetRepository = dataSetRepository;
     this.dataSinkRepository = dataSinkRepository;
     this.layerRepository = layerRepository;
     this.dataSetMapper = dataSetMapper;
     this.dataPoolRepository = dataPoolRepository;
+    this.dashboardRepository = dashboardRepository;
     this.assignmentFactory = assignmentFactory;
     this.assignmentChangeAuthorizer = assignmentChangeAuthorizer;
     this.sagaPublisher = sagaPublisher;
@@ -147,6 +158,8 @@ public class DataSetService
     this.ngsiLdProperties = ngsiLdProperties;
     this.ngsiLdSinkReleaseValidator = ngsiLdSinkReleaseValidator;
     this.dataSinkRemovalService = dataSinkRemovalService;
+    this.dashboardAccessSyncService = dashboardAccessSyncService;
+    this.dashboardCleanupService = dashboardCleanupService;
   }
 
   /** OPA decided on the body's pool; the dataset is created in exactly that pool. */
@@ -321,12 +334,21 @@ public class DataSetService
   /**
    * A DataSet is backed by a Model Forge manifest artifact its members are linked into (pipelines,
    * and transitively their sources/sinks/mappings/structures). It is created once, when no manifest
-   * is pinned yet; its title mirrors the dataset name. Model Forge validates it.
+   * is pinned yet; its title mirrors the dataset name. It also carries the static name of the
+   * dataset: the name of its SQL schema, generated here once from the first name. It stays the same
+   * after a rename. Model Forge validates it.
    */
   private void createManifestIfMissing(DataSet entity) {
     if (entity.getManifestLogicalUrn() == null) {
+      if ((entity.getStaticName() == null || entity.getStaticName().isBlank())
+          && entity.getName() != null
+          && !entity.getName().isBlank()) {
+        entity.setStaticName(
+            DataSetStaticNames.generate(entity.getName(), entity.getId(), dataSetRepository));
+      }
       ModelRegistryGateway.ModelPin pin =
-          modelRegistryGateway.createDataSetManifest(entity.getId(), entity.getName());
+          modelRegistryGateway.createDataSetManifest(
+              entity.getId(), entity.getName(), entity.getStaticName());
       entity.setManifestLogicalUrn(pin.logicalUrn());
     }
   }
@@ -502,6 +524,8 @@ public class DataSetService
       requireNoSagaInFlight(current);
       throw poolChanged(id);
     }
+    // The Data pool decides which DATAPOOL assignments give dashboard rights on this dataset.
+    dashboardAccessSyncService.dataSetAccessChanged(id);
     log.info(
         "DataSet {} moved from data pool {} to {} by user {}",
         id,
@@ -601,6 +625,8 @@ public class DataSetService
 
     if (startsUpdateSaga(updated)) {
       updated.setPendingSagaType(PendingSagaType.UPDATE);
+      // A change of the dataset starts the retry of a failed dashboard sync again from zero.
+      updated.resetDashboardSyncRetry();
       updated = dataSetRepository.save(updated);
       sagaPublisher.publishUpdateRequested(updated, previousPipelines);
     }
@@ -750,6 +776,7 @@ public class DataSetService
 
     dataSet.setDataSetStatus(DataSetStatus.AVAILABLE);
     dataSet.setPendingSagaType(PendingSagaType.CREATE);
+    dataSet.resetDashboardSyncRetry();
     DataSet saved = dataSetRepository.save(dataSet);
 
     sagaPublisher.publishCreateRequested(saved);
@@ -1020,6 +1047,9 @@ public class DataSetService
    */
   @Transactional
   public void handleSagaCompleted(UUID datasetId, SagaResultPayload result) {
+    // Lock the row before reading it. A concurrent change of dashboard rights marks the dataset
+    // with a bulk update; without the lock, the save below writes back the old mark (lost update).
+    dataSetRepository.lockAndReadPendingSagaType(datasetId);
     DataSet dataSet = findByIdOrThrow(datasetId);
     PendingSagaType pendingType = dataSet.getPendingSagaType();
 
@@ -1058,7 +1088,16 @@ public class DataSetService
             "Saga UNRELEASE completed for dataset {}, route/pipeline torn down (sink kept)",
             datasetId);
       }
+      case DASHBOARD_SYNC -> {
+        applyDashboardResults(dataSet, result);
+        log.info("Saga DASHBOARD_SYNC completed for dataset {}", datasetId);
+      }
       case DELETE -> {
+        // The optional dashboard step failed: keep what the dashboard service still holds, so
+        // that a cleanup saga can remove it after the dataset is gone.
+        if (result != null && Boolean.TRUE.equals(result.dashboardCleanupFailed())) {
+          dashboardCleanupService.record(datasetId, sagaPublisher.externalDashboardIds(dataSet));
+        }
         // Teardown succeeded, so the entity goes now; returning skips the save() below.
         // A refusal only recorded: a stranded artifact is recoverable, a dataset no later delete
         // can remove is not.
@@ -1068,8 +1107,44 @@ public class DataSetService
       }
     }
 
+    if (syncsDashboards(pendingType)) {
+      if (Boolean.TRUE.equals(result.dashboardSyncFailed())) {
+        dashboardRepository
+            .findByDataSetId(datasetId)
+            .forEach(dashboard -> dashboard.setSyncFailed(true));
+      } else if (result.dashboards() != null) {
+        dashboardRepository
+            .findByDataSetId(datasetId)
+            .forEach(dashboard -> dashboard.setSyncFailed(false));
+      }
+      // The saga carried the pending dashboard deletions; only a failed dashboard sync keeps them.
+      if (!Boolean.TRUE.equals(result.dashboardSyncFailed())) {
+        dataSet.setDeletedDashboardIds(null);
+        dashboardAccessSyncService.accessDelivered(dataSet);
+      }
+    }
+
     dataSet.setPendingSagaType(null);
     dataSetRepository.save(dataSet);
+    // A change of dashboard rights that waited for this saga starts its update now.
+    dashboardAccessSyncService.syncIfStale(dataSet);
+    if (syncsDashboards(pendingType) && Boolean.TRUE.equals(result.dashboardSyncFailed())) {
+      dashboardAccessSyncService.accessNotDelivered(dataSet, result.dashboardSyncError());
+    }
+  }
+
+  /** The saga types whose saga brings the dashboards and their rights to the dashboard service. */
+  private static boolean syncsDashboards(PendingSagaType pendingType) {
+    return pendingType == PendingSagaType.CREATE
+        || pendingType == PendingSagaType.UPDATE
+        || pendingType == PendingSagaType.DASHBOARD_SYNC;
+  }
+
+  /** See {@link #handleSagaFailed(UUID, String, String, boolean, boolean)}. */
+  @Transactional
+  public void handleSagaFailed(
+      UUID datasetId, String failedStep, String error, boolean compensated) {
+    handleSagaFailed(datasetId, failedStep, error, compensated, false);
   }
 
   /**
@@ -1082,10 +1157,19 @@ public class DataSetService
    * @param failedStep the saga step that failed
    * @param error the error message
    * @param compensated whether compensation was executed
+   * @param dashboardSyncFailed the saga had dashboards to sync and its dashboard step did not
+   *     complete; an update or dashboard sync then marks the dashboards as not synced
    */
   @Transactional
   public void handleSagaFailed(
-      UUID datasetId, String failedStep, String error, boolean compensated) {
+      UUID datasetId,
+      String failedStep,
+      String error,
+      boolean compensated,
+      boolean dashboardSyncFailed) {
+    // Lock the row before reading it. A concurrent change of dashboard rights marks the dataset
+    // with a bulk update; without the lock, the save below writes back the old mark (lost update).
+    dataSetRepository.lockAndReadPendingSagaType(datasetId);
     DataSet dataSet = findByIdOrThrow(datasetId);
     PendingSagaType pendingType = dataSet.getPendingSagaType();
 
@@ -1115,6 +1199,12 @@ public class DataSetService
               Encode.forJava(failedStep),
               Encode.forJava(error),
               compensated);
+      case DASHBOARD_SYNC ->
+          log.warn(
+              "Saga DASHBOARD_SYNC failed for dataset {}: step={}, error={}",
+              datasetId,
+              Encode.forJava(failedStep),
+              Encode.forJava(error));
       case UNRELEASE -> {
         // Undo the optimistic READY only if still READY; a user move to DRAFT mid-teardown (the
         // AVAILABLE → DRAFT chain) is preserved. A failed route/pipeline teardown must not stay
@@ -1141,8 +1231,27 @@ public class DataSetService
               compensated);
     }
 
+    // A failed create removes what it created in the dashboard service, and the dataset is not
+    // released; its next release brings the dashboards. An update or a dashboard sync whose
+    // dashboard step did not complete leaves the dashboard service on the old state.
+    boolean dashboardsNotDelivered =
+        dashboardSyncFailed
+            && (pendingType == PendingSagaType.UPDATE
+                || pendingType == PendingSagaType.DASHBOARD_SYNC);
+    if (dashboardsNotDelivered) {
+      dashboardRepository
+          .findByDataSetId(datasetId)
+          .forEach(dashboard -> dashboard.setSyncFailed(true));
+    }
+
     dataSet.setPendingSagaType(null);
     dataSetRepository.save(dataSet);
+    // A change of dashboard rights that waited for this saga starts its sync now.
+    dashboardAccessSyncService.syncIfStale(dataSet);
+    if (dashboardsNotDelivered) {
+      dashboardAccessSyncService.accessNotDelivered(
+          dataSet, failedStep == null ? error : failedStep + ": " + error);
+    }
   }
 
   /**
@@ -1223,7 +1332,18 @@ public class DataSetService
             .distinct()
             .toList();
 
+    // The manifest only links its dashboards. The cascade does not remove their models.
+    List<Dashboard> dashboards = dashboardRepository.findByDataSetId(datasetId);
+    List<String> dashboardModelUrns =
+        dashboards.stream()
+            .map(Dashboard::getModelUrn)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList();
+
     sinks.forEach(dataSinkRepository::delete);
+    dashboardRepository.deleteAll(dashboards);
+    dashboardRepository.flush();
     dataSetRepository.delete(dataSet);
     dataSetRepository.flush();
 
@@ -1233,6 +1353,7 @@ public class DataSetService
       removeOwnedArtifacts(
           datasetId, List.of(dataSet.getManifestLogicalUrn()), true, failOnRefusal);
     }
+    removeOwnedArtifacts(datasetId, dashboardModelUrns, false, failOnRefusal);
     removeOwnedArtifacts(datasetId, sinkConfigurationUrns, false, failOnRefusal);
   }
 
@@ -1412,6 +1533,49 @@ public class DataSetService
     }
     if (result.pipelineIds() != null) {
       dataSet.setPipelineIds(result.pipelineIds());
+    }
+    applyDashboardResults(dataSet, result);
+  }
+
+  /** Stores the dashboard-service ids from the result on the dashboards of this dataset. */
+  private void applyDashboardResults(DataSet dataSet, SagaResultPayload result) {
+    if (result.dashboards() != null) {
+      for (SagaResultPayload.DashboardResult dashboardResult : result.dashboards()) {
+        UUID dashboardId;
+        try {
+          dashboardId = UUID.fromString(dashboardResult.dashboardId());
+        } catch (IllegalArgumentException | NullPointerException e) {
+          log.error(
+              "drift={} dataset={} dashboardId={} — saga returned a malformed dashboard id.",
+              DRIFT_UNKNOWN_DASHBOARD,
+              dataSet.getId(),
+              Encode.forJava(String.valueOf(dashboardResult.dashboardId())));
+          continue;
+        }
+        Dashboard dashboard = dashboardRepository.findById(dashboardId).orElse(null);
+        if (dashboard == null) {
+          log.error(
+              "drift={} dataset={} dashboardId={} — saga returned a dashboard id absent"
+                  + " from the platform.",
+              DRIFT_UNKNOWN_DASHBOARD,
+              dataSet.getId(),
+              Encode.forJava(dashboardResult.dashboardId()));
+          continue;
+        }
+        // The dashboard→dataset binding is the anchor for every dashboard authorization decision.
+        // A result for this dataset's saga may only bind dashboards of this dataset.
+        if (dashboard.getDataSet() == null
+            || !dataSet.getId().equals(dashboard.getDataSet().getId())) {
+          log.error(
+              "drift={} dataset={} dashboardId={} — saga returned a dashboard of another dataset;"
+                  + " ignoring it.",
+              DRIFT_FOREIGN_DASHBOARD,
+              dataSet.getId(),
+              Encode.forJava(dashboardResult.dashboardId()));
+          continue;
+        }
+        dashboard.setExternalDashboardId(dashboardResult.externalDashboardId());
+      }
     }
   }
 }

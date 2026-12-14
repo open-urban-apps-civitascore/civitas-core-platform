@@ -9,32 +9,12 @@
 # ============================================================
 
 services:
-  ngsild-db:
-    build:
-      context: ../ngsi-ld/initdb
-      dockerfile_inline: |
-        FROM imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
-        COPY 01-scorpio.sql /docker-entrypoint-initdb.d/
-    environment:
-      POSTGRES_DB: ngb
-      POSTGRES_USER: ngb
-      POSTGRES_PASSWORD: ngb
-    healthcheck:
-      # Over TCP: the socket answers already while the init scripts run.
-      test: ["CMD-SHELL", "pg_isready -h localhost -d ngb -U ngb"]
-      interval: 2s
-      timeout: 2s
-      retries: 30
-    networks:
-      default:
-        aliases:
-          - civitas-ngsild-db
-
   scorpio:
     # Set by api_test_scorpio_image in .gitlab/ci/scripts/api-test-stack.sh.
     image: ${SCORPIO_IMAGE:-scorpio-api-test}
     environment:
-      DBHOST: civitas-ngsild-db
+      # The database "ngb" on the central server (postgres/initdb/20-databases.sql).
+      DBHOST: postgis-dev-env
       DBUSER: scorpio
       DBPASS: scorpio
       DBNAME: ngb
@@ -51,7 +31,7 @@ services:
       SCORPIO_TOPICS_SUBSYNC: civitas.scorpio.SUB_SYNC
       SCORPIO_TOPICS_HISTSYNC: civitas.scorpio.HIST_SUB_SYNC
     depends_on:
-      ngsild-db:
+      postgis-dev-env:
         condition: service_healthy
       kafka:
         condition: service_healthy

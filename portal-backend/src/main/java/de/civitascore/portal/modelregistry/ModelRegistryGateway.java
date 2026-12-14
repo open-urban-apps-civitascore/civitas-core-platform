@@ -26,10 +26,12 @@ import de.civitascore.portal.util.ModelMemberUnreachableException;
 import de.civitascore.portal.util.ModelMissingException;
 import de.civitascore.portal.util.ModelReferenceNotAvailableException;
 import de.civitascore.portal.util.ModelRootMissingException;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -68,6 +70,9 @@ public class ModelRegistryGateway {
 
   /** The one version a payload artifact holds; a later store overwrites it. */
   private static final String PAYLOAD_VERSION = "1.0.0";
+
+  /** DataSet manifest field of the stable name of the dataset's SQL schema. */
+  public static final String STATIC_NAME = "staticName";
 
   private final ModelForge modelForge;
 
@@ -738,13 +743,42 @@ public class ModelRegistryGateway {
    * dataSet} parameter of {@link #storePayload}); Model Forge maintains the manifest and validates
    * it against {@code dataset.schema.json}.
    */
-  public ModelPin createDataSetManifest(UUID dataSetId, String name) {
+  public ModelPin createDataSetManifest(UUID dataSetId, String name, String staticName) {
     String safeName = name == null || name.isBlank() ? "dataset" : name;
-    JsonNode content = mergeStyles(Map.of("title", safeName), null);
+    Map<String, Object> manifest = new LinkedHashMap<>();
+    manifest.put("title", safeName);
+    if (staticName != null && !staticName.isBlank()) {
+      manifest.put(STATIC_NAME, staticName);
+    }
+    JsonNode content = mergeStyles(manifest, null);
     ArtifactWriteResult result =
         modelForge.createArtifact(
             new CreateArtifactCommand(ArtifactKind.DATA_SET, safeName, content, null, dataSetId));
     return toPin(result.artifactId());
+  }
+
+  /**
+   * Writes the static name of a DataSet into its manifest when the manifest does not have this name
+   * yet. It overwrites the one manifest version only on a change. A no-op when the DataSet has no
+   * manifest.
+   */
+  public void ensureDataSetStaticName(String manifestLogicalUrn, String staticName) {
+    if (manifestLogicalUrn == null
+        || manifestLogicalUrn.isBlank()
+        || staticName == null
+        || staticName.isBlank()) {
+      return;
+    }
+    modelForge
+        .getArtifact(new ArtifactId(manifestLogicalUrn))
+        .map(ArtifactView::content)
+        .filter(content -> content instanceof ObjectNode)
+        .filter(content -> !staticName.equals(content.path(STATIC_NAME).asText(null)))
+        .ifPresent(content -> {
+          ObjectNode updated = ((ObjectNode) content).deepCopy();
+          updated.put(STATIC_NAME, staticName);
+          overwritePayload(manifestLogicalUrn, ArtifactKind.DATA_SET, updated, null);
+        });
   }
 
   /**
@@ -771,6 +805,26 @@ public class ModelRegistryGateway {
         .getArtifact(new ArtifactId(urn))
         .map(ArtifactView::content)
         .map(this::splitPayload);
+  }
+
+  /**
+   * As {@link #fetchPayload(String)} for many URNs, with one registry read. A URN that the registry
+   * does not hold has no entry.
+   *
+   * @param urns logical or versioned CORE URNs; null entries are ignored
+   * @return the split documents keyed by the given URNs
+   */
+  public Map<String, RegistryDocument> fetchPayloads(Collection<String> urns) {
+    List<ArtifactId> ids =
+        urns.stream().filter(Objects::nonNull).distinct().map(ArtifactId::new).toList();
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    Map<String, RegistryDocument> documents = new LinkedHashMap<>();
+    modelForge
+        .getArtifacts(ids)
+        .forEach((id, view) -> documents.put(id.value(), splitPayload(view.content())));
+    return documents;
   }
 
   /**
@@ -806,6 +860,13 @@ public class ModelRegistryGateway {
    */
   public void deletePayload(String logicalUrn) {
     modelForge.deleteArtifact(new ArtifactId(logicalUrn));
+  }
+
+  /** Removes a Dataset member edge before deleting its model artifact. */
+  public void unlinkPayloadFromDataSet(String dataSetUrn, String logicalUrn) {
+    if (dataSetUrn != null && logicalUrn != null) {
+      modelForge.unlinkFromDataSet(new ArtifactId(dataSetUrn), new ArtifactId(logicalUrn));
+    }
   }
 
   /**
@@ -867,6 +928,7 @@ public class ModelRegistryGateway {
       case DATA_SOURCE -> ArtifactKind.DATA_SOURCE;
       case DATA_SINK -> ArtifactKind.DATA_SINK;
       case MAPPING -> ArtifactKind.MAPPING;
+      case DASHBOARD -> ArtifactKind.DASHBOARD;
     };
   }
 

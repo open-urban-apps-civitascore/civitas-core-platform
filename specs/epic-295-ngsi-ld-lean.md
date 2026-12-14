@@ -1529,7 +1529,7 @@ Bruno folder `api/portal-backend/bruno-api/dataset-saga-ngsild` in the CI job
 | `scorpio/patches/0008-netty-with-security-fixes.patch` | The build takes Netty 4.1.141.Final instead of the Netty of Quarkus 3.28.4, which has a fixable CRITICAL vulnerability |
 | `scorpio/test/` | Test of the built image (Datasets apart, subscriptions over a restart, paging, history, a tenant schema that disappears while Scorpio runs); the CI job gates the release tags |
 | `scorpio/README.md`, `scorpio/patches/README.md` | Image, configuration, rights of the database user, operator notes |
-| `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch11`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb`, `initdb/01-scorpio.sql`), no health check (distroless) |
+| `dev-environment/ngsi-ld/` | Builds the image as `civitas/scorpio:6.0.1-patch11`, `SCORPIO_TENANT_ISOLATION=schema`, user `scorpio` (owner of the database `ngb` on the central PostgreSQL server, `postgres/initdb/02-create-shared-databases.sh`), no health check (distroless) |
 
 ### civitas-core-deployment#397
 

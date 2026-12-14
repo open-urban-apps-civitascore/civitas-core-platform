@@ -239,7 +239,7 @@ api-test-backend:
       docker exec bruno-runner sh -c '
         npm install -g @usebruno/cli@'"$BRUNO_CLI_VERSION"' 2>/dev/null
         cd /tests
-        { npx @usebruno/cli run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
+        { bru run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
         exit $(cat /tests/bruno-exit)
       '
       BRUNO_EXIT=$?

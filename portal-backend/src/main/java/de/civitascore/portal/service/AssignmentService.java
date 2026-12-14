@@ -22,6 +22,7 @@ public class AssignmentService extends BaseService<Assignment, AssignmentInputDT
   private final AssignmentRepository assignmentRepository;
   private final AssignmentMapper assignmentMapper;
   private final AssignmentFactory assignmentFactory;
+  private final DashboardAccessSyncService dashboardAccessSyncService;
 
   @Override
   protected AssignmentRepository getRepository() {
@@ -65,7 +66,24 @@ public class AssignmentService extends BaseService<Assignment, AssignmentInputDT
   protected AssignmentInputDTO preProcessUpdateInput(
       AssignmentInputDTO input, Assignment existingEntity) {
     validateScopeId(input);
+    // The previous scope/role may lose dashboard rights through this update.
+    dashboardAccessSyncService.assignmentChanged(existingEntity);
     return super.preProcessUpdateInput(input, existingEntity);
+  }
+
+  /** Dashboard rights granted or changed by this assignment reach the engine at commit. */
+  @Override
+  protected Assignment postSave(Assignment entity, AssignmentInputDTO input) {
+    dashboardAccessSyncService.assignmentChanged(entity);
+    return super.postSave(entity, input);
+  }
+
+  /** Dashboard rights revoked by deleting this assignment reach the engine at commit. */
+  @Override
+  protected Assignment preProcessDelete(UUID id) {
+    Assignment entity = super.preProcessDelete(id);
+    dashboardAccessSyncService.assignmentChanged(entity);
+    return entity;
   }
 
   private void validateScopeId(AssignmentInputDTO input) {

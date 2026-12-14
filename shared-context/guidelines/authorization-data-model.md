@@ -181,6 +181,7 @@ System Permissions control administrative operations on the Platform. They are g
 | --------------------- | ---------- | ---------- | ------ | ------ | ------ |
 | **DataSet**           |   🔵🟠🟢🟣🟤 | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟤    |
 | ↳ Payload             |   🔵🟠🟣🟤   | 🔵🟠   | 🔵🟠   | 🔵🟠   | -       |
+| ↳ Dashboard           |   🔵🟠🟢🟣🟤 | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟠🟢 | -       |
 | **DataSource**        |   🔵🟠🟢🟤   | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟤    |
 | **DataStructure**     |   🔵🟠🟢🟤   | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟠🟢 | 🔵🟤    |
 | **DataPool**          |  🔵🟠🟢🟣🟤 | 🟢     | 🔵🟠🟢 | 🟢     | -       |

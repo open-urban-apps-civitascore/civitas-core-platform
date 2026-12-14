@@ -57,6 +57,9 @@ export const DatasetApiResponseSchema = z.object({
   name: z.string(),
   description: z.string(),
   dataSetStatus: DatasetStatusSchema,
+  pendingSagaType: z.enum(['CREATE', 'UPDATE', 'UNRELEASE', 'DELETE', 'DASHBOARD_SYNC']).nullable().optional(),
+  // A change of dashboard rights has not reached the dashboard service yet.
+  dashboardAccessStale: z.boolean().optional(),
   openDataAccess: z.boolean(),
   pipelines: z.array(
     z.object({
@@ -224,6 +227,7 @@ export type CompletionStepParam = 'access-management' | 'data-flow' | 'apis'
 export type CompletionStepData = {
   title: string
   description?: string
+  showSeparator?: boolean
   isCompleted?: CheckedState
   buttons: {
     text: string

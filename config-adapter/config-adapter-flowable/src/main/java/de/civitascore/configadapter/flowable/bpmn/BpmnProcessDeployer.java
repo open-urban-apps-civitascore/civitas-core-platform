@@ -34,7 +34,9 @@ public final class BpmnProcessDeployer {
           "processes/dataset-create.bpmn",
           "processes/dataset-update.bpmn",
           "processes/dataset-delete.bpmn",
-          "processes/dataset-unrelease.bpmn");
+          "processes/dataset-unrelease.bpmn",
+          "processes/dataset-dashboard-sync.bpmn",
+          "processes/dataset-dashboard-cleanup.bpmn");
 
   /** The NGSI-LD reconcile process; its timer cycle is set at deployment. */
   static final String RECONCILE_RESOURCE = "processes/ngsild-reconcile.bpmn";

@@ -1,7 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
@@ -35,6 +36,17 @@ vi.mock('@/app/services/api/datasets/clientRequests', () => ({
 
 vi.mock('@/app/services/api/users/clientRequests', () => ({
   useGetCurrentUser: vi.fn(),
+}))
+
+const mockRefetchVisualizations = vi.fn()
+let mockVisualizationsQuery: { data: undefined; isError: boolean; refetch: () => void } = {
+  data: undefined,
+  isError: false,
+  refetch: mockRefetchVisualizations,
+}
+
+vi.mock('@/app/services/api/visualizations/clientRequests', () => ({
+  useGetVisualizations: () => mockVisualizationsQuery,
 }))
 
 const mockCurrentUser = (permissions: PermissionName[]) => {
@@ -153,12 +165,17 @@ const defaultProps = {
 }
 
 const renderComponent = (props: Partial<typeof defaultProps> = {}) =>
-  render(<DatasetOverview {...defaultProps} {...props} />)
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <DatasetOverview {...defaultProps} {...props} />
+    </QueryClientProvider>,
+  )
 
 describe('DatasetOverview', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSearchParams = new URLSearchParams()
+    mockVisualizationsQuery = { data: undefined, isError: false, refetch: mockRefetchVisualizations }
     mockCurrentUser([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
   })
 
@@ -245,11 +262,20 @@ describe('DatasetOverview', () => {
 
     it('switches to read-only when the user loses DATASET_UPDATE while editing', () => {
       mockSearchParams = new URLSearchParams('mode=edit')
-      const { rerender } = renderComponent()
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} />
+        </QueryClientProvider>,
+      )
       expect(screen.getByTestId('nameTextField')).not.toBeDisabled()
 
       mockCurrentUser([])
-      rerender(<DatasetOverview {...defaultProps} />)
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} />
+        </QueryClientProvider>,
+      )
 
       expect(screen.getByTestId('nameTextField')).toBeDisabled()
       expect(screen.queryByTestId('cancelButton')).not.toBeInTheDocument()
@@ -406,15 +432,17 @@ describe('DatasetOverview', () => {
 
           await act(async () => {
             rerender(
-              <DatasetOverview
-                dataset={makeDraftDataset({
-                  dataSetStatus,
-                  pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
-                })}
-                groupCount={0}
-                roleCount={0}
-                datapoolOptions={defaultProps.datapoolOptions}
-              />,
+              <QueryClientProvider client={new QueryClient()}>
+                <DatasetOverview
+                  dataset={makeDraftDataset({
+                    dataSetStatus,
+                    pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
+                  })}
+                  groupCount={0}
+                  roleCount={0}
+                  datapoolOptions={defaultProps.datapoolOptions}
+                />
+              </QueryClientProvider>,
             )
           })
 
@@ -437,16 +465,18 @@ describe('DatasetOverview', () => {
         expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
 
         rerender(
-          <DatasetOverview
-            dataset={makeDraftDataset({
-              dataSetStatus: 'READY',
-              description: '',
-              pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
-            })}
-            groupCount={1}
-            roleCount={1}
-            datapoolOptions={defaultProps.datapoolOptions}
-          />,
+          <QueryClientProvider client={new QueryClient()}>
+            <DatasetOverview
+              dataset={makeDraftDataset({
+                dataSetStatus: 'READY',
+                description: '',
+                pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
+              })}
+              groupCount={1}
+              roleCount={1}
+              datapoolOptions={defaultProps.datapoolOptions}
+            />
+          </QueryClientProvider>,
         )
 
         expect(screen.getByTestId('statusBadge')).toHaveTextContent('DRAFT')
@@ -1105,8 +1135,22 @@ describe('DatasetOverview', () => {
 
     const namedApi = { id: 'api-1', name: 'My API', slug: 'my-api', standard: 'STA' as const }
 
-    const addApiButton = () => screen.queryByRole('button', { name: 'addButton' })
-    const addPipelineLink = () => screen.queryByRole('link', { name: 'addButton' })
+    const getCompletionStep = (title: string) => {
+      const heading = screen.getByRole('heading', { name: title })
+      const step = heading.closest('[data-testid="completionStep"]')
+      if (!step) throw new Error(`Completion step not found: ${title}`)
+      return within(step as HTMLElement)
+    }
+
+    const dataFlowStep = () => getCompletionStep('overview.completion.dataFlow.title')
+    const visualizationsStep = () => getCompletionStep('overview.completion.visualizations.title')
+    const addApiButton = () => dataFlowStep().queryByRole('button', { name: 'addButton' })
+    const addPipelineLink = () => dataFlowStep().queryByRole('link', { name: 'addButton' })
+    // The visualizations step is hidden without a dashboard right, so no add button exists then.
+    const addVisualizationButton = () =>
+      screen.queryByRole('heading', { name: 'overview.completion.visualizations.title' })
+        ? visualizationsStep().queryByRole('button', { name: 'addButton' })
+        : null
 
     const openApiCardMenu = () => userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
 
@@ -1124,6 +1168,7 @@ describe('DatasetOverview', () => {
         renderComponent({ dataset: makeDraftDataset({ dataSetStatus }) })
         expect(addApiButton()).not.toBeInTheDocument()
         expect(addPipelineLink()).not.toBeInTheDocument()
+        expect(addVisualizationButton()).not.toBeInTheDocument()
       },
     )
 
@@ -1138,6 +1183,7 @@ describe('DatasetOverview', () => {
 
       expect(addApiButton()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
     })
 
     it('keeps the add buttons hidden on a READY dataset even when DRAFT is selected', async () => {
@@ -1152,6 +1198,45 @@ describe('DatasetOverview', () => {
 
       expect(addApiButton()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('shows the add visualization button on a DRAFT dataset with DATASET_DASHBOARD_UPDATE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_UPDATE])
+      renderComponent()
+      expect(addVisualizationButton()).toBeInTheDocument()
+    })
+
+    it('hides the add visualization button for DATASET_UPDATE without DATASET_DASHBOARD_UPDATE', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('hides the visualizations step without a dashboard right', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(
+        screen.queryByRole('heading', { name: 'overview.completion.visualizations.title' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows the visualizations step with DATASET_DASHBOARD_READ, without the add button', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_READ])
+      renderComponent()
+      expect(screen.getByRole('heading', { name: 'overview.completion.visualizations.title' })).toBeInTheDocument()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('shows a load error with a retry instead of an empty dashboard list when the list fails', async () => {
+      mockVisualizationsQuery = { data: undefined, isError: true, refetch: mockRefetchVisualizations }
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_READ])
+      renderComponent()
+
+      expect(visualizationsStep().getByTestId('visualizationLoadError')).toBeInTheDocument()
+      expect(visualizationsStep().queryByText('empty')).not.toBeInTheDocument()
+      await userEvent.click(visualizationsStep().getByRole('button', { name: 'errors.tryAgain' }))
+      expect(mockRefetchVisualizations).toHaveBeenCalledTimes(1)
     })
 
     it('shows the view, edit and delete actions on an api card', async () => {
@@ -1251,6 +1336,92 @@ describe('DatasetOverview', () => {
 
       await waitFor(() => expect(toast.error).toHaveBeenCalled())
       expect(screen.queryByTestId('infoModal')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Dashboard sync polling', () => {
+    const POLL_INTERVAL_MS = 5000
+    const MAX_POLL_MS = 300_000
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    // With a pipeline the Dataset may stay AVAILABLE, so the form has no unsaved status change.
+    const availableDataset = (overrides: Partial<Dataset> = {}) =>
+      makeDraftDataset({ dataSetStatus: 'AVAILABLE', pipelines: [{ id: 'p1', name: 'Pipeline 1' }], ...overrides })
+
+    const renderWithClient = (dataset: Dataset) => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} dataset={dataset} />
+        </QueryClientProvider>,
+      )
+      const rerenderWith = (nextDataset: Dataset) =>
+        view.rerender(
+          <QueryClientProvider client={queryClient}>
+            <DatasetOverview {...defaultProps} dataset={nextDataset} />
+          </QueryClientProvider>,
+        )
+      return { invalidateQueries, rerenderWith }
+    }
+
+    it('reloads the dashboards and the Dataset while a saga of the Dataset runs', () => {
+      const { invalidateQueries } = renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['datasets/test-id/visualizations'] })
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops when the saga has ended', () => {
+      const { rerenderWith } = renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+      rerenderWith(availableDataset({ pendingSagaType: null }))
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops after the maximum poll time', () => {
+      renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+
+      act(() => vi.advanceTimersByTime(MAX_POLL_MS))
+      const refreshCount = mockRefresh.mock.calls.length
+      act(() => vi.advanceTimersByTime(MAX_POLL_MS))
+
+      expect(refreshCount).toBeGreaterThan(0)
+      expect(mockRefresh).toHaveBeenCalledTimes(refreshCount)
+    })
+
+    it('does not reload the Dataset while the form has unsaved changes', async () => {
+      renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+      clickEditButton()
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('does not poll without a saga or a dashboard in setup', () => {
+      const { invalidateQueries } = renderWithClient(availableDataset())
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+
+      expect(invalidateQueries).not.toHaveBeenCalled()
+      expect(mockRefresh).not.toHaveBeenCalled()
     })
   })
 })

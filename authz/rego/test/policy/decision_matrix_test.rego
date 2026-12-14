@@ -37,6 +37,33 @@ allow_cases := [
 		"ctx": mock_http.user_with_scoped_permissions(["DATASET_READ"], "DATASET", "dataset-1"),
 		"method": "GET", "path": "/v1/datasets/dataset-1", "scope": "dataset-1",
 	},
+	# Dashboard changes need the dashboard right of the dataset, the same right the dashboard service checks.
+	{
+		"name": "dataset visualization create, DATASET_DASHBOARD_UPDATE on the dataset",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_UPDATE"], "DATASET", "dataset-1"),
+		"method": "POST", "path": "/v1/datasets/dataset-1/visualizations", "scope": "dataset-1",
+	},
+	{
+		"name": "dataset visualization replace, DATASET_DASHBOARD_UPDATE on the dataset",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_UPDATE"], "DATASET", "dataset-1"),
+		"method": "PUT", "path": "/v1/datasets/dataset-1/visualizations/viz-1", "scope": "dataset-1",
+	},
+	{
+		"name": "dataset visualization delete, DATASET_DASHBOARD_UPDATE on the dataset",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_UPDATE"], "DATASET", "dataset-1"),
+		"method": "DELETE", "path": "/v1/datasets/dataset-1/visualizations/viz-1", "scope": "dataset-1",
+	},
+	# Reading dashboards needs the dashboard read right, not the dataset read right.
+	{
+		"name": "dataset visualization list, DATASET_DASHBOARD_READ on the dataset",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_READ"], "DATASET", "dataset-1"),
+		"method": "GET", "path": "/v1/datasets/dataset-1/visualizations", "scope": "dataset-1",
+	},
+	{
+		"name": "dataset visualization detail, DATASET_DASHBOARD_READ on the dataset",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_READ"], "DATASET", "dataset-1"),
+		"method": "GET", "path": "/v1/datasets/dataset-1/visualizations/viz-1", "scope": "dataset-1",
+	},
 	{
 		"name": "datasource resource, matching DATASOURCE scope",
 		"ctx": mock_http.user_with_scoped_permissions(["DATASOURCE_READ"], "DATASOURCE", "ds-1"),
@@ -116,10 +143,46 @@ test_matrix_allow if {
 
 # --- DENY cases: {name, ctx, method, path} → permission_denied, no scope header ---
 deny_cases := [
+	# A dashboard reader may not change dashboards.
+	{
+		"name": "dataset visualization create, only DATASET_DASHBOARD_READ",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_READ"], "DATASET", "dataset-1"),
+		"method": "POST", "path": "/v1/datasets/dataset-1/visualizations",
+	},
+	{
+		"name": "dataset visualization replace, only DATASET_DASHBOARD_READ",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_READ"], "DATASET", "dataset-1"),
+		"method": "PUT", "path": "/v1/datasets/dataset-1/visualizations/viz-1",
+	},
+	{
+		"name": "dataset visualization delete, only DATASET_DASHBOARD_READ",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_READ"], "DATASET", "dataset-1"),
+		"method": "DELETE", "path": "/v1/datasets/dataset-1/visualizations/viz-1",
+	},
 	{
 		"name": "dataset resource, wrong DATASET scope",
 		"ctx": mock_http.user_with_scoped_permissions(["DATASET_READ"], "DATASET", "dataset-2"),
 		"method": "GET", "path": "/v1/datasets/dataset-1",
+	},
+	{
+		"name": "dataset visualization replace, DATASET_UPDATE without the dashboard right",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_UPDATE"], "DATASET", "dataset-1"),
+		"method": "PUT", "path": "/v1/datasets/dataset-1/visualizations/viz-1",
+	},
+	{
+		"name": "dataset visualization detail, DATASET_READ without the dashboard right",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_READ"], "DATASET", "dataset-1"),
+		"method": "GET", "path": "/v1/datasets/dataset-1/visualizations/viz-1",
+	},
+	{
+		"name": "dataset visualization list, DATASET_READ without the dashboard right",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_READ"], "DATASET", "dataset-1"),
+		"method": "GET", "path": "/v1/datasets/dataset-1/visualizations",
+	},
+	{
+		"name": "dataset visualization create, DATASET_DASHBOARD_UPDATE on another dataset",
+		"ctx": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_UPDATE"], "DATASET", "dataset-2"),
+		"method": "POST", "path": "/v1/datasets/dataset-1/visualizations",
 	},
 	{
 		"name": "datasource resource, wrong DATASOURCE scope",

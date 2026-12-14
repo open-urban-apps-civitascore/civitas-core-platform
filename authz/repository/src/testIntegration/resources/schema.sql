@@ -27,8 +27,11 @@ CREATE TABLE IF NOT EXISTS groups
     created_by      UUID,
     modified_by     UUID,
     contact_user_id UUID,
+    external_id     VARCHAR(255),
     CONSTRAINT pk_groups PRIMARY KEY (id)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_group_external_id ON groups (external_id);
 
 CREATE TABLE IF NOT EXISTS permissions
 (

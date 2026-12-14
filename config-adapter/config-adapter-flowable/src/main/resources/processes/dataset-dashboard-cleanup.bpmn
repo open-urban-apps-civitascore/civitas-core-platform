@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Removes the Superset objects of a deleted CORE dataset after the optional Superset step of its
+     delete saga failed. The portal keeps the dataset id and the Superset dashboard ids until this
+     saga succeeds and repeats it on a schedule. The step deletes every Superset dataset stamped with
+     the CORE dataset id and the given dashboards; there is nothing to compensate. -->
+<definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:flowable="http://flowable.org/bpmn" xmlns:xs="http://www.w3.org/2001/XMLSchema" id="Definitions_DashboardCleanup" targetNamespace="http://civitas.de/saga">
+  <error id="stepFailedError" errorCode="STEP_FAILED" name="Step Failed"/>
+  <process id="dataset-dashboard-cleanup" name="Dataset Dashboard Cleanup Saga" isExecutable="true">
+    <startEvent id="start" name="Start">
+      <outgoing>flow-start</outgoing>
+    </startEvent>
+    <serviceTask id="deregister-superset" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Deregister Superset Dataset">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="superset"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="DEREGISTER_DATASET"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="deregister-superset"/>
+      </extensionElements>
+      <incoming>flow-start</incoming>
+      <outgoing>flow-deregister-success</outgoing>
+    </serviceTask>
+    <boundaryEvent id="deregister-superset-error" name="Step Failed" attachedToRef="deregister-superset">
+      <outgoing>flow-deregister-error</outgoing>
+      <errorEventDefinition id="ErrorEventDefinition_1" errorRef="stepFailedError"/>
+    </boundaryEvent>
+    <serviceTask id="publish-success" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Success Result">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="success"/>
+      </extensionElements>
+      <incoming>flow-deregister-success</incoming>
+      <outgoing>flow-publish-success-end</outgoing>
+    </serviceTask>
+    <serviceTask id="publish-failure" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Failure Result">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="failure"/>
+        <flowable:field xsi:type="xs:anyType" name="supportsCompensation" stringValue="false"/>
+      </extensionElements>
+      <incoming>flow-deregister-error</incoming>
+      <outgoing>flow-publish-failure-end</outgoing>
+    </serviceTask>
+    <endEvent id="end" name="Saga Completed">
+      <incoming>flow-publish-success-end</incoming>
+    </endEvent>
+    <endEvent id="error-end" name="Saga Failed">
+      <incoming>flow-publish-failure-end</incoming>
+    </endEvent>
+    <sequenceFlow id="flow-start" sourceRef="start" targetRef="deregister-superset"/>
+    <sequenceFlow id="flow-deregister-success" sourceRef="deregister-superset" targetRef="publish-success"/>
+    <sequenceFlow id="flow-publish-success-end" sourceRef="publish-success" targetRef="end"/>
+    <sequenceFlow id="flow-deregister-error" sourceRef="deregister-superset-error" targetRef="publish-failure"/>
+    <sequenceFlow id="flow-publish-failure-end" sourceRef="publish-failure" targetRef="error-end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_Process_1" bpmnElement="dataset-dashboard-cleanup">
+      <bpmndi:BPMNShape id="BPMNShape_StartEvent_1" bpmnElement="start">
+        <dc:Bounds height="36.0" width="36.0" x="50.0" y="182.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_1" bpmnElement="deregister-superset">
+        <dc:Bounds height="50.0" width="110.0" x="140.0" y="175.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_BoundaryEvent_1" bpmnElement="deregister-superset-error">
+        <dc:Bounds height="36.0" width="36.0" x="176.0" y="207.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_2" bpmnElement="publish-success">
+        <dc:Bounds height="50.0" width="110.0" x="310.0" y="175.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_3" bpmnElement="publish-failure">
+        <dc:Bounds height="50.0" width="110.0" x="310.0" y="295.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_EndEvent_1" bpmnElement="end">
+        <dc:Bounds height="36.0" width="36.0" x="480.0" y="182.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_EndEvent_2" bpmnElement="error-end">
+        <dc:Bounds height="36.0" width="36.0" x="480.0" y="302.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_1" bpmnElement="flow-start" sourceElement="BPMNShape_StartEvent_1" targetElement="BPMNShape_ServiceTask_1">
+        <di:waypoint xsi:type="dc:Point" x="86.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="140.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_2" bpmnElement="flow-deregister-success" sourceElement="BPMNShape_ServiceTask_1" targetElement="BPMNShape_ServiceTask_2">
+        <di:waypoint xsi:type="dc:Point" x="250.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="310.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_3" bpmnElement="flow-publish-success-end" sourceElement="BPMNShape_ServiceTask_2" targetElement="BPMNShape_EndEvent_1">
+        <di:waypoint xsi:type="dc:Point" x="420.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="480.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_4" bpmnElement="flow-deregister-error" sourceElement="BPMNShape_BoundaryEvent_1" targetElement="BPMNShape_ServiceTask_3">
+        <di:waypoint xsi:type="dc:Point" x="194.0" y="243.0"/>
+        <di:waypoint xsi:type="dc:Point" x="194.0" y="320.0"/>
+        <di:waypoint xsi:type="dc:Point" x="310.0" y="320.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_5" bpmnElement="flow-publish-failure-end" sourceElement="BPMNShape_ServiceTask_3" targetElement="BPMNShape_EndEvent_2">
+        <di:waypoint xsi:type="dc:Point" x="420.0" y="320.0"/>
+        <di:waypoint xsi:type="dc:Point" x="480.0" y="320.0"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

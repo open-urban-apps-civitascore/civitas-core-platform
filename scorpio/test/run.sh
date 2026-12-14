@@ -28,7 +28,7 @@ if ! compose up -d --wait --wait-timeout 300 db kafka wiremock; then
     exit 1
 fi
 # The rights of the deployment: Scorpio owns its database and is no superuser.
-compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ngb -d ngb < ../../dev-environment/ngsi-ld/initdb/01-scorpio.sql || exit 1
+compose exec -T db psql -q -v ON_ERROR_STOP=1 -U ngb -d ngb < initdb-scorpio.sql || exit 1
 compose up -d scorpio || exit 1
 rc=0
 compose run --rm --build checks before || rc=1

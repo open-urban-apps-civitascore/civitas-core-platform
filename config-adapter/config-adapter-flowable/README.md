@@ -1,6 +1,6 @@
 # Flowable Saga Orchestrator
 
-Orchestrates the dataset lifecycle sagas across the FROST, APISIX, PostGIS, GeoServer and NiFi pipeline adapters. The
+Orchestrates the dataset lifecycle sagas across the FROST, APISIX, PostGIS, GeoServer, NiFi pipeline and Superset adapters. The
 Flowable engine runs embedded in the config-adapter JVM — no separate server — with the sagas defined as BPMN 2.0
 processes under `src/main/resources/processes/` and state persisted in a PostgreSQL database of its own. Sequencing,
 branching and compensation are in scope; the work of a step belongs to that adapter's saga command handler.
@@ -11,10 +11,12 @@ One BPMN process per saga type; the trigger's `sagaType` selects it.
 
 | `sagaType` | Process | Step order | On step failure |
 |---|---|---|---|
-| `DATASET_CREATE` | `dataset-create` | FROST branch → NGSI-LD `PROVISION` and `PRUNE` when `hasNgsiLdSink` → APISIX `CREATE_ROUTE` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` → pending-sink teardown | reverse-order compensation; a failing prune or teardown step triggers it too |
-| `DATASET_UPDATE` | `dataset-update` | FROST branch → APISIX `UPDATE_ROUTE` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` | reverse-order compensation; a failing prune is absorbed and the saga still succeeds |
-| `DATASET_DELETE` | `dataset-delete` | pipeline branch → APISIX `DELETE_ROUTE` → geo teardown → FROST `DELETE_PROJECT` → NGSI-LD `UNPROVISION` when `hasNgsiLdSink` | best-effort: the chain continues, no compensation |
-| `DATASET_UNRELEASE` | `dataset-unrelease` | pipeline branch → APISIX `DELETE_ROUTE` → NGSI-LD `REMOVE_CONTEXTS` when `hasNgsiLdSink` and no earlier step failed | best-effort: the chain continues, no compensation |
+| `DATASET_CREATE` | `dataset-create` | FROST branch → NGSI-LD `PROVISION` and `PRUNE` when `hasNgsiLdSink` → APISIX `CREATE_ROUTE` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` → pending-sink teardown → Superset registration when `hasDashboards` | reverse-order compensation; a failing prune or teardown step triggers it too; a Superset failure compensates only Superset resources and leaves the infrastructure provisioned |
+| `DATASET_UPDATE` | `dataset-update` | FROST branch → APISIX `UPDATE_ROUTE` → geo branch → pipeline branch → GeoServer `PRUNE_FEATURE_TYPES` when `hasGeoSink` → dashboard branch when `hasDashboards` | reverse-order compensation; a failing prune is absorbed and the saga still succeeds; the dashboard branch is optional: its failure does not fail the saga; a failure of an earlier step skips it |
+| `DATASET_DELETE` | `dataset-delete` | pipeline branch → APISIX `DELETE_ROUTE` → Superset `DEREGISTER_DATASET` when `hasDashboards` → geo teardown → FROST `DELETE_PROJECT` → NGSI-LD `UNPROVISION` when `hasNgsiLdSink` | best-effort: the chain continues, no compensation; the Superset step is optional, so its failure (or a missing Superset handler) does not fail the delete |
+| `DATASET_UNRELEASE` | `dataset-unrelease` | pipeline branch → APISIX `DELETE_ROUTE` → Superset `UNPUBLISH_DASHBOARDS` when `hasDashboards` → NGSI-LD `REMOVE_CONTEXTS` when `hasNgsiLdSink` and no earlier step failed | best-effort: the chain continues, no compensation; the Superset step is optional, so its failure does not stop `REMOVE_CONTEXTS` |
+| `DATASET_DASHBOARD_SYNC` | `dataset-dashboard-sync` | PostGIS `ENSURE_READABLE_VIEWS` when `hasGeoSink` → Superset `REGISTER_DATASET` | the saga fails at once, no compensation; the failure result carries `dashboardSyncFailed=true` |
+| `DATASET_DASHBOARD_CLEANUP` | `dataset-dashboard-cleanup` | Superset `DEREGISTER_DATASET` | the saga fails at once, no compensation; the portal starts it again later |
 
 | Saga | FROST branch (`hasFrostSink`) | Geo branch (`hasGeoSink`) | Pipeline branch (`hasPipelines`) |
 |---|---|---|---|
@@ -63,7 +65,46 @@ the dataset in the context backend, never entities. A failed `PROVISION` or `PRU
 `CREATE_ROUTE` runs it too. Unrelease (`REMOVE_CONTEXTS`) and delete (`UNPROVISION`) delete the folder after the
 pipelines and the route are gone; unrelease keeps the data and the subscriptions (no route and no pipeline, so nothing
 changes and no notification fires). When `DELETE_PIPELINES` or `DELETE_ROUTE` of the unrelease failed (`sagaError`
-set), the Dataset stays released, so the step is skipped and the folder stays (spec D11). The FROST, GeoServer
+set), the Dataset stays released, so the step is skipped and the folder stays (spec D11).
+
+The dashboard branch of the update saga runs after the last compensable step, as the Superset step of the
+create saga does. The Superset step has no compensation in the update saga, so a later failure could not
+undo the dashboards it created or deleted. The branch depends on the sinks:
+
+| Condition | Steps |
+|---|---|
+| `hasDashboards` and `hasGeoSink` | PostGIS `ENSURE_READABLE_VIEWS` → Superset `REGISTER_DATASET` |
+| `hasDashboards` and not `hasGeoSink` | Superset `REGISTER_DATASET` |
+
+`ENSURE_READABLE_VIEWS` recreates the readable views of the PostGIS sink tables before Superset reads
+them, so the views show the current columns of the tables (see
+[../config-adapter-postgis/README.md](../config-adapter-postgis/README.md)). It has no compensation.
+When it fails, the saga skips the Superset step, ends successfully and reports
+`dashboardSyncFailed=true`, the same as a failed Superset step.
+
+A transient Superset error (5xx, 401, 429, network) is retried up to three times with short
+backoff. Other errors fail the step at once. A compensation is not retried. If the step fails, the dataset infrastructure result remains successful and contains
+`dashboardSyncFailed=true`. The portal stores this state on the dashboard card. A later dataset
+update can attempt the Superset step again.
+
+The Superset compensation of the create saga deletes only the Superset datasets and dashboards that
+the failed run created. A re-release reuses the Superset objects of the earlier release, which hold
+the charts of the users; compensation keeps them. The delete saga removes every Superset dataset
+stamped with the CORE dataset id. Create and update remove the Superset datasets of sinks that the
+dataset no longer has.
+
+The portal starts the dashboard sync saga for a change of dashboards or dashboard rights on an
+AVAILABLE dataset. It touches no other infrastructure, so it cannot roll back FROST, APISIX,
+GeoServer or the pipelines, and it holds the dataset only for the Superset calls. The trigger carries
+the active sinks, because `REGISTER_DATASET` deletes the Superset datasets of sinks that are not in
+the list.
+
+The delete saga goes on when its Superset step fails. Its success result then carries
+`dashboardCleanupFailed=true`. The portal deletes the dataset, keeps its id and the Superset ids of
+its dashboards (or the CORE dashboard id, which is the Superset UUID, when it has no Superset id), and starts the dashboard cleanup saga on a schedule until it succeeds. The trigger of
+the cleanup saga carries the `sagaId`, so the portal can match the result.
+
+The FROST, GeoServer
 and NGSI-LD links of each chain are gated on the same derived flag as the forward branch, so a saga
 attempts no compensation for a branch it never ran.
 
@@ -88,6 +129,7 @@ teardown is the exception, because the table it drops is named only in the sink 
 | `hasPendingNgsiLdSink` | `pendingUnprovisionDatasinks` is a list holding an entry whose `type` is `NGSI_LD` |
 | `hasLayers` | `layers` is a non-empty list |
 | `hasPipelines` | `dataPipelines` or `pipelineIds` is a non-empty list |
+| `hasDashboards` | `dashboards`, `dashboardIds` or `deletedDashboardIds` is a non-empty list; for a delete saga also when `datasinks` holds a `POSTGIS` or `FROST` entry |
 
 ## Behaviour
 
@@ -95,10 +137,24 @@ teardown is the exception, because the table it drops is named only in the sink 
   it directly, so no Kafka round trip is paid per step and no step-level topics exist.
 - **`frost` and `apisix` MUST be registered** — the startup check demands both regardless of which sagas the
   deployment runs, and their absence fails startup — every delete saga runs `DELETE_PROJECT`, whatever the dataset's
-  sinks are. `nifi`, `geoserver`, `postgis` and `ngsild` resolve lazily per step, so a deployment without them boots; a
+  sinks are. `nifi`, `geoserver`, `postgis`, `ngsild` and `superset` resolve lazily per step, so a deployment without them boots; a
   forward step reaching an absent handler raises a saga failure routed through the normal path rather than crashing.
   Exception: a step with the field `skipWithoutHandler=true` is skipped with a WARN when its handler is switched off on purpose (for `ngsild`: `ngsild.scorpio.url` unset); a handler that failed to start fails the step. The NGSI-LD `REMOVE_CONTEXTS` (unrelease) and
   `UNPROVISION` (delete) steps use it, so a Data Owner can clean up a dataset after NGSI-LD was switched off.
+- **Optional steps.** A step with the field `optional=true` records its failure as `<stepId>_error`
+  and routes through its error boundary, but does not set `sagaError`, so the saga still ends
+  successfully. The dashboard steps of the update saga (`ensure-readable-views`, `sync-superset`), the
+  Superset step of the delete saga (`deregister-superset`) and of the unrelease saga
+  (`unpublish-dashboard`) are optional. A failed dashboard step of the update saga is reported as
+  `dashboardSyncFailed`. A failure result carries `dashboardSyncFailed=true` when the saga had
+  dashboards (`hasDashboards`) and no dashboard step (`register-superset`, `sync-superset`)
+  completed. The dashboard steps of the create and update sagas run last, so no later step can fail
+  after them. The step delegate records the completed
+  steps in the internal variable `_completedSteps`. A dataset works
+  without dashboards. A Superset dataset that stays after a delete is closed: OPA cannot resolve its
+  schema to a CORE dataset. A dashboard that stays published after
+  a failed unpublish is still not public, because OPA allows anonymous access only to dashboards of
+  available Open data datasets.
 - **Compensation is best-effort.** A teardown that fails or finds no handler is recorded in `compensationErrors` and
   the chain continues; the result then reports `FAILED` rather than `COMPENSATED`. Each step records what it created
   under its own step id and its teardown acts on that record rather than on current configuration.

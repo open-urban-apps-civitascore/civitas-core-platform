@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatDate } from './formatDate'
+import { formatDate, formatDateTime } from './formatDate'
 
 describe('formatDate', () => {
   it('should format the date in DD.MM.YYYY for de locale', () => {
@@ -31,5 +31,15 @@ describe('formatDate', () => {
     const result = formatDate(dateString, locale)
 
     expect(result).toBe(expectedOutput)
+  })
+})
+
+describe('formatDateTime', () => {
+  it('formats the date and the time for de locale', () => {
+    expect(formatDateTime('2023-09-30T14:05:00', 'de')).toBe('30.09.2023, 14:05')
+  })
+
+  it('formats the date and the time for en locale', () => {
+    expect(formatDateTime('2023-09-30T14:05:00', 'en')).toBe('30/09/2023, 14:05')
   })
 })

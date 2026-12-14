@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
  * DTO describing the authorization-relevant attributes of a single dataset.
  *
  * <p>Returned by the {@code /api/v1/dataset-pool/{datasetId}} endpoint and consumed by OPA. It
- * answers two questions in one round-trip:
+ * answers the dataset's pool membership and public-read state in one round-trip:
  *
  * <ul>
  *   <li>{@link #poolId} — the datapool the dataset belongs to (Epic 1 union inheritance: a
@@ -36,6 +36,8 @@ import lombok.NoArgsConstructor;
  *   <li>{@link #sagaInFlight} — whether a saga of the dataset runs. Read by the NGSI-LD
  *       reconciliation, which keeps the {@code @context} folder of the dataset until the saga has
  *       ended. OPA ignores it.
+ *   <li>{@link #available} — whether the dataset is released and available. Anonymous dashboard
+ *       access requires this in addition to the open-data flag.
  * </ul>
  */
 @Data
@@ -43,8 +45,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class DatasetPoolResponse {
+  private UUID datasetId;
   private UUID poolId;
+  private String schemaName;
   private boolean openDataAccess;
+  private boolean available;
   private String status;
   private boolean subscriptionsEnabled;
   private String ngsiLdSlug;

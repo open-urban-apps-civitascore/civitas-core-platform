@@ -3,6 +3,7 @@ package de.civitascore.portal.messaging.saga;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -17,6 +18,7 @@ import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.PipelineRuntimeState;
+import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
@@ -26,11 +28,17 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.PipelineRuntimeStatus;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.AssignmentRepository;
+import de.civitascore.portal.repository.DashboardRepository;
+import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
+import de.civitascore.portal.service.DashboardModelStore;
+import de.civitascore.portal.service.DataSetStaticNames;
 import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.util.InvalidInputException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -70,16 +78,21 @@ class DataSetSagaPublisherTest {
 
   @Mock private KafkaTemplate<String, String> kafkaTemplate;
   @Mock private DataSinkRepository dataSinkRepository;
+  @Mock private DashboardRepository dashboardRepository;
+  @Mock private AssignmentRepository assignmentRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private DataStructureVersionRepository dataStructureVersionRepository;
 
   /** The real builder, so that the payload is compared with what it builds (D12). */
   private NgsiLdContextService ngsiLdContextService;
 
+  @Mock private DataSetRepository dataSetRepository;
+
   private DataSetSagaPublisher publisher;
 
   @BeforeEach
   void setUp() {
+    lenient().when(dashboardRepository.findByDataSetId(any())).thenReturn(List.of());
     publisher = publisher(10);
   }
 
@@ -90,11 +103,15 @@ class DataSetSagaPublisherTest {
     return new DataSetSagaPublisher(
         kafkaTemplate,
         new JsonMapper(),
-        new SagaProperties("test.saga.trigger", 5),
+        new SagaProperties("test.saga.trigger", 5, Duration.ofMinutes(15)),
         dataSinkRepository,
+        dashboardRepository,
+        assignmentRepository,
         modelRegistryGateway,
+        new DashboardModelStore(modelRegistryGateway, dashboardRepository),
         new PipelineClosureValidationProperties(maxDepth),
-        ngsiLdContextService);
+        ngsiLdContextService,
+        new DataSetStaticNames(dataSetRepository, modelRegistryGateway));
   }
 
   /** Marks the Data structure version with this model URN as AVAILABLE (or not). */
@@ -438,6 +455,41 @@ class DataSetSagaPublisherTest {
       assertThat(ds.get("configuration").get("tableName").asString())
           .isEqualTo("sensor_observations");
     }
+
+    @Test
+    void publishDeleteRequested_withDashboard_includesExternalDashboardId() {
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      Dashboard dashboard = new Dashboard();
+      dashboard.setExternalDashboardId("42");
+      when(dashboardRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(dashboard));
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishDeleteRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("dashboardIds").get(0).asString()).isEqualTo("42");
+    }
+
+    @Test
+    void publishDeleteRequested_withDashboardWithoutExternalId_includesCoreDashboardId() {
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      Dashboard synced = new Dashboard();
+      synced.setId(UUID.randomUUID());
+      synced.setExternalDashboardId("42");
+      // A failed sync created this dashboard; CORE never got its external id.
+      Dashboard unsynced = new Dashboard();
+      unsynced.setId(UUID.randomUUID());
+      when(dashboardRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(synced, unsynced));
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishDeleteRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("dashboardIds").get(0).asString()).isEqualTo("42");
+      assertThat(payload.get("dashboardIds").get(1).asString())
+          .isEqualTo(unsynced.getId().toString());
+    }
   }
 
   @Nested
@@ -672,6 +724,32 @@ class DataSetSagaPublisherTest {
 
       assertThat(tableNames(trigger.get("datasinks")))
           .containsExactlyInAnyOrder("active_table", "pending_table");
+    }
+
+    @Test
+    @DisplayName("CREATE and UPDATE triggers carry the pending dashboard deletions")
+    void publishCreateAndUpdateRequested_deletedDashboards_carryTheirIds() {
+      dataSet.setDeletedDashboardIds(List.of("42"));
+
+      JsonNode create = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+      JsonNode update = publishedTrigger(() -> publisher.publishUpdateRequested(dataSet, Set.of()));
+
+      assertThat(create.get("deletedDashboardIds").get(0).asString()).isEqualTo("42");
+      assertThat(update.get("deletedDashboardIds").get(0).asString()).isEqualTo("42");
+    }
+
+    @Test
+    @DisplayName("DELETE trigger adds the pending dashboard deletions once")
+    void publishDeleteRequested_deletedDashboards_addsTheirIdsOnce() {
+      dataSet.setDeletedDashboardIds(List.of("42", "43"));
+      Dashboard dashboard = new Dashboard();
+      dashboard.setExternalDashboardId("43");
+      when(dashboardRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(dashboard));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishDeleteRequested(dataSet));
+
+      assertThat(trigger.get("dashboardIds").valueStream().map(JsonNode::asString).toList())
+          .containsExactly("43", "42");
     }
   }
 
@@ -1665,6 +1743,7 @@ class DataSetSagaPublisherTest {
 
       assertNamedApisInPayload(jsonCaptor.getValue());
       var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.has("datasetName")).isFalse();
       var routeIds = payload.get("routeIds");
       assertThat(routeIds).isNotNull();
       assertThat(routeIds.size()).isEqualTo(2);
@@ -1696,6 +1775,26 @@ class DataSetSagaPublisherTest {
       assertThat(payload.has("projectId")).as("projectId must be omitted").isFalse();
       assertThat(payload.has("frostBaseUrl")).as("frostBaseUrl must be omitted").isFalse();
       assertThat(payload.has("datasinks")).as("datasinks must be omitted").isFalse();
+    }
+
+    @Test
+    @DisplayName("DatasetUnrelease trigger carries the external ids of the dashboards")
+    void publishUnreleaseRequested_withDashboards_carriesTheirExternalIds() {
+      DataSet dataSet = datasetWithNamedApis("route-1", "route-2");
+      dataSet.setDeletedDashboardIds(List.of("43"));
+      Dashboard provisioned = new Dashboard();
+      provisioned.setExternalDashboardId("42");
+      Dashboard notProvisioned = new Dashboard();
+      when(dashboardRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(provisioned, notProvisioned));
+      var jsonCaptor = stubKafkaSend();
+
+      publisher.publishUnreleaseRequested(dataSet);
+
+      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("dashboardIds")).hasSize(2);
+      assertThat(payload.get("dashboardIds").get(0).asString()).isEqualTo("42");
+      assertThat(payload.get("dashboardIds").get(1).asString()).isEqualTo("43");
     }
 
     @Test
@@ -2088,6 +2187,41 @@ class DataSetSagaPublisherTest {
       assertThatThrownBy(() -> publisher.publishCreateRequested(dataSet))
           .isInstanceOf(IllegalStateException.class)
           .hasMessage("Failed to send saga trigger to Kafka");
+    }
+  }
+
+  @Nested
+  @DisplayName("static name")
+  class StaticName {
+
+    private final UUID datasetId = UUID.fromString("5b3f7428-9004-4b76-becc-1538eb3b8388");
+
+    @Test
+    @DisplayName("keeps the stored name after a rename and does not store a new one")
+    void staticName_storedNameAfterRename_keepsTheStoredName() {
+      DataSet dataset = new DataSet();
+      dataset.setId(datasetId);
+      dataset.setName("Renamed Readings");
+      dataset.setStaticName("temperature_readings_eb3b8388");
+
+      assertThat(publisher(10).staticName(dataset)).isEqualTo("temperature_readings_eb3b8388");
+      verify(dataSetRepository, never()).assignStaticName(any(), any());
+      verify(modelRegistryGateway, never()).ensureDataSetStaticName(any(), any());
+    }
+
+    @Test
+    @DisplayName("assigns the name when the dataset has none yet")
+    void staticName_noStoredName_assignsTheName() {
+      DataSet dataset = new DataSet();
+      dataset.setId(datasetId);
+      dataset.setName("Temperature Readings");
+      dataset.setManifestLogicalUrn("urn:core:manifest");
+
+      assertThat(publisher(10).staticName(dataset)).isEqualTo("temperature_readings_eb3b8388");
+      verify(dataSetRepository).assignStaticName(datasetId, "temperature_readings_eb3b8388");
+      verify(modelRegistryGateway)
+          .ensureDataSetStaticName("urn:core:manifest", "temperature_readings_eb3b8388");
+      assertThat(dataset.getStaticName()).isEqualTo("temperature_readings_eb3b8388");
     }
   }
 }

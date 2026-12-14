@@ -3,5 +3,6 @@
   "dataset_pool_membership_url": "http://civitas-authz-repository:8091/api/v1/dataset-pool",
   "datasource_structure_version_url": "http://civitas-authz-repository:8091/api/v1/datasource-structure-version",
   "structure_version_url": "http://civitas-authz-repository:8091/api/v1/structure-version",
+  "dashboard_dataset_url": "http://civitas-authz-repository:8091/api/v1/dashboard-dataset",
   "authz_cache_duration_seconds": 0
 }

@@ -34,6 +34,7 @@
 		<module>config-adapter-flowable</module>
 		<module>config-adapter-postgis</module>
 		<module>config-adapter-ngsild</module>
+		<module>config-adapter-superset</module>
 		<module>config-adapter-connection-test</module>
 	</modules>
 
@@ -54,6 +55,7 @@
 		<slf4j.version>2.0.20</slf4j.version>
 		<jackson.version>2.23.0</jackson.version>
 		<okhttp.version>5.5.1</okhttp.version>
+		<jersey.version>3.1.12</jersey.version>
 		<commons.configuration2.version>2.15.1</commons.configuration2.version>
 		<junit.version>5.14.5</junit.version>
 		<mockito.version>5.25.0</mockito.version>
@@ -79,6 +81,18 @@
 
 	<dependencyManagement>
 		<dependencies>
+			<dependency>
+				<groupId>org.glassfish.jersey</groupId>
+				<artifactId>jersey-bom</artifactId>
+				<version>${jersey.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>jakarta.ws.rs</groupId>
+				<artifactId>jakarta.ws.rs-api</artifactId>
+				<version>3.1.0</version>
+			</dependency>
 			<!-- CloudEvents -->
 			<dependency>
 				<groupId>io.cloudevents</groupId>

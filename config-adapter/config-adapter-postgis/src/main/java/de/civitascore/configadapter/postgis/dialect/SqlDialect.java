@@ -107,6 +107,14 @@ public interface SqlDialect {
   String schemaExistsQuery();
 
   /**
+   * Returns a parameterised query (binds: readable schema, physical schema) that yields the name of
+   * each object in the readable schema that is not a view of tables in the physical schema only. No
+   * row means that the readable schema is absent, empty, or holds only views of the physical
+   * schema.
+   */
+  String foreignReadableObjectsQuery();
+
+  /**
    * Returns true if the SQL exception indicates the target object already exists (duplicate table,
    * schema, index, or role) — used to absorb CREATE conflicts as idempotent successes.
    */

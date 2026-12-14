@@ -13,12 +13,24 @@ services:
       FROST_DB_PASSWORD: ${FROST_DB_PASSWORD:-changeme-generate-a-strong-password}
       GEOSERVER_DB_NAME: ${GEOSERVER_DB_NAME:-geoserver}
       GEOSERVER_DB_PASSWORD: ${GEOSERVER_DB_PASSWORD:-geoserver}
+      # Password of postgis_trino_reader, the role Trino reads the readable dataset views with
+      # (initdb/03-create-postgis-trino-reader.sh). Must match the value in trino/.env.
+      POSTGIS_TRINO_READER_PASSWORD: ${POSTGIS_TRINO_READER_PASSWORD:-dev-only-postgis-trino-reader-password}
+      SUPERSET_DB_NAME: ${SUPERSET_DB_NAME:-superset}
+      SUPERSET_DB_USER: ${SUPERSET_DB_USER:-superset}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:-dev-only-civitas-superset-db-password}
       MODEL_FORGE_DB_NAME: ${MODEL_FORGE_DB_NAME:-model_forge_admin}
       MODEL_FORGE_DB_USER: ${MODEL_FORGE_DB_USER:-model_forge}
       MODEL_FORGE_DB_PASSWORD: ${MODEL_FORGE_DB_PASSWORD:-model_forge}
       NIFI_DEMO_DB_NAME: ${NIFI_DEMO_DB_NAME:-nifi_demo}
       NIFI_DEMO_DB_USER: ${NIFI_DEMO_DB_USER:-nifi}
       NIFI_DEMO_DB_PASSWORD: ${NIFI_DEMO_DB_PASSWORD:-nifi-demo-password}
+      # Database of the NGSI-LD broker Scorpio (dev-environment/ngsi-ld). Each Dataset is one
+      # Scorpio tenant: one schema in this database. The user owns the database, so Scorpio may
+      # create and drop schemas; it is no superuser and cannot create databases.
+      NGSILD_DB_NAME: ${NGSILD_DB_NAME:-ngb}
+      NGSILD_DB_USER: ${NGSILD_DB_USER:-scorpio}
+      NGSILD_DB_PASSWORD: ${NGSILD_DB_PASSWORD:-scorpio}
       # Use md5 instead of scram-sha-256 for local dev only.
       # Reason: PostgreSQL JDBC driver 42.7.x SCRAM authentication fails on
       # Java 25 ("Protocol error. Session setup failed"). No upstream fix as of

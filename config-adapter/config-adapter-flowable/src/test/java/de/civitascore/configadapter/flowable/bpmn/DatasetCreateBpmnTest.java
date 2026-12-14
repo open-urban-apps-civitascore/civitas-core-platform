@@ -12,6 +12,7 @@ package de.civitascore.configadapter.flowable.bpmn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -50,6 +51,7 @@ class DatasetCreateBpmnTest {
   private SagaCommandHandler pipelineHandler;
   private SagaCommandHandler geoserverHandler;
   private SagaCommandHandler postgisHandler;
+  private SagaCommandHandler supersetHandler;
 
   @BeforeEach
   void setUp() {
@@ -58,6 +60,12 @@ class DatasetCreateBpmnTest {
     pipelineHandler = FlowableTestSupport.mockHandler("nifi");
     geoserverHandler = FlowableTestSupport.mockHandler("geoserver");
     postgisHandler = FlowableTestSupport.mockHandler("postgis");
+    supersetHandler = FlowableTestSupport.mockHandler("superset");
+    when(supersetHandler.handle(any()))
+        .thenAnswer(invocation -> {
+          SagaCommandMessage command = invocation.getArgument(0);
+          return SagaCommandResult.success(command.sagaId(), command.stepId(), Map.of(), Map.of());
+        });
     stubGeoserverSuccess();
     stubPostgisSuccess();
 
@@ -67,6 +75,7 @@ class DatasetCreateBpmnTest {
     registry.register(pipelineHandler);
     registry.register(geoserverHandler);
     registry.register(postgisHandler);
+    registry.register(supersetHandler);
 
     processEngine = FlowableTestSupport.createTestEngine(Map.of("sagaHandlerRegistry", registry));
     runtimeService = processEngine.getRuntimeService();
@@ -287,7 +296,7 @@ class DatasetCreateBpmnTest {
     stubFrostSuccess();
     stubApisixSuccess();
 
-    ProcessInstance instance = startProcessWithGeo(false, true, true);
+    ProcessInstance instance = startProcessWithGeo(false, true, true, true, true);
     executeAllJobs();
 
     assertProcessCompleted(instance.getId());
@@ -301,6 +310,7 @@ class DatasetCreateBpmnTest {
     inOrder.verify(apisixHandler).handle(any());
     inOrder.verify(postgisHandler).handle(any());
     inOrder.verify(geoserverHandler, times(4)).handle(any());
+    verify(supersetHandler).handle(any());
 
     ArgumentCaptor<SagaCommandMessage> sink = ArgumentCaptor.forClass(SagaCommandMessage.class);
     verify(postgisHandler).handle(sink.capture());
@@ -311,6 +321,35 @@ class DatasetCreateBpmnTest {
     assertEquals(
         List.of("CREATE_WORKSPACE", "CREATE_DATASTORE", "PROVISION_LAYERS", "PRUNE_FEATURE_TYPES"),
         geo.getAllValues().stream().map(SagaCommandMessage::operation).toList());
+    ArgumentCaptor<SagaCommandMessage> superset = ArgumentCaptor.forClass(SagaCommandMessage.class);
+    verify(supersetHandler).handle(superset.capture());
+    assertEquals("REGISTER_DATASET", superset.getValue().operation());
+  }
+
+  @Test
+  void shouldKeepPipelineWhenSupersetRegistrationFails() {
+    stubFrostSuccess();
+    stubApisixSuccess();
+    stubPipelineSuccess();
+    doReturn(
+            SagaCommandResult.retryableFailure(
+                "saga-test-123", "register-superset", "Superset unavailable"))
+        .when(supersetHandler)
+        .handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type())));
+    doReturn(SagaCommandResult.compensationSuccess("saga-test-123", "register-superset"))
+        .when(supersetHandler)
+        .handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type())));
+
+    ProcessInstance instance = startProcessWithGeo(true, true, true, true, true);
+    executeAllJobs();
+
+    assertProcessCompleted(instance.getId());
+    verify(supersetHandler, times(4))
+        .handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type())));
+    verify(pipelineHandler)
+        .handle(argThat(cmd -> cmd != null && "EXECUTE_STEP".equals(cmd.type())));
+    verify(pipelineHandler, never())
+        .handle(argThat(cmd -> cmd != null && "COMPENSATE_STEP".equals(cmd.type())));
   }
 
   @Test
@@ -621,8 +660,18 @@ class DatasetCreateBpmnTest {
 
   private ProcessInstance startProcessWithGeo(
       boolean hasPipelines, boolean hasGeoSink, boolean hasLayers, boolean hasFrostSink) {
+    return startProcessWithGeo(hasPipelines, hasGeoSink, hasLayers, hasFrostSink, false);
+  }
+
+  private ProcessInstance startProcessWithGeo(
+      boolean hasPipelines,
+      boolean hasGeoSink,
+      boolean hasLayers,
+      boolean hasFrostSink,
+      boolean hasDashboards) {
     return runtimeService.startProcessInstanceByKey(
-        "dataset-create", variables(hasPipelines, hasGeoSink, hasLayers, hasFrostSink));
+        "dataset-create",
+        variables(hasPipelines, hasGeoSink, hasLayers, hasFrostSink, hasDashboards));
   }
 
   private ProcessInstance startProcessWithPendingSinks(
@@ -631,7 +680,7 @@ class DatasetCreateBpmnTest {
       boolean hasFrostSink,
       boolean hasPendingGeoSink,
       boolean hasPendingFrostSink) {
-    Map<String, Object> variables = variables(hasPipelines, hasGeoSink, false, hasFrostSink);
+    Map<String, Object> variables = variables(hasPipelines, hasGeoSink, false, hasFrostSink, false);
     variables.put("hasPendingGeoSink", hasPendingGeoSink);
     variables.put("hasPendingFrostSink", hasPendingFrostSink);
     variables.put("projectId", RECORDED_PROJECT_ID);
@@ -647,7 +696,11 @@ class DatasetCreateBpmnTest {
   }
 
   private static Map<String, Object> variables(
-      boolean hasPipelines, boolean hasGeoSink, boolean hasLayers, boolean hasFrostSink) {
+      boolean hasPipelines,
+      boolean hasGeoSink,
+      boolean hasLayers,
+      boolean hasFrostSink,
+      boolean hasDashboards) {
     Map<String, Object> variables = new HashMap<>();
     variables.put("sagaId", "saga-test-123");
     variables.put("datasetId", "ds-456");
@@ -657,6 +710,7 @@ class DatasetCreateBpmnTest {
     variables.put("hasGeoSink", hasGeoSink);
     variables.put("hasFrostSink", hasFrostSink);
     variables.put("hasLayers", hasLayers);
+    variables.put("hasDashboards", hasDashboards);
     if (hasPipelines) {
       variables.put("dataPipelines", List.of(Map.of("id", "p-1", "data", "{}")));
       variables.put("artifacts", Map.of());
