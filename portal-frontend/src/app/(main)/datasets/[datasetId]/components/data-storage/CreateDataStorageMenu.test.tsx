@@ -38,7 +38,7 @@ const menu = (dataSinks: DataSink[]) => (
       <h4 ref={titleRef} tabIndex={-1}>
         Storages
       </h4>
-      <CreateDataStorageMenu datasetId="ds-1" dataSinks={dataSinks} fallbackFocusRef={titleRef} />
+      <CreateDataStorageMenu datasetId="ds-1" dataSinks={dataSinks} fallbackFocusRef={titleRef} variant="header" />
     </NextIntlClientProvider>
   </QueryClientProvider>
 )

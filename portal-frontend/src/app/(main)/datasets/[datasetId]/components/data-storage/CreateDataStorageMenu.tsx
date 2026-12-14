@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
+import { cn } from '@/lib/utils'
 import { DataSink, DATASINK_TYPES, DataSinkType } from '@/types/datasinks'
 import { creatableDataSinkTypes } from '@/utils/dataStorages'
 
@@ -23,10 +24,14 @@ interface CreateDataStorageMenuProps {
   dataSinks: DataSink[]
   /** Gets the focus when the button disappears because no type is left. */
   fallbackFocusRef?: RefObject<HTMLElement | null>
+  onCreated?: (dataSink: DataSink) => void
+  /** `palette` spans the full width and opens the menu to the right. */
+  variant: 'header' | 'palette'
 }
 
 export const CreateDataStorageMenu = (props: CreateDataStorageMenuProps) => {
-  const { datasetId, dataSinks, fallbackFocusRef } = props
+  const { datasetId, dataSinks, fallbackFocusRef, onCreated, variant } = props
+  const isPalette = variant === 'palette'
   const t = useTranslations('dataStorages')
   const { isNgsiLdEnabled } = usePlatformFeatures()
   const [selectedType, setSelectedType] = useState<DataSinkType | null>(null)
@@ -56,12 +61,16 @@ export const CreateDataStorageMenu = (props: CreateDataStorageMenuProps) => {
       {hasTypes && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild ref={triggerRef}>
-            <Button variant="outline" data-testid="createDataStorageButton">
+            <Button
+              variant="outline"
+              data-testid="createDataStorageButton"
+              className={cn(isPalette && 'w-full justify-between')}
+            >
               {t('createButton')}
               <ChevronDown className="ml-2 h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align={isPalette ? 'start' : 'end'} side={isPalette ? 'right' : 'bottom'}>
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
               {t('selectType')}
             </DropdownMenuLabel>
@@ -83,6 +92,7 @@ export const CreateDataStorageMenu = (props: CreateDataStorageMenuProps) => {
           dataSinkType={selectedType}
           onClose={() => setSelectedType(null)}
           onCloseAutoFocus={handleModalCloseAutoFocus}
+          onCreated={onCreated}
         />
       )}
     </>

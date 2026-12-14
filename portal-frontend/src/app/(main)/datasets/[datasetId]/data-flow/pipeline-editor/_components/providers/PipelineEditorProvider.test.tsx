@@ -12,10 +12,11 @@ import {
   useGetPipelines,
   useUpdatePipeline,
 } from '@/app/services/api/pipelines/clientRequests'
-import type { DataSink } from '@/types/datasinks'
+import { type DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import type { Datasource } from '@/types/datasources'
 
 import { getNodeDef } from '../../_config/nodeRegistry'
+import { CANVAS_CONFIG } from '../../_constants/pipelineStyles'
 import { useActivePipeline } from '../../_hooks/use-active-pipeline'
 import { useNodeValidationSeverity } from '../../_hooks/use-node-validation-severity'
 import { usePipelineSession } from '../../_hooks/use-pipeline-session'
@@ -640,6 +641,96 @@ describe('PipelineEditorProviderComponent', () => {
         expect(added?.data).toEqual(getNodeDef(nodeType)?.createDefaultData())
       },
     )
+  })
+
+  describe('addStorageNodeAtCentre', () => {
+    // The canvas is 800 x 600 at (100, 50), so its centre on screen is (500, 350).
+    const showCanvas = () => {
+      const canvasElement = document.createElement('div')
+      canvasElement.getBoundingClientRect = () =>
+        ({ left: 100, top: 50, width: 800, height: 600, right: 900, bottom: 650, x: 100, y: 50 }) as DOMRect
+      contextRef.current!.canvasElementRef.current = canvasElement
+    }
+    // A canvas panned by (-1000, 200) at zoom 1: the centre (500, 350) is (1500, 150) on the canvas.
+    const screenToFlowPosition = vi.fn(({ x, y }: { x: number; y: number }) => ({ x: x + 1000, y: y - 200 }))
+    // (1500, 150) minus half the node size (80, 25) is (1420, 125); on the 20 px grid that is (1420, 120).
+    const CENTRED_POSITION = { x: 1420, y: 120 }
+
+    it.each([
+      [DATASINK_TYPES.FROST, PIPELINE_NODE_TYPES.Frost],
+      [DATASINK_TYPES.POSTGIS, PIPELINE_NODE_TYPES.GeoPersistence],
+      [DATASINK_TYPES.NGSI_LD, PIPELINE_NODE_TYPES.NgsiLd],
+    ])('adds an unconfigured %s node centred on the visible canvas', (dataSinkType, nodeType) => {
+      renderProvider()
+      showCanvas()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.addStorageNodeAtCentre(dataSinkType)
+      })
+
+      expect(screenToFlowPosition).toHaveBeenCalledWith({ x: 500, y: 350 }, { snapToGrid: false })
+      const added = contextRef.current?.pipeline?.nodes[0]
+      expect(added?.type).toBe(nodeType)
+      expect(added?.position).toEqual(CENTRED_POSITION)
+      expect(added?.data).toEqual(getNodeDef(nodeType)?.createDefaultData())
+      expect(added?.data.configured).toBe(false)
+    })
+
+    it('puts the new node on the grid', () => {
+      renderProvider()
+      showCanvas()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST)
+      })
+
+      const { x, y } = contextRef.current!.pipeline!.nodes[0].position
+      expect(x % CANVAS_CONFIG.gridSize).toBe(0)
+      expect(y % CANVAS_CONFIG.gridSize).toBe(0)
+    })
+
+    it('moves a new node two grid steps down and right while its spot is taken', () => {
+      renderProvider()
+      showCanvas()
+      const step = 2 * CANVAS_CONFIG.gridSize
+
+      act(() => contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition))
+      act(() => contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST))
+      act(() => contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.NGSI_LD))
+      act(() => contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.POSTGIS))
+
+      expect(contextRef.current?.pipeline?.nodes.map(node => node.position)).toEqual([
+        CENTRED_POSITION,
+        { x: CENTRED_POSITION.x + step, y: CENTRED_POSITION.y + step },
+        { x: CENTRED_POSITION.x + 2 * step, y: CENTRED_POSITION.y + 2 * step },
+      ])
+    })
+
+    it('adds no node while no canvas has registered its conversion', () => {
+      renderProvider()
+      showCanvas()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.registerScreenToFlowPosition(null)
+        contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST)
+      })
+
+      expect(contextRef.current?.pipeline?.nodes).toHaveLength(0)
+    })
+
+    it('adds no node while the canvas element is missing', () => {
+      renderProvider()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST)
+      })
+
+      expect(contextRef.current?.pipeline?.nodes).toHaveLength(0)
+    })
   })
 
   describe('updateNode', () => {

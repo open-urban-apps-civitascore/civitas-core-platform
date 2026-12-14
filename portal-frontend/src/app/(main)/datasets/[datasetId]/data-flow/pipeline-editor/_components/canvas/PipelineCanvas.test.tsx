@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { createRef, type ReactElement, type RefObject } from 'react'
 
 import { ActivePipelineContext } from '../../_hooks/use-active-pipeline'
 import { ReadOnlyProvider } from '../../_hooks/use-pipeline-read-only'
@@ -6,6 +7,7 @@ import type { ActivePipelineContextValue } from '../../_types/context'
 import type { GeoPersistenceNodeData } from '../../_types/nodes'
 import type { Pipeline, PipelineNode } from '../../_types/pipeline'
 import { PipelineCanvas } from './PipelineCanvas'
+import { ScreenToFlowPositionBridge } from './ScreenToFlowPositionBridge'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -39,9 +41,14 @@ const sinkNode = (): PipelineNode =>
 const pipelineWith = (nodes: PipelineNode[]): Pipeline =>
   ({ id: 'pipeline-1', name: 'Test', nodes, edges: [] }) as unknown as Pipeline
 
-const renderCanvas = (isReadOnly = false, pipeline: Pipeline | null = pipelineWith([sinkNode()])) => {
+const renderCanvas = (
+  isReadOnly = false,
+  pipeline: Pipeline | null = pipelineWith([sinkNode()]),
+  canvasElementRef: RefObject<HTMLDivElement | null> = createRef(),
+) => {
   const contextValue = {
     pipeline,
+    canvasElementRef,
     dispatch: vi.fn(),
     addNode: vi.fn(),
     addEdge: vi.fn(),
@@ -70,6 +77,17 @@ describe('PipelineCanvas', () => {
     expect(screen.getByTestId('canvasScaffold')).toBeInTheDocument()
     expect(lastScaffoldProps?.nodes).toHaveLength(1)
     expect((lastScaffoldProps?.nodes as PipelineNode[])[0].id).toBe('geo-1')
+  })
+
+  it('renders the screen-to-canvas bridge inside the scaffold', () => {
+    renderCanvas()
+    expect((lastScaffoldProps?.children as ReactElement).type).toBe(ScreenToFlowPositionBridge)
+  })
+
+  it('puts the canvas element ref on the element around the scaffold', () => {
+    const canvasElementRef = createRef<HTMLDivElement>()
+    renderCanvas(false, pipelineWith([sinkNode()]), canvasElementRef)
+    expect(canvasElementRef.current).toContainElement(screen.getByTestId('canvasScaffold'))
   })
 
   it('lets the user edit an editable pipeline', () => {

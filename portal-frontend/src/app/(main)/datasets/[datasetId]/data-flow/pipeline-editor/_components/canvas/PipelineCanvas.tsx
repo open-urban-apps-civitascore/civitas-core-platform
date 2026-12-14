@@ -28,6 +28,7 @@ import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import type { PipelineNodeType } from '../../_types/pipeline'
 import { pipelineEdgeTypes } from '../edges/edgeTypes'
 import { pipelineNodeTypes } from '../nodes/nodeTypes'
+import { ScreenToFlowPositionBridge } from './ScreenToFlowPositionBridge'
 
 // ============================================================================
 // Props
@@ -48,7 +49,8 @@ interface PipelineCanvasProps {
  */
 export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }) => {
   const t = useTranslations('pipelineEditor')
-  const { pipeline, dispatch, addNode, addEdge, validateConnection, hideValidationPanel } = useActivePipeline()
+  const { pipeline, dispatch, addNode, addEdge, validateConnection, hideValidationPanel, canvasElementRef } =
+    useActivePipeline()
   const { isReadOnly } = useReadOnly()
   const canEdit = !isReadOnly
 
@@ -112,31 +114,35 @@ export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }
   }
 
   return (
-    <CanvasScaffold
-      nodes={pipeline.nodes}
-      edges={pipeline.edges}
-      nodeTypes={nodeTypes}
-      edgeTypes={edgeTypes}
-      onNodesChange={onNodesChange}
-      onEdgesChange={onEdgesChange}
-      onConnect={onConnect}
-      onDropNode={onDropNode}
-      onReactFlowSelectionChange={onReactFlowSelectionChange}
-      isValidConnection={connection => validateConnection(connection as Connection)}
-      canEdit={canEdit}
-      connectionMode={ConnectionMode.Loose}
-      shouldSnapToGrid={CANVAS_CONFIG.snapToGrid}
-      snapGrid={[CANVAS_CONFIG.gridSize, CANVAS_CONFIG.gridSize]}
-      minZoom={CANVAS_CONFIG.minZoom}
-      maxZoom={CANVAS_CONFIG.maxZoom}
-      defaultViewport={CANVAS_CONFIG.defaultViewport}
-      fitViewPadding={CANVAS_CONFIG.fitViewPadding}
-      backgroundGap={CANVAS_CONFIG.gridSize}
-      multiSelectionKeyCode={['Meta', 'Ctrl']}
-      panActivationKeyCode={null}
-      hasNativeDeleteKey
-      deleteKeyCode={['Delete', 'Backspace']}
-      className={`bg-muted/10 ${className}`}
-    />
+    <div ref={canvasElementRef} className="h-full w-full">
+      <CanvasScaffold
+        nodes={pipeline.nodes}
+        edges={pipeline.edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        onDropNode={onDropNode}
+        onReactFlowSelectionChange={onReactFlowSelectionChange}
+        isValidConnection={connection => validateConnection(connection as Connection)}
+        canEdit={canEdit}
+        connectionMode={ConnectionMode.Loose}
+        shouldSnapToGrid={CANVAS_CONFIG.snapToGrid}
+        snapGrid={[CANVAS_CONFIG.gridSize, CANVAS_CONFIG.gridSize]}
+        minZoom={CANVAS_CONFIG.minZoom}
+        maxZoom={CANVAS_CONFIG.maxZoom}
+        defaultViewport={CANVAS_CONFIG.defaultViewport}
+        fitViewPadding={CANVAS_CONFIG.fitViewPadding}
+        backgroundGap={CANVAS_CONFIG.gridSize}
+        multiSelectionKeyCode={['Meta', 'Ctrl']}
+        panActivationKeyCode={null}
+        hasNativeDeleteKey
+        deleteKeyCode={['Delete', 'Backspace']}
+        className={`bg-muted/10 ${className}`}
+      >
+        <ScreenToFlowPositionBridge />
+      </CanvasScaffold>
+    </div>
   )
 }

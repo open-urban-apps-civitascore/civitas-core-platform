@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import messages from '@/messages/de.json'
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH } from '@/types/common'
-import { DATASINK_TYPES } from '@/types/datasinks'
+import { type DataSink, DATASINK_TYPES } from '@/types/datasinks'
 
 import { DataStorageModal } from './DataStorageModal'
 
@@ -31,11 +31,14 @@ const texts = messages.dataStorages
 const onClose = vi.fn()
 let queryClient: QueryClient
 
-const renderModal = (dataSinkType: keyof typeof DATASINK_TYPES = DATASINK_TYPES.FROST) =>
+const renderModal = (
+  dataSinkType: keyof typeof DATASINK_TYPES = DATASINK_TYPES.FROST,
+  onCreated?: (dataSink: DataSink) => void,
+) =>
   render(
     <QueryClientProvider client={queryClient}>
       <NextIntlClientProvider locale="de" messages={messages}>
-        <DataStorageModal datasetId={DATASET_ID} dataSinkType={dataSinkType} onClose={onClose} />
+        <DataStorageModal datasetId={DATASET_ID} dataSinkType={dataSinkType} onClose={onClose} onCreated={onCreated} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   )
@@ -89,6 +92,28 @@ describe('DataStorageModal', () => {
       data: { dataSinkType: DATASINK_TYPES.FROST, name: 'Test Storage 1', description: 'Holds sensor data' },
     })
     expect(toast.success).toHaveBeenCalledWith(texts.messages.createSuccess)
+  })
+
+  it('reports the created storage once to onCreated', async () => {
+    const createdStorage = { id: 'sink-1', dataSinkType: DATASINK_TYPES.FROST, name: 'Test Storage 1' } as DataSink
+    mockMutateAsync.mockResolvedValue({ data: createdStorage })
+    const onCreated = vi.fn()
+    renderModal(DATASINK_TYPES.FROST, onCreated)
+    await submitWithName('Test Storage 1')
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(createdStorage)
+  })
+
+  it('does not report a storage to onCreated when creating it fails', async () => {
+    mockMutateAsync.mockRejectedValue(mockApiError(500, 'boom'))
+    const onCreated = vi.fn()
+    renderModal(DATASINK_TYPES.FROST, onCreated)
+    await submitWithName('Test Storage 1')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(onCreated).not.toHaveBeenCalled()
   })
 
   it('sends no description when the user leaves it empty', async () => {

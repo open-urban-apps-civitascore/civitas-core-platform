@@ -20,6 +20,7 @@ export const useDatasetStorages = () => {
   const datasetId = params.datasetId
 
   const { data, isLoading } = useGetDataSinks(datasetId)
+  const isLoaded = data !== undefined
   const dataSinks = useMemo<DataSink[]>(() => data?.data ?? [], [data])
 
   /** The Data storage a sink node writes into, including one scheduled for deletion; undefined for non-sink nodes. */
@@ -36,5 +37,5 @@ export const useDatasetStorages = () => {
     [dataSinks],
   )
 
-  return { dataSinks, dataSinkOfNode, activeDataSinkOfType, isLoading }
+  return { dataSinks, dataSinkOfNode, activeDataSinkOfType, isLoading, isLoaded }
 }

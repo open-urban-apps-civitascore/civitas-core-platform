@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { Form } from '@/components/ui/form'
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH } from '@/types/common'
-import { DataSinkType, DataStorageFormData, DataStorageFormSchema } from '@/types/datasinks'
+import { DataSink, DataSinkType, DataStorageFormData, DataStorageFormSchema } from '@/types/datasinks'
 import { isNotDraftError, isSagaInFlightError, isUniqueConstraintViolationError } from '@/utils/errors'
 
 interface DataStorageModalProps {
@@ -30,12 +30,13 @@ interface DataStorageModalProps {
   dataSinkType: DataSinkType
   onClose: () => void
   onCloseAutoFocus?: (event: Event) => void
+  onCreated?: (dataSink: DataSink) => void
 }
 
 const FORM_ITEM_PROPS = { className: 'flex flex-col gap-2' }
 
 export const DataStorageModal = (props: DataStorageModalProps) => {
-  const { datasetId, dataSinkType, onClose, onCloseAutoFocus } = props
+  const { datasetId, dataSinkType, onClose, onCloseAutoFocus, onCreated } = props
   const t = useTranslations('dataStorages')
   const tPipelineHeader = useTranslations('pipelineEditor.header')
   const tActions = useTranslations('common.actions')
@@ -54,26 +55,34 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     if (!isOpen && !isPending) onClose()
   }
 
+  const showCreateError = (error: unknown) => {
+    if (isUniqueConstraintViolationError(error)) {
+      queryClient.invalidateQueries({ queryKey: [DATASINKS_QUERY_KEY, datasetId] })
+      toast.error(t('messages.createTypeExists', { type: typeName }))
+    } else if (isNotDraftError(error)) {
+      toast.error(tPipelineHeader('notDraftError'))
+    } else if (isSagaInFlightError(error)) {
+      toast.error(tPipelineHeader('sagaInFlightError'))
+    } else {
+      toast.error(t('messages.createError'))
+    }
+  }
+
   const handleSubmit = async ({ name, description }: DataStorageFormData) => {
+    let createdDataSink: DataSink
     try {
-      await createDataSink.mutateAsync({
+      const response = await createDataSink.mutateAsync({
         datasetId,
         data: { dataSinkType, name, description: description || undefined },
       })
-      toast.success(t('messages.createSuccess'))
-      onClose()
+      createdDataSink = response.data
     } catch (error) {
-      if (isUniqueConstraintViolationError(error)) {
-        queryClient.invalidateQueries({ queryKey: [DATASINKS_QUERY_KEY, datasetId] })
-        toast.error(t('messages.createTypeExists', { type: typeName }))
-      } else if (isNotDraftError(error)) {
-        toast.error(tPipelineHeader('notDraftError'))
-      } else if (isSagaInFlightError(error)) {
-        toast.error(tPipelineHeader('sagaInFlightError'))
-      } else {
-        toast.error(t('messages.createError'))
-      }
+      showCreateError(error)
+      return
     }
+    toast.success(t('messages.createSuccess'))
+    onClose()
+    onCreated?.(createdDataSink)
   }
 
   return (

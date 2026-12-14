@@ -48,9 +48,10 @@ pipeline-editor/
 ├── _components/
 │   ├── layout/
 │   │   ├── PipelineEditorLayout.tsx    # Main 3-panel layout
-│   │   └── PipelineEditorWrapper.tsx   # ReactFlowProvider wrapper
+│   │   └── PipelineEditorWrapper.tsx   # Read-only state
 │   ├── canvas/
-│   │   └── PipelineCanvas.tsx          # React Flow canvas
+│   │   ├── PipelineCanvas.tsx          # React Flow canvas
+│   │   └── ScreenToFlowPositionBridge.tsx  # Screen-to-canvas conversion for the provider
 │   ├── nodes/
 │   │   ├── base/
 │   │   │   └── BasePipelineNode.tsx    # Base node component
@@ -340,6 +341,21 @@ The palette offers one entry per Data storage type of the Dataset: a sink entry 
 4. `onDrop` handler extracts node type and position
 5. `addNode()` creates node with default data
 6. React Flow renders the new node
+
+### Creating a Data storage
+
+The category "Sinks" (`categories.storage`) is always shown, also without a storage. With `canEditDataStorages` and outside read-only mode, it starts with `CreateDataStorageMenu` (`variant="palette"`). The menu offers the types the Dataset has no storage of yet and opens `DataStorageModal`. The menu shows only while the storage list has data and a pipeline is open.
+
+After the storage is created, the palette calls `addStorageNodeAtCentre(dataSinkType)`. The provider places an unconfigured node of that type in the centre of the visible canvas:
+
+1. It takes the centre of `canvasElementRef` (`getBoundingClientRect`).
+2. It converts it with the canvas's `screenToFlowPosition` (without snapping) and subtracts half the activity node size.
+3. It puts the top-left corner on the grid. While another node sits there, it moves two grid steps down and right.
+4. It calls `addNode()` with the node type whose registry entry has this `dataSinkType`.
+
+`CanvasScaffold` brings its own `ReactFlowProvider`, so only components inside the canvas reach the canvas's store with its pan and zoom. `ScreenToFlowPositionBridge` renders inside `CanvasScaffold` and registers `screenToFlowPosition` with the provider (`registerScreenToFlowPosition`). Without a canvas, no node is added.
+
+Until the storage list has reloaded, the node shows the type name; then it shows the storage name (`useNodeName`).
 
 ### Node Configuration
 

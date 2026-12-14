@@ -5,7 +5,10 @@
  *
  */
 
-import type { Connection } from '@xyflow/react'
+import type { Connection, XYPosition } from '@xyflow/react'
+import type { RefObject } from 'react'
+
+import type { DataSinkType } from '@/types/datasinks'
 
 import type { NgsiLdDataStructureVersion } from '../_services/ngsiLdService'
 import type { PipelineReducerAction } from '../_services/pipelineService'
@@ -27,6 +30,9 @@ export interface PipelineStats {
   hasStartNode: boolean
   hasEndNode: boolean
 }
+
+/** Converts a screen position into a position on the canvas. */
+export type ScreenToFlowPosition = (screenPosition: XYPosition, options?: { snapToGrid?: boolean }) => XYPosition
 
 /**
  * Context value type for useActivePipeline.
@@ -61,6 +67,14 @@ export interface ActivePipelineContextValue {
   deleteNodes: (nodeIds: string[]) => void
   /** Select a node (optionally multi-select) */
   selectNode: (nodeId: string, isMultiSelect?: boolean) => void
+  /** Add an unconfigured node of a Data storage type in the centre of the visible canvas */
+  addStorageNodeAtCentre: (dataSinkType: DataSinkType) => void
+
+  // ===== Canvas =====
+  /** The element around the canvas */
+  canvasElementRef: RefObject<HTMLDivElement | null>
+  /** The canvas registers its screen-to-canvas conversion here; null without a canvas */
+  registerScreenToFlowPosition: (screenToFlowPosition: ScreenToFlowPosition | null) => void
 
   // ===== Edge Operations =====
   /** Add a new edge/connection */

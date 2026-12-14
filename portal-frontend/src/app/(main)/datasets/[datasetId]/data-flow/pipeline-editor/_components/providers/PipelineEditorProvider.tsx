@@ -30,6 +30,7 @@ import { CONNECTOR_TYPES } from '@/const/connectors'
 import { useConfirmation } from '@/hooks/use-confirmation'
 import { useDatasetPermissions } from '@/hooks/use-dataset-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
+import type { DataSinkType } from '@/types/datasinks'
 import { isConnectorReadable } from '@/types/datasources'
 import {
   isDatapoolScopeViolationError,
@@ -38,7 +39,8 @@ import {
   isSagaInFlightError,
 } from '@/utils/errors'
 
-import { getNodeDef } from '../../_config/nodeRegistry'
+import { getNodeDef, PIPELINE_NODE_DEFS } from '../../_config/nodeRegistry'
+import { CANVAS_CONFIG, NODE_DIMENSIONS } from '../../_constants/pipelineStyles'
 import { ActivePipelineProvider } from '../../_hooks/use-active-pipeline'
 import { useDatasetStorages } from '../../_hooks/use-dataset-storages'
 import { useNodeName } from '../../_hooks/use-node-name'
@@ -77,7 +79,7 @@ import {
   validatePipelineWithNodeStatus,
   type ValidationResultWithNodeStatus,
 } from '../../_services/validationService'
-import type { ActivePipelineContextValue, PipelineStats } from '../../_types/context'
+import type { ActivePipelineContextValue, PipelineStats, ScreenToFlowPosition } from '../../_types/context'
 import type { PipelineNodeData } from '../../_types/nodes'
 import type { NodeCreationContext, Pipeline, PipelineEdge, PipelineNode, PipelineNodeType } from '../../_types/pipeline'
 import type { PipelineSession, UsePipelineSessionReturn } from '../../_types/session'
@@ -318,6 +320,35 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       dispatch({ type: 'ADD_NODE', payload: newNode })
     },
     [dispatch],
+  )
+
+  const canvasElementRef = useRef<HTMLDivElement>(null)
+  const screenToFlowPositionRef = useRef<ScreenToFlowPosition | null>(null)
+  const registerScreenToFlowPosition = useCallback((screenToFlowPosition: ScreenToFlowPosition | null) => {
+    screenToFlowPositionRef.current = screenToFlowPosition
+  }, [])
+
+  const addStorageNodeAtCentre = useCallback(
+    (dataSinkType: DataSinkType) => {
+      const def = PIPELINE_NODE_DEFS.find(nodeDef => nodeDef.dataSinkType === dataSinkType)
+      const canvasElement = canvasElementRef.current
+      const screenToFlowPosition = screenToFlowPositionRef.current
+      if (!def || !canvasElement || !screenToFlowPosition) return
+      const { left, top, width, height } = canvasElement.getBoundingClientRect()
+      const centre = screenToFlowPosition({ x: left + width / 2, y: top + height / 2 }, { snapToGrid: false })
+      const { minWidth, minHeight } = NODE_DIMENSIONS.activityNode
+      const { gridSize, snapToGrid: shouldSnapToGrid } = CANVAS_CONFIG
+      const snap = (value: number) => (shouldSnapToGrid ? Math.round(value / gridSize) * gridSize : value)
+      const position = { x: snap(centre.x - minWidth / 2), y: snap(centre.y - minHeight / 2) }
+      const isTaken = () =>
+        pipeline.nodes.some(node => node.position.x === position.x && node.position.y === position.y)
+      while (isTaken()) {
+        position.x += 2 * gridSize
+        position.y += 2 * gridSize
+      }
+      addNode({ nodeType: def.type, position })
+    },
+    [addNode, pipeline.nodes],
   )
 
   const updateNode = useCallback(
@@ -781,6 +812,11 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       updateNode,
       deleteNodes,
       selectNode,
+      addStorageNodeAtCentre,
+
+      // Canvas
+      canvasElementRef,
+      registerScreenToFlowPosition,
 
       // Edge operations
       addEdge,
@@ -828,6 +864,8 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       updateNode,
       deleteNodes,
       selectNode,
+      addStorageNodeAtCentre,
+      registerScreenToFlowPosition,
       addEdge,
       deleteEdges,
       selectEdge,

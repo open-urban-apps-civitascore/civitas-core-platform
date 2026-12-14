@@ -1781,7 +1781,7 @@
       "general": "General",
       "sources": "Sources",
       "trigger": "Trigger",
-      "storage": "Storage",
+      "storage": "Sinks",
       "transformation": "Transformation"
     },
     "paletteItems": {

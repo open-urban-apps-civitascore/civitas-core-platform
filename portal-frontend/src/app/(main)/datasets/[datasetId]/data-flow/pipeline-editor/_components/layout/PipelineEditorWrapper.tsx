@@ -3,12 +3,10 @@
 /**
  * PipelineEditorWrapper Component
  *
- * Client-side wrapper that provides ReactFlowProvider context.
- * Required because React Flow components need to be wrapped in ReactFlowProvider.
+ * Client-side wrapper that decides whether the editor is read-only.
  *
  */
 
-import { ReactFlowProvider } from '@xyflow/react'
 import { useParams } from 'next/navigation'
 
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
@@ -30,7 +28,7 @@ interface PipelineEditorWrapperProps {
 // ============================================================================
 
 /**
- * Wrapper component that provides ReactFlowProvider context.
+ * Wrapper component that provides the read-only state.
  *
  */
 export const PipelineEditorWrapper: React.FC<PipelineEditorWrapperProps> = ({ className = '' }) => {
@@ -40,10 +38,8 @@ export const PipelineEditorWrapper: React.FC<PipelineEditorWrapperProps> = ({ cl
   const hasLoadError = useEditorLoadError(params.datasetId)
 
   return (
-    <ReactFlowProvider>
-      <ReadOnlyProvider isReadOnly={(!canEdit && !canCreate) || hasLoadError}>
-        <PipelineEditorLayout className={className} />
-      </ReadOnlyProvider>
-    </ReactFlowProvider>
+    <ReadOnlyProvider isReadOnly={(!canEdit && !canCreate) || hasLoadError}>
+      <PipelineEditorLayout className={className} />
+    </ReadOnlyProvider>
   )
 }

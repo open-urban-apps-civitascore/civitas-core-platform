@@ -38,7 +38,9 @@ const storage = (type: DataSinkType, status: DataSinkStatus = DATASINK_STATUS.PR
 const mockDataSinks = (dataSinks: DataSink[]) =>
   vi
     .mocked(useGetDataSinks)
-    .mockReturnValue({ data: { data: dataSinks }, isLoading: false } as unknown as ReturnType<typeof useGetDataSinks>)
+    .mockReturnValue({ data: { data: dataSinks }, isLoading: false, isSuccess: true } as unknown as ReturnType<
+      typeof useGetDataSinks
+    >)
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -46,6 +48,34 @@ beforeEach(() => {
 })
 
 describe('useDatasetStorages', () => {
+  it('reports the storage list as loaded once it is loaded', () => {
+    const { result } = renderHook(() => useDatasetStorages())
+    expect(result.current.isLoaded).toBe(true)
+  })
+
+  it.each([
+    ['while it loads', { data: undefined, isLoading: true, isError: false }],
+    ['after its first load failed', { data: undefined, isLoading: false, isError: true }],
+  ])('reports the storage list as not loaded %s', (_case, queryState) => {
+    vi.mocked(useGetDataSinks).mockReturnValue(queryState as unknown as ReturnType<typeof useGetDataSinks>)
+    const { result } = renderHook(() => useDatasetStorages())
+    expect(result.current.isLoaded).toBe(false)
+    expect(result.current.dataSinks).toEqual([])
+  })
+
+  it('keeps the storage list loaded when a background refetch fails', () => {
+    const frost = storage(DATASINK_TYPES.FROST)
+    vi.mocked(useGetDataSinks).mockReturnValue({
+      data: { data: [frost] },
+      isLoading: false,
+      isSuccess: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useGetDataSinks>)
+    const { result } = renderHook(() => useDatasetStorages())
+    expect(result.current.isLoaded).toBe(true)
+    expect(result.current.dataSinks).toEqual([frost])
+  })
+
   it('reads the Data storages of the editor Dataset', () => {
     mockDataSinks([storage(DATASINK_TYPES.POSTGIS)])
     renderHook(() => useDatasetStorages())

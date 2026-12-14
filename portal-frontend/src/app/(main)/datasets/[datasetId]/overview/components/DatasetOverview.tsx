@@ -123,7 +123,8 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const { pipelines, namedApis } = dataset
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
-  const { data: dataSinksData, isSuccess: isDataSinkListLoaded } = useGetDataSinks(dataset.id)
+  const { data: dataSinksData } = useGetDataSinks(dataset.id)
+  const isDataSinkListLoaded = dataSinksData !== undefined
   const dataSinkList = useMemo(() => dataSinksData?.data ?? [], [dataSinksData])
   // Reading dashboards needs a dashboard right; the update right includes viewing.
   const canViewVisualizations =

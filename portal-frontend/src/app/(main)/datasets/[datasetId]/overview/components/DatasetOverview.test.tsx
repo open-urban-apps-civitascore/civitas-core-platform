@@ -124,10 +124,12 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
 const POSTGIS_STORAGE = { id: 'sink-1', dataSinkType: 'POSTGIS', status: 'CONFIGURED', name: 'Storage 1' }
 let mockDataSinks: unknown[] = [POSTGIS_STORAGE]
 let mockIsDataSinkListLoaded = true
+let mockHasDataSinkRefetchFailed = false
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
   useGetDataSinks: () => ({
     data: mockIsDataSinkListLoaded ? { data: mockDataSinks } : undefined,
-    isSuccess: mockIsDataSinkListLoaded,
+    isSuccess: mockIsDataSinkListLoaded && !mockHasDataSinkRefetchFailed,
+    isError: mockHasDataSinkRefetchFailed,
   }),
 }))
 
@@ -181,6 +183,7 @@ describe('DatasetOverview', () => {
     mockCurrentUser([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
     mockDataSinks = [POSTGIS_STORAGE]
     mockIsDataSinkListLoaded = true
+    mockHasDataSinkRefetchFailed = false
   })
 
   const getStatusOption = (status: string) => screen.getByTestId(`statusOption-${status.toLowerCase()}`)
@@ -1255,6 +1258,13 @@ describe('DatasetOverview', () => {
       mockIsDataSinkListLoaded = false
       renderComponent()
       expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
+    })
+
+    it('keeps the create storage menu when a background refetch of the storage list fails', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      mockHasDataSinkRefetchFailed = true
+      renderComponent()
+      expect(screen.getByTestId('createDataStorageButton')).toBeInTheDocument()
     })
 
     it('hides the create storage menu on a READY dataset', () => {

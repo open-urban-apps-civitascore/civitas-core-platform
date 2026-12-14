@@ -39,7 +39,12 @@ export const DataStorageList = (props: DataStorageListProps) => {
           {t('title')}
         </h4>
         {canCreateStorage && (
-          <CreateDataStorageMenu datasetId={datasetId} dataSinks={dataSinks} fallbackFocusRef={titleRef} />
+          <CreateDataStorageMenu
+            datasetId={datasetId}
+            dataSinks={dataSinks}
+            fallbackFocusRef={titleRef}
+            variant="header"
+          />
         )}
       </div>
 
