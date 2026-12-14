@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { deriveStaMatchKeys } from '../../../_constants/staTargetCatalog'
 import { requiredFieldPaths } from './fieldTree'
-import { modelToSchemaTree } from './modelAdapter'
+import { modelToSchemaTree, rootClassNameOf } from './modelAdapter'
 
 const wrapperModel = (defs: Record<string, unknown>, rootRef = 'Thing', title = 'MyStructure') => ({
   $id: 'urn:example',
@@ -630,5 +630,30 @@ describe('x-core-primaryKey marker', () => {
       observationBag: [],
       modelledPaths: [],
     })
+  })
+})
+
+describe('rootClassNameOf', () => {
+  const thing = { type: 'object', properties: { name: { type: 'string' } } }
+
+  it('names the class a wrapper root points at', () => {
+    expect(rootClassNameOf(wrapperModel({ WeatherObserved: thing }, 'WeatherObserved'))).toBe('WeatherObserved')
+  })
+
+  it('names the class a root $ref points at', () => {
+    expect(rootClassNameOf({ $ref: '#/$defs/ParkingSpot', $defs: { ParkingSpot: thing } })).toBe('ParkingSpot')
+  })
+
+  it('gives null for a flat root without a class', () => {
+    expect(rootClassNameOf({ title: 'Flat', type: 'object', properties: { name: { type: 'string' } } })).toBeNull()
+  })
+
+  it('gives null for an enumeration', () => {
+    expect(rootClassNameOf({ title: 'Status', enum: ['ON', 'OFF'] })).toBeNull()
+  })
+
+  it('gives null for a broken model', () => {
+    expect(rootClassNameOf({})).toBeNull()
+    expect(rootClassNameOf({ $ref: '#/$defs/Missing', $defs: {} })).toBeNull()
   })
 })

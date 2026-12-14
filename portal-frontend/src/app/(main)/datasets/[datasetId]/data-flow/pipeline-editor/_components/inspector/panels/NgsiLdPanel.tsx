@@ -1,30 +1,33 @@
 'use client'
 
+/**
+ * NgsiLdPanel Component
+ *
+ * Inspector panel for NGSI-LD storage nodes. The node picks one entity type of the Dataset's NGSI-LD
+ * Data storage. The entity type's data structure is shown read-only.
+ */
+
 import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
-import {
-  DataModelImportModal,
-  type SelectedDatastructureVersion,
-} from '@/app/(main)/datasources/[datasourceId]/components/datastructure-tab/DataModelImportModal'
+import { DataStorageModal } from '@/app/(main)/datasets/[datasetId]/components/data-storage/DataStorageModal'
+import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
-import { toAriaDescribedBy } from '@/utils/common'
+import { DATASINK_TYPES } from '@/types/datasinks'
+import { activeEntityTypesOf, entityTypeOfId } from '@/utils/dataStorages'
+import { getDatastructureVersionHref } from '@/utils/datastructures'
 
-import { useActivePipeline } from '../../../_hooks/use-active-pipeline'
-import { parseCompositeKey, useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
-import {
-  isNgsiLdCoreTerm,
-  isNgsiLdNodeConfigured,
-  isValidNgsiLdEntityType,
-  MAX_NGSI_LD_ENTITY_TYPE_LENGTH,
-  toNgsiLdEntityType,
-} from '../../../_services/ngsiLdService'
+import { useDatasetStorages } from '../../../_hooks/use-dataset-storages'
+import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
+import { isNgsiLdNodeConfigured } from '../../../_services/ngsiLdService'
 import type { NgsiLdNodeData } from '../../../_types/nodes'
 import { EntityMetadata } from '../components/EntityMetadata'
+
+const CREATE_ENTITY_TYPE_OPTION = '__createEntityType__'
 
 interface NgsiLdPanelProps {
   data: NgsiLdNodeData
@@ -34,121 +37,111 @@ interface NgsiLdPanelProps {
 
 export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLocked }) => {
   const t = useTranslations('pipelineEditor')
-  const tStatus = useTranslations('common.status')
+  const tDataStructurePicker = useTranslations('dataStructurePicker')
   const { datasetId } = useParams<{ datasetId: string }>()
-  const { canReadDatastructures } = useDatasetPermissionsById(datasetId)
-  const { selectedNode, pipelineWithOtherNgsiLdVersion } = useActivePipeline()
-  const messageIdPrefix = useId()
-  const entityTypeInvalidId = `${messageIdPrefix}-entity-type-invalid`
-  const entityTypeConflictId = `${messageIdPrefix}-entity-type-conflict`
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false)
-  // The version whose data structure name becomes the default entity type once it is loaded.
-  const versionAwaitingDefaultType = useRef<string | null>(null)
+  const { canEditDataStorages, canReadDatastructures } = useDatasetPermissionsById(datasetId)
+  const { activeDataSinkOfType } = useDatasetStorages()
+  const [isStorageModalOpen, setIsStorageModalOpen] = useState(false)
+  const selectTriggerRef = useRef<HTMLButtonElement>(null)
 
-  const entityType = data.ngsiLdEntityType ?? ''
-  const hasInvalidEntityType = entityType !== '' && !isValidNgsiLdEntityType(entityType)
-  // Several Data storages can have the same entity type, but only with one data structure version.
-  const conflictingPipeline =
-    selectedNode && !hasInvalidEntityType ? pipelineWithOtherNgsiLdVersion(selectedNode.id, entityType, data) : null
+  const storage = activeDataSinkOfType(DATASINK_TYPES.NGSI_LD)
+  const entityTypes = activeEntityTypesOf(storage)
+  const selectedEntityType = data.entityTypeId ? entityTypeOfId(storage, data.entityTypeId) : undefined
+  const dataStructureVersion = selectedEntityType?.dataStructureVersion
+  const compositeKey = dataStructureVersion
+    ? `${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`
+    : undefined
+  const canCreateEntityType = !!storage && canEditDataStorages && canReadDatastructures && !isLocked
 
   const {
     name: dataStructureName,
     versionNumber,
     status: dataStructureVersionStatus,
-  } = useDatastructureVersionInfo(data.dataStructureVersionId)
+  } = useDatastructureVersionInfo(compositeKey)
 
-  const update = useCallback(
-    (changes: Partial<NgsiLdNodeData>) => {
-      const next = { ...data, ...changes }
-      onUpdate({ ...changes, configured: isNgsiLdNodeConfigured(next) })
-    },
-    [data, onUpdate],
-  )
-
-  useEffect(() => {
-    if (!dataStructureName || versionAwaitingDefaultType.current !== data.dataStructureVersionId) return
-    versionAwaitingDefaultType.current = null
-    if (entityType === '') update({ ngsiLdEntityType: toNgsiLdEntityType(dataStructureName) })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataStructureName, data.dataStructureVersionId])
-
-  const handleSelectVersion = useCallback(
-    (selection: Record<string, boolean>, selectedVersion?: SelectedDatastructureVersion) => {
-      const selectedKey = Object.keys(selection).find(key => selection[key])
-      if (selectedKey && parseCompositeKey(selectedKey) && selectedVersion) {
-        if (entityType === '') versionAwaitingDefaultType.current = selectedKey
-        update({ dataStructureVersionId: selectedKey, dataStructureUrn: selectedVersion.modelUrn })
+  const handleEntityTypeChange = useCallback(
+    (value: string) => {
+      if (value === CREATE_ENTITY_TYPE_OPTION) {
+        setIsStorageModalOpen(true)
+        return
       }
-      setIsImportModalOpen(false)
+      onUpdate({ entityTypeId: value, configured: isNgsiLdNodeConfigured({ entityTypeId: value }) })
     },
-    [entityType, update],
+    [onUpdate],
   )
+
+  // The modal opens from a list item that is gone once it closes.
+  const handleModalCloseAutoFocus = (event: Event) => {
+    event.preventDefault()
+    selectTriggerRef.current?.focus()
+  }
 
   return (
     <div className="space-y-4 p-4">
       <div className="space-y-2">
-        <Label>{t('ngsiLdPanel.dataStructureVersion')}</Label>
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          onClick={() => setIsImportModalOpen(true)}
-          disabled={isLocked}
-        >
-          {data.dataStructureVersionId
-            ? t('geoPersistencePanel.changeDataStructure')
-            : t('geoPersistencePanel.importDataStructure')}
-        </Button>
+        <Label htmlFor="ngsi-ld-entity-type">
+          {t('ngsiLdPanel.entityType')} <span className="text-destructive">*</span>
+        </Label>
+        <Select value={data.entityTypeId || ''} onValueChange={handleEntityTypeChange} disabled={isLocked} required>
+          <SelectTrigger
+            ref={selectTriggerRef}
+            id="ngsi-ld-entity-type"
+            aria-invalid={!data.entityTypeId}
+            aria-required
+          >
+            <SelectValue placeholder={t('ngsiLdPanel.entityTypeSelectPlaceholder')} />
+          </SelectTrigger>
+          <SelectContent>
+            {entityTypes.map(entityType => (
+              <SelectItem key={entityType.id} value={entityType.id}>
+                <span className="font-mono">{entityType.entityType}</span>
+              </SelectItem>
+            ))}
+            {canCreateEntityType && (
+              <>
+                {entityTypes.length > 0 && <SelectSeparator />}
+                <SelectItem value={CREATE_ENTITY_TYPE_OPTION}>{t('ngsiLdPanel.createEntityType')}</SelectItem>
+              </>
+            )}
+          </SelectContent>
+        </Select>
       </div>
 
-      {data.dataStructureVersionId && (
-        <EntityMetadata
-          title={t('geoPersistencePanel.details')}
-          items={[
-            { label: t('geoPersistencePanel.dataStructureName'), value: dataStructureName },
-            { label: t('geoPersistencePanel.versionNumber'), value: versionNumber },
-            {
-              label: t('geoPersistencePanel.status'),
-              value: dataStructureVersionStatus ? tStatus(dataStructureVersionStatus) : undefined,
-            },
-          ]}
-        />
+      {selectedEntityType && (
+        <>
+          <EntityMetadata
+            title={t('geoPersistencePanel.details')}
+            items={[
+              { label: t('geoPersistencePanel.dataStructureName'), value: dataStructureName },
+              { label: t('geoPersistencePanel.versionNumber'), value: versionNumber },
+              {
+                label: t('geoPersistencePanel.status'),
+                value: dataStructureVersionStatus ? <StatusBadge status={dataStructureVersionStatus} /> : undefined,
+              },
+            ]}
+          />
+          {dataStructureVersion && (
+            <Button variant="outline" size="sm" asChild>
+              <a
+                href={getDatastructureVersionHref(dataStructureVersion.dataStructureId, dataStructureVersion.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {tDataStructurePicker('open')}
+              </a>
+            </Button>
+          )}
+        </>
       )}
 
-      <div className="space-y-2">
-        <Label htmlFor="ngsiLdEntityType">{t('ngsiLdPanel.entityType')}</Label>
-        <Input
-          id="ngsiLdEntityType"
-          value={entityType}
-          onChange={e => update({ ngsiLdEntityType: e.target.value })}
-          placeholder={t('ngsiLdPanel.entityTypePlaceholder')}
-          maxLength={MAX_NGSI_LD_ENTITY_TYPE_LENGTH}
-          disabled={isLocked}
-          aria-invalid={hasInvalidEntityType || conflictingPipeline !== null}
-          aria-describedby={toAriaDescribedBy(
-            hasInvalidEntityType && entityTypeInvalidId,
-            conflictingPipeline !== null && entityTypeConflictId,
-          )}
-        />
-        {hasInvalidEntityType && (
-          <p id={entityTypeInvalidId} className="text-xs text-destructive">
-            {t(isNgsiLdCoreTerm(entityType) ? 'ngsiLdPanel.entityTypeCoreTerm' : 'ngsiLdPanel.entityTypeInvalid')}
-          </p>
-        )}
-        {conflictingPipeline !== null && (
-          <p id={entityTypeConflictId} className="text-xs text-destructive">
-            {t('validation.messages.ngsiLdEntityTypeVersionConflict', { entityType, pipeline: conflictingPipeline })}
-          </p>
-        )}
-      </div>
-
-      {canReadDatastructures && (
-        <DataModelImportModal
-          open={isImportModalOpen}
-          onOpenChange={setIsImportModalOpen}
-          selectedVersion={data.dataStructureVersionId ?? null}
-          datasourceTitle={entityType || t('ngsiLdPanel.title')}
-          onSelectVersion={handleSelectVersion}
+      {isStorageModalOpen && storage && (
+        <DataStorageModal
+          datasetId={datasetId}
+          dataSinkType={DATASINK_TYPES.NGSI_LD}
+          dataSink={storage}
+          isNewEntityTypeAppended
+          onClose={() => setIsStorageModalOpen(false)}
+          onCloseAutoFocus={handleModalCloseAutoFocus}
         />
       )}
     </div>

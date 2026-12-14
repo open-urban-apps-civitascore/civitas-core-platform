@@ -100,7 +100,7 @@ const isDataSinkNodeData = (data: PipelineNodeData): data is FrostNodeData | Geo
 /**
  * Builds the clean, URN-native CORE Pipeline document (the payload `model`). References are read from
  * the Dataset's Data storages (resolved by the sink node's type) and from the per-node picks
- * (`tableId`, `port`); they are omitted when a node is not yet configured — draft pipelines are valid,
+ * (`tableId`, `port`, `entityTypeId`); they are omitted when a node is not yet configured — draft pipelines are valid,
  * refs are optional in the schema. `$schema`/`id` are intentionally left out (Model Forge stamps those).
  *
  * @param pipeline - The pipeline with nodes and edges
@@ -130,8 +130,9 @@ export const buildPipelineModel = (pipeline: Pipeline, dataSinks: DataSink[]): C
         if (node.data.port) coreNode.port = node.data.port
         const elementUrn = mappingTargetElementBefore(pipeline, node.id)
         if (elementUrn) coreNode.element = elementUrn
+      } else if (isNgsiLdNodeData(node.data)) {
+        if (node.data.entityTypeId) coreNode.entityTypeId = node.data.entityTypeId
       }
-      // NGSI-LD writes only `sinkRef` in this commit; its `entityTypeId` comes with Commit 5.
     } else if (isMappingNodeData(node.data)) {
       if (node.data.mappingRef) coreNode.mappingRef = node.data.mappingRef
     } else if (isCronNodeData(node.data)) {

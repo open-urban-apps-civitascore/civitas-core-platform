@@ -227,6 +227,18 @@ const resolveRecordRoot = (root: SchemaNode, defs: Record<string, SchemaNode>): 
   return { className: selected, definition: mergeDefinition(defs[selected], defs) }
 }
 
+/** The name of the model's root class, or null for a flat root, an enumeration or a broken model. */
+export const rootClassNameOf = (model: Record<string, unknown>): string | null => {
+  const root = model as SchemaNode
+  if ('enum' in root) return null
+  try {
+    return resolveRecordRoot(root, definitionsOf(root)).className
+  } catch (error) {
+    if (error instanceof ModelResolutionError) return null
+    throw error
+  }
+}
+
 const scalarTypeOf = (node: SchemaNode): FieldType => {
   const type = asString(node.type)
   if (type === 'integer') return 'int'

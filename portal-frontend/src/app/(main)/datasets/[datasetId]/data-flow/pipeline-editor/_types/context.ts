@@ -10,7 +10,6 @@ import type { RefObject } from 'react'
 
 import type { DataSinkType } from '@/types/datasinks'
 
-import type { NgsiLdDataStructureVersion } from '../_services/ngsiLdService'
 import type { PipelineReducerAction } from '../_services/pipelineService'
 import type { ValidationResultWithNodeStatus } from '../_services/validationService'
 import type { PipelineNodeData } from './nodes'
@@ -103,15 +102,6 @@ export interface ActivePipelineContextValue {
   runValidation: () => ValidationResultWithNodeStatus
   /** Clear validation state */
   clearValidation: () => void
-  /**
-   * Name of the pipeline with another NGSI-LD storage node that uses this entity type with another
-   * data structure version, or null. The same entity type with the same version is allowed.
-   */
-  pipelineWithOtherNgsiLdVersion: (
-    nodeId: string,
-    entityType: string,
-    version: NgsiLdDataStructureVersion,
-  ) => string | null
   /** Whether to show the validation panel in inspector (true after clicking validate) */
   shouldShowValidationPanel: boolean
   /** Hide the validation panel (called when user selects a node/edge) */

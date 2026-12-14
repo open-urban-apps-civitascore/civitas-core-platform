@@ -41,6 +41,7 @@ import { emptyMappingConfig } from '../_components/mapping-editor/_types'
 import { DataSourceSublabel } from '../_components/nodes/DataSourceSublabel'
 import { FrostSublabel } from '../_components/nodes/FrostSublabel'
 import { MappingSublabel } from '../_components/nodes/MappingSublabel'
+import { NgsiLdSublabel } from '../_components/nodes/NgsiLdSublabel'
 import { NODE_CATEGORIES, type NodeCategory } from '../_constants/nodeCategories'
 import {
   type ControlNodeData,
@@ -285,11 +286,11 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
       label: 'NGSI-LD Storage',
       configured: false,
       entityType: ENTITY_TYPES.NgsiLd,
-      ngsiLdEntityType: '',
+      entityTypeId: '',
     }),
     isData: (data): data is NgsiLdNodeData =>
       'entityType' in data && (data as NgsiLdNodeData).entityType === ENTITY_TYPES.NgsiLd,
-    getSublabel: data => (data as NgsiLdNodeData).ngsiLdEntityType || undefined,
+    SublabelComponent: NgsiLdSublabel,
     InspectorPanel: NgsiLdPanel,
   },
 

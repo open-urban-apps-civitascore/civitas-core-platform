@@ -1615,7 +1615,12 @@
     }
   },
   "dataStructurePicker": {
-    "open": "Datenstruktur öffnen"
+    "open": "Datenstruktur öffnen",
+    "label": "Datenstruktur",
+    "select": "Datenstruktur wählen",
+    "change": "ändern",
+    "apply": "Anwenden",
+    "selected": "{name} · Version {version}"
   },
   "datastructures": {
     "title": "Übersicht: Datenstrukturen",
@@ -1741,12 +1746,26 @@
       "name": "Name",
       "description": "Beschreibung (optional)",
       "descriptionPlaceholder": "Kurze Beschreibung des Datenspeichers",
-      "create": "Datenspeicher erstellen"
+      "create": "Datenspeicher erstellen",
+      "editTitle": "{type} bearbeiten",
+      "saveChanges": "Änderungen speichern",
+      "entityTypes": "Entitätstypen",
+      "entityTypesHint": "Jeder Entitätstyp nutzt eine Datenstruktur. Gespeicherte Entitätstypen lassen sich nicht mehr ändern oder entfernen.",
+      "entityTypeName": "Entitätstyp",
+      "entityTypeNamePlaceholder": "z. B. WeatherObserved",
+      "addEntityType": "+ Weiteren Entitätstyp erstellen",
+      "removeEntityType": "Entitätstyp entfernen",
+      "entityTypesRequired": "Mindestens einen Entitätstyp anlegen."
     },
     "messages": {
       "createSuccess": "Datenspeicher wurde erstellt.",
       "createError": "Beim Erstellen des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
-      "createTypeExists": "Dieser Datensatz hat bereits einen {type}."
+      "createTypeExists": "Dieser Datensatz hat bereits einen {type}.",
+      "entityTypeExists": "Diesen Entitätstyp gibt es im Speicher schon.",
+      "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
+      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Bitte einen anderen Namen wählen.",
+      "updateSuccess": "Datenspeicher wurde gespeichert.",
+      "updateError": "Beim Speichern des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen."
     }
   },
   "pipelineEditor": {
@@ -1891,9 +1910,6 @@
       "table": "Tabelle",
       "tablePlaceholder": "Tabelle auswählen",
       "tableHint": "In diese Tabelle schreibt die Pipeline. Mehrere Pipelines können dieselbe Tabelle nutzen.",
-      "dataStructureVersion": "Datenstruktur-Version",
-      "importDataStructure": "Datenstruktur importieren",
-      "changeDataStructure": "Datenstruktur ändern",
       "details": "Details zur Datenstruktur",
       "dataStructureName": "Datenstruktur",
       "versionNumber": "Version",
@@ -1978,9 +1994,7 @@
         "cronTriggerCapacity": "{label} ist ein zusätzlicher Zeitplan-Trigger an der Datenquelle; der Trigger-Port fasst höchstens einen",
         "edgeFormIncompatible": "{label} kann {form} von {upstreamLabel} nicht verarbeiten; akzeptiert wird: {accepted}",
         "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel",
-        "ngsiLdEntityTypeInvalid": "Der Entitätstyp von {label} ist nicht gültig",
-        "ngsiLdEntityTypeCoreTerm": "Der Entitätstyp von {label} ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen",
-        "ngsiLdEntityTypeVersionConflict": "Der Entitätstyp \"{entityType}\" verwendet in der Pipeline \"{pipeline}\" eine andere Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden"
+        "entityTypeUnavailable": "Der gewählte Entitätstyp ist nicht mehr verfügbar."
       }
     },
     "toolbar": {
@@ -2010,9 +2024,6 @@
       "saveFailed": "Speichern fehlgeschlagen: {names}",
       "saveSuccess": "Pipeline \"{name}\" erfolgreich gespeichert",
       "datasourceScopeViolation": "\"{name}\" kann nicht gespeichert werden: Eine oder mehrere Datenquellen sind für diesen Datenpool nicht erlaubt.",
-      "ngsiLdEntityTypeVersionConflict": "{names} kann nicht gespeichert werden: Ein anderer NGSI-LD-Datenspeicher dieses Datensatzes verwendet den Entitätstyp {entityTypes} mit einer anderen Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden.",
-      "ngsiLdEntityTypeCoreTerm": "{names} kann nicht gespeichert werden: Der Entitätstyp {entityTypes} ist ein reservierter NGSI-LD-Begriff. Wähle einen anderen Entitätstyp.",
-      "missingDataStructureUrn": "{names} kann nicht gespeichert werden: Der Geo-Persistenz-Knoten ist nicht valide. Weise ihm seine Datenstruktur neu zu oder lösche ihn und lege ihn neu an.",
       "notDraftError": "Der Datensatz muss im Entwurfsstatus sein, um Änderungen vorzunehmen.",
       "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
       "mappingStillInUse": "Ein aus Pipeline {name} entferntes Mapping kann nicht gelöscht werden, weil es noch von einer anderen Pipeline verwendet wird.",
@@ -2142,12 +2153,9 @@
       }
     },
     "ngsiLdPanel": {
-      "title": "NGSI-LD-Speicher",
-      "dataStructureVersion": "Datenstruktur-Version",
       "entityType": "Entitätstyp",
-      "entityTypePlaceholder": "z. B. WeatherObserved",
-      "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
-      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen."
+      "entityTypeSelectPlaceholder": "Entitätstyp auswählen",
+      "createEntityType": "+ Weiteren Entitätstyp erstellen"
     }
   },
   "datastructureEditor": {

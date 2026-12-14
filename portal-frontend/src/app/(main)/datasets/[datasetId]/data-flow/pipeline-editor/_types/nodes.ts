@@ -131,12 +131,8 @@ export interface GeoPersistenceNodeData extends BasePipelineNodeData {
 
 export interface NgsiLdNodeData extends BasePipelineNodeData {
   entityType: typeof ENTITY_TYPES.NgsiLd
-  /** "datastructureId/versionId" composite key of the selected data structure version */
-  dataStructureVersionId?: string
-  /** Versioned CORE URN of the selected data structure version (the sink's `element`) */
-  dataStructureUrn?: string
-  /** The `entityType` of the sink configuration. `entityType` is already the node discriminator. */
-  ngsiLdEntityType: string
+  /** Id of the selected entity type of the NGSI-LD Data storage; '' while none is selected. */
+  entityTypeId: string
 }
 
 // ============================================================================

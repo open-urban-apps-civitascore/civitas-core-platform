@@ -49,11 +49,6 @@ import { usePipelineDatasources } from '../../_hooks/use-pipeline-datasources'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import { apiCallIdsOf, withCurrentConnectorTypes } from '../../_services/entityService'
 import {
-  type NgsiLdDataStructureVersion,
-  ngsiLdEntityTypeUsagesOutsideSession,
-  ngsiLdEntityTypeVersionConflictOutsideNode,
-} from '../../_services/ngsiLdService'
-import {
   buildMappingArtifacts,
   buildPipelinePayload,
   createMappingSnapshot,
@@ -457,35 +452,21 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   )
 
   // ===== Validation context =====
-  const validationContextFor = useCallback(
-    (sessionId: string): PipelineValidationContext => {
-      const httpDatasources = datasources.filter(
-        datasource =>
-          datasource.connector?.connectorType === CONNECTOR_TYPES.HTTP && isConnectorReadable(datasource.connector),
-      )
-      return {
-        dataSinks,
-        ngsiLdEntityTypeUsages: ngsiLdEntityTypeUsagesOutsideSession(sessionManager.sessions, sessionId),
-        apiCallIdsByDatasourceId: new Map(httpDatasources.map(datasource => [datasource.id, apiCallIdsOf(datasource)])),
-        nodeName,
-      }
-    },
-    [sessionManager.sessions, datasources, dataSinks, nodeName],
-  )
-
-  // ===== NGSI-LD entity types =====
-  const pipelineWithOtherNgsiLdVersion = useCallback(
-    (nodeId: string, entityType: string, version: NgsiLdDataStructureVersion) =>
-      ngsiLdEntityTypeVersionConflictOutsideNode(sessionManager.sessions, nodeId, entityType, version),
-    [sessionManager.sessions],
-  )
+  const validationData = useMemo((): PipelineValidationContext => {
+    const httpDatasources = datasources.filter(
+      datasource =>
+        datasource.connector?.connectorType === CONNECTOR_TYPES.HTTP && isConnectorReadable(datasource.connector),
+    )
+    return {
+      dataSinks,
+      apiCallIdsByDatasourceId: new Map(httpDatasources.map(datasource => [datasource.id, apiCallIdsOf(datasource)])),
+      nodeName,
+    }
+  }, [datasources, dataSinks, nodeName])
 
   // ===== Validation Operations =====
   const runValidation = useCallback(() => {
-    const result = validatePipelineWithNodeStatus(
-      currentPipelineOf(pipeline),
-      activeSessionId ? validationContextFor(activeSessionId) : {},
-    )
+    const result = validatePipelineWithNodeStatus(currentPipelineOf(pipeline), activeSessionId ? validationData : {})
     if (activeSessionId) setValidationResultFor(activeSessionId, result)
     // Show validation panel in inspector
     if (activeSessionId) showValidationPanelFor([activeSessionId])
@@ -494,7 +475,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   }, [
     pipeline,
     activeSessionId,
-    validationContextFor,
+    validationData,
     updatePipeline,
     currentPipelineOf,
     setValidationResultFor,
@@ -524,10 +505,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     const results = savedSessions.map(
       session =>
-        [
-          session.id,
-          validatePipelineWithNodeStatus(currentPipelineOf(session.pipeline), validationContextFor(session.id)),
-        ] as const,
+        [session.id, validatePipelineWithNodeStatus(currentPipelineOf(session.pipeline), validationData)] as const,
     )
     setValidationResults(previous => ({ ...previous, ...Object.fromEntries(results) }))
     showValidationPanelFor(savedSessions.map(session => session.id))
@@ -537,7 +515,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     sessionManager,
     sessionManager.sessions,
     currentPipelineOf,
-    validationContextFor,
+    validationData,
     showValidationPanelFor,
   ])
 
@@ -625,10 +603,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
     const failedNames: string[] = []
     for (const session of dirtySessions) {
-      const result = validatePipelineWithNodeStatus(
-        currentPipelineOf(session.pipeline),
-        validationContextFor(session.id),
-      )
+      const result = validatePipelineWithNodeStatus(currentPipelineOf(session.pipeline), validationData)
       setValidationResultFor(session.id, result)
       if (!result.isValid) failedNames.push(session.name)
     }
@@ -782,7 +757,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     datasetId,
     dataSinks,
     queryClient,
-    validationContextFor,
+    validationData,
     currentPipelineOf,
     setValidationResultFor,
     showValidationPanelFor,
@@ -834,7 +809,6 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       validationResult,
       runValidation,
       clearValidation,
-      pipelineWithOtherNgsiLdVersion,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,
@@ -877,7 +851,6 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
       validationResult,
       runValidation,
       clearValidation,
-      pipelineWithOtherNgsiLdVersion,
       shouldShowValidationPanel,
       hideValidationPanel,
       sessionIdsWithErrors,

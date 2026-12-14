@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import type { MessageKey } from '@/i18n/messageKeys'
 import { enumFromConst } from '@/utils/common'
+import { isNgsiLdCoreTerm, isValidNgsiLdEntityType } from '@/utils/ngsiLdEntityTypes'
 
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MIN_NAME_LENGTH } from './common'
 import { DatastructureVersionSummary } from './datastructures'
@@ -129,3 +130,63 @@ export const DataStorageFormSchema = z.object({
 })
 
 export type DataStorageFormData = z.infer<typeof DataStorageFormSchema>
+
+// The naming rule of a new entity type, or null when the name is fine.
+const entityTypeNameIssue = (entityType: string): MessageKey | null => {
+  if (entityType === '') return 'common.errors.required' satisfies MessageKey
+  if (isNgsiLdCoreTerm(entityType)) return 'dataStorages.messages.entityTypeCoreTerm' satisfies MessageKey
+  if (!isValidNgsiLdEntityType(entityType)) return 'dataStorages.messages.entityTypeInvalid' satisfies MessageKey
+  return null
+}
+
+export const DataSinkEntityTypeFormSchema = z
+  .object({
+    id: z.string().optional(),
+    /** "datastructureId/versionId" composite key of the Data structure version */
+    dataStructureVersionKey: z.string(),
+    element: z.string(),
+    entityType: z.string().trim(),
+  })
+  .superRefine(({ id, dataStructureVersionKey, entityType }, context) => {
+    if (id) return
+    if (!dataStructureVersionKey) {
+      context.addIssue({
+        code: 'custom',
+        path: ['dataStructureVersionKey'],
+        message: 'common.errors.required' satisfies MessageKey,
+      })
+    }
+    const nameIssue = entityTypeNameIssue(entityType)
+    if (nameIssue) context.addIssue({ code: 'custom', path: ['entityType'], message: nameIssue })
+  })
+
+export type DataSinkEntityTypeFormData = z.infer<typeof DataSinkEntityTypeFormSchema>
+
+const EntityTypesSchema = z.array(DataSinkEntityTypeFormSchema)
+
+// Name and description are locked in the edit mode and not checked.
+const LockedNameAndDescriptionSchema = z.object({ name: z.string(), description: z.string() })
+
+export const dataStorageFormSchemaFor = (dataSinkType: DataSinkType, isEdit = false) =>
+  (isEdit ? LockedNameAndDescriptionSchema : DataStorageFormSchema)
+    .extend({
+      entityTypes:
+        dataSinkType === DATASINK_TYPES.NGSI_LD
+          ? EntityTypesSchema.min(1, 'dataStorages.modal.entityTypesRequired' satisfies MessageKey)
+          : EntityTypesSchema,
+    })
+    .superRefine(({ entityTypes }, context) => {
+      const seen = new Set<string>()
+      entityTypes.forEach(({ entityType }, index) => {
+        if (seen.has(entityType)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['entityTypes', index, 'entityType'],
+            message: 'dataStorages.messages.entityTypeExists' satisfies MessageKey,
+          })
+        }
+        seen.add(entityType)
+      })
+    })
+
+export type DataStorageFormValues = z.infer<ReturnType<typeof dataStorageFormSchemaFor>>

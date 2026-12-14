@@ -42,15 +42,17 @@ export const isDatapoolScopeViolationError = (error: unknown) => {
 // The entity type in the message of the backend
 const NGSI_LD_ENTITY_TYPE_IN_DETAIL = /entityType '([A-Za-z][A-Za-z0-9_]*)'/
 
-/**
- * The entity type when the backend rejects an NGSI-LD Data storage because another Data storage of
- * the dataset uses this entity type with another data structure version, else null.
- */
-export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null => {
+/** The entity type when the NGSI-LD Data storage already has it, else null */
+export const ngsiLdEntityTypeTaken = (error: unknown): string | null => {
   const problem = problemWithStatus(error, 409)
   if (!problem || !hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')) return null
-  if (!problem.detail.includes('data structure version')) return null
-  return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
+  return /already has the entity type '([A-Za-z][A-Za-z0-9_]*)'/.exec(problem.detail)?.[1] ?? null
+}
+
+/** The backend refuses an entity type name that breaks the naming rule */
+export const isNgsiLdEntityTypeInvalidError = (error: unknown): boolean => {
+  const problem = problemWithStatus(error, 400)
+  return !!problem && hasErrorType(problem, 'INVALID_INPUT') && problem.detail.startsWith('entityType must start')
 }
 
 /** The entity type when the backend refuses a core context term, else null */

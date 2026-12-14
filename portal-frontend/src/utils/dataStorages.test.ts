@@ -4,14 +4,17 @@ import {
   type DataSink,
   DATASINK_STATUS,
   DATASINK_TYPES,
+  type DataSinkEntityType,
   type DataSinkStatus,
   type DataSinkTable,
 } from '@/types/datasinks'
 import {
   activeDataSinkOfType,
+  activeEntityTypesOf,
   activeTablesOf,
   creatableDataSinkTypes,
   dataSinkOfType,
+  entityTypeOfId,
   isActiveDataSink,
   tableOfId,
 } from '@/utils/dataStorages'
@@ -140,5 +143,35 @@ describe('tableOfId', () => {
   it('returns undefined for an unknown id or an undefined storage', () => {
     expect(tableOfId(postgis, 'nope')).toBeUndefined()
     expect(tableOfId(undefined, 't1')).toBeUndefined()
+  })
+})
+
+describe('NGSI-LD entity types', () => {
+  const entityType = (id: string, status: DataSinkStatus = DATASINK_STATUS.PROVISIONED): DataSinkEntityType => ({
+    id,
+    dataSinkId: 'storage-1',
+    entityType: `TestType${id}`,
+    element: 'urn:core:platform:civitas:datastructure:common:00000000-0000-0000-0000-000000000000:1.0.0',
+    status,
+    createdAt: '2026-01-01T00:00:00',
+    modifiedAt: '2026-01-01T00:00:00',
+  })
+  const ngsiLd = (entityTypes: DataSinkEntityType[]): DataSink => ({
+    ...storage({ dataSinkType: DATASINK_TYPES.NGSI_LD }),
+    configuration: { tables: [], entityTypes },
+  })
+
+  it('activeEntityTypesOf leaves out entity types scheduled for deletion', () => {
+    const kept = entityType('1')
+    const scheduled = entityType('2', DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+    expect(activeEntityTypesOf(ngsiLd([kept, scheduled]))).toEqual([kept])
+    expect(activeEntityTypesOf(undefined)).toEqual([])
+  })
+
+  it('entityTypeOfId finds an entity type also when it is scheduled for deletion', () => {
+    const scheduled = entityType('2', DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+    expect(entityTypeOfId(ngsiLd([entityType('1'), scheduled]), '2')).toBe(scheduled)
+    expect(entityTypeOfId(ngsiLd([]), '2')).toBeUndefined()
+    expect(entityTypeOfId(undefined, '2')).toBeUndefined()
   })
 })

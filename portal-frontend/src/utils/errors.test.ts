@@ -13,6 +13,7 @@ import {
   isModelReferenceNotAvailableError,
   isModelRootMissingError,
   isNameConflictError,
+  isNgsiLdEntityTypeInvalidError,
   isNotDraftError,
   isNotFoundError,
   isPermissionsError,
@@ -24,7 +25,7 @@ import {
   isStoredSecretRefusedError,
   isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
-  ngsiLdEntityTypeOfVersionConflict,
+  ngsiLdEntityTypeTaken,
   toConnectionTestProblem,
   unreachableModelMembers,
 } from './errors'
@@ -109,31 +110,39 @@ describe('isDatapoolScopeViolationError', () => {
   })
 })
 
-describe('ngsiLdEntityTypeOfVersionConflict', () => {
-  // The message of the backend for decision D6 (DataSinkService.validateOneVersionPerNgsiLdEntityType)
-  const VERSION_CONFLICT =
-    "Another NGSI_LD DataSink of this dataset uses entityType 'WeatherObserved' with another data structure" +
-    ' version. All NGSI_LD DataSinks of one entity type must use the same data structure version'
+describe('ngsiLdEntityTypeTaken', () => {
+  const TAKEN = "This Data storage already has the entity type 'WeatherObserved'"
+  const UNIQUE = 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'
 
-  it('gives the entity type when another NGSI-LD Data storage uses another data structure version', () => {
-    const error = mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(ngsiLdEntityTypeOfVersionConflict(error)).toBe('WeatherObserved')
+  it('gives the entity type when the NGSI-LD Data storage already has it', () => {
+    expect(ngsiLdEntityTypeTaken(mockApiError(409, TAKEN, UNIQUE))).toBe('WeatherObserved')
   })
 
   it('gives null for another unique-constraint message, another status or another error type', () => {
-    const otherConflict = mockApiError(
-      409,
-      "table name 'trees' already exists in this dataset",
-      'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
+    expect(
+      ngsiLdEntityTypeTaken(mockApiError(409, 'This dataset already has a NGSI_LD Data storage', UNIQUE)),
+    ).toBeNull()
+    expect(ngsiLdEntityTypeTaken(mockApiError(400, TAKEN, UNIQUE))).toBeNull()
+    expect(ngsiLdEntityTypeTaken(mockApiError(409, TAKEN, 'urn:civitas:error:RESOURCE_IN_USE'))).toBeNull()
+    expect(ngsiLdEntityTypeTaken(new Error(TAKEN))).toBeNull()
+  })
+})
+
+describe('isNgsiLdEntityTypeInvalidError', () => {
+  const INVALID =
+    'entityType must start with a letter and contain only letters, digits and underscores, at most 63 characters'
+  const INVALID_INPUT = 'urn:civitas:error:INVALID_INPUT'
+
+  it('recognises a refused entity type name', () => {
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(400, INVALID, INVALID_INPUT))).toBe(true)
+  })
+
+  it('ignores another input error, status or error type', () => {
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(400, "entityType 'Feature' is a term", INVALID_INPUT))).toBe(
+      false,
     )
-    expect(ngsiLdEntityTypeOfVersionConflict(otherConflict)).toBeNull()
-    expect(
-      ngsiLdEntityTypeOfVersionConflict(mockApiError(400, VERSION_CONFLICT, 'urn:civitas:error:INVALID_INPUT')),
-    ).toBeNull()
-    expect(
-      ngsiLdEntityTypeOfVersionConflict(mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:RESOURCE_IN_USE')),
-    ).toBeNull()
-    expect(ngsiLdEntityTypeOfVersionConflict(new Error(VERSION_CONFLICT))).toBeNull()
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(409, INVALID, INVALID_INPUT))).toBe(false)
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(400, INVALID, 'urn:civitas:error:RESOURCE_IN_USE'))).toBe(false)
   })
 })
 

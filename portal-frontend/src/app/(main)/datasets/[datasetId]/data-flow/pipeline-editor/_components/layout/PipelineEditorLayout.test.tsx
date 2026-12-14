@@ -20,6 +20,7 @@ import messages from '@/messages/de.json'
 import {
   FROST_SINK_URN,
   frostNode,
+  GEO_TABLE_ID,
   geoPersistenceNode,
   passthroughPipeline,
   POSTGIS_SINK_URN,
@@ -91,10 +92,28 @@ const storageOfType = (type: DataSinkType, id: string, configurationUrn: string)
   modifiedAt: '2026-01-01T00:00:00',
 })
 
-const STORAGES: DataSink[] = [
-  storageOfType(DATASINK_TYPES.FROST, 'frost-guid-1', FROST_SINK_URN),
-  storageOfType(DATASINK_TYPES.POSTGIS, 'sink-guid-1', POSTGIS_SINK_URN),
-]
+// The PostGIS storage has the table the fixture's Geo node writes into.
+const postgisStorage: DataSink = {
+  ...storageOfType(DATASINK_TYPES.POSTGIS, 'sink-guid-1', POSTGIS_SINK_URN),
+  configuration: {
+    tables: [
+      {
+        id: GEO_TABLE_ID,
+        dataSetId: 'dataset-1',
+        dataSinkId: 'sink-guid-1',
+        name: 'my_table',
+        element: 'urn:test:element:my_table',
+        status: DATASINK_STATUS.PROVISIONED,
+        inUseByLayer: false,
+        createdAt: '2026-01-01T00:00:00',
+        modifiedAt: '2026-01-01T00:00:00',
+      },
+    ],
+    entityTypes: [],
+  },
+}
+
+const STORAGES: DataSink[] = [storageOfType(DATASINK_TYPES.FROST, 'frost-guid-1', FROST_SINK_URN), postgisStorage]
 
 let updatePipeline: Mock
 

@@ -14,7 +14,7 @@ import { PipelinePalette } from './PipelinePalette'
 const { mockAddStorageNodeAtCentre, mockMutateAsync, mockPermissions, mockEditor } = vi.hoisted(() => ({
   mockAddStorageNodeAtCentre: vi.fn(),
   mockMutateAsync: vi.fn(),
-  mockPermissions: { canEditDataStorages: false },
+  mockPermissions: { canEditDataStorages: false, canReadDatastructures: true },
   mockEditor: { pipeline: {} as object | null },
 }))
 
@@ -37,6 +37,7 @@ vi.mock('../../_hooks/use-active-pipeline', () => ({
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
   DATASINKS_QUERY_KEY: 'datasinks',
   useCreateDataSink: () => ({ mutateAsync: mockMutateAsync, isPending: false }),
+  useUpdateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
 vi.mock('sonner', () => ({
@@ -101,7 +102,7 @@ describe('PipelinePalette', () => {
     mockStorageNames = ALL_STORAGE_NAMES
     mockIsStorageListLoaded = true
     mockEditor.pipeline = { id: 'pipeline-1', nodes: [], edges: [] }
-    mockMutateAsync.mockResolvedValue({ data: { id: 'sink-1', dataSinkType: 'NGSI_LD' } })
+    mockMutateAsync.mockResolvedValue({ data: { id: 'sink-1', dataSinkType: 'FROST' } })
   })
 
   it('offers exactly start, end, cron, dataSource, mapping and the storage nodes, grouped by category', () => {
@@ -168,11 +169,11 @@ describe('PipelinePalette', () => {
     it('adds the node of the created storage in the centre of the canvas', async () => {
       renderPalette()
       await userEvent.click(createStorageButton()!)
-      await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${texts.types.NGSI_LD}`) }))
+      await userEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${texts.types.FROST}`) }))
       await userEvent.type(screen.getByRole('textbox', { name: /^Name/ }), 'Test Storage 1')
       await userEvent.click(screen.getByRole('button', { name: texts.modal.create }))
 
-      await waitFor(() => expect(mockAddStorageNodeAtCentre).toHaveBeenCalledWith('NGSI_LD'))
+      await waitFor(() => expect(mockAddStorageNodeAtCentre).toHaveBeenCalledWith('FROST'))
       expect(mockAddStorageNodeAtCentre).toHaveBeenCalledTimes(1)
     })
   })

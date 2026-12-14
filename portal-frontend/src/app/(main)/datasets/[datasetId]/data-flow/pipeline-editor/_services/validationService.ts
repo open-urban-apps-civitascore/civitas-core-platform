@@ -11,7 +11,7 @@ import type { Messages } from 'next-intl'
 import { CONNECTOR_TYPES } from '@/const/connectors'
 import type { MessageKeysOf } from '@/i18n/messageKeys'
 import { type DataSink, DATASINK_TYPES } from '@/types/datasinks'
-import { activeTablesOf, dataSinkOfType, isActiveDataSink } from '@/utils/dataStorages'
+import { activeEntityTypesOf, activeTablesOf, dataSinkOfType, isActiveDataSink } from '@/utils/dataStorages'
 
 import { isFormAccepted, NODE_FLOW_DECLARATIONS, type NodeFlowDeclaration } from '../_config/nodeFlow'
 import type { FrostSinkPort } from '../_constants/frostPorts'
@@ -35,13 +35,6 @@ import {
   isNgsiLdNodeData,
 } from '../_types/nodes'
 import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types/pipeline'
-import {
-  conflictingNgsiLdUsage,
-  isNgsiLdCoreTerm,
-  isValidNgsiLdEntityType,
-  type NgsiLdEntityTypeUsage,
-  type NgsiLdEntityTypeUsages,
-} from './ngsiLdService'
 
 // ============================================================================
 // NiFi Cron Validation
@@ -158,8 +151,6 @@ interface ValidationRule {
 export interface PipelineValidationContext {
   /** The Dataset's Data storages, used to check that each sink node references an available one. */
   dataSinks?: DataSink[]
-  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
-  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
   /** API call ids of each HTTP data source, by data source id. A missing entry is not checked. */
   apiCallIdsByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
@@ -381,7 +372,7 @@ const validateOrphanNodes: ValidationRule = {
 const validateSinkNodeReferences: ValidationRule = {
   id: 'sink-node-references',
   name: 'Sink Node References',
-  description: 'A sink node must reference an available Data storage (and table)',
+  description: 'A sink node must reference an available Data storage (and table or entity type)',
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
     const dataSinks = context.dataSinks
@@ -403,58 +394,16 @@ const validateSinkNodeReferences: ValidationRule = {
         return
       }
 
-      // The entity-type check for NGSI-LD nodes comes with Commit 5.
       if (isGeoPersistenceNodeData(node.data) && node.data.tableId) {
         const tableId = node.data.tableId
         if (!activeTablesOf(storage).some(table => table.id === tableId)) {
           errors.push(errorAt(node, 'validation.messages.tableUnavailable', { label: nodeLabel(node, context) }))
         }
       }
-    })
-
-    return { errors, warnings: [] }
-  },
-}
-
-const validateNgsiLdSinks: ValidationRule = {
-  id: 'ngsi-ld-sinks',
-  name: 'NGSI-LD Sinks',
-  description: 'NGSI-LD entity types must be valid and use one data structure version per dataset',
-  validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
-    const errors: PipelineValidationError[] = []
-    const usagesElsewhere = context.ngsiLdEntityTypeUsages ?? {}
-    // Entity type → the uses of the nodes already checked in this pipeline
-    const seen: Record<string, NgsiLdEntityTypeUsage[]> = {}
-
-    pipeline.nodes.forEach(node => {
-      if (isNgsiLdNodeData(node.data)) {
-        const { ngsiLdEntityType: entityType } = node.data
-        if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
-          errors.push(
-            errorAt(
-              node,
-              isNgsiLdCoreTerm(entityType)
-                ? 'validation.messages.ngsiLdEntityTypeCoreTerm'
-                : 'validation.messages.ngsiLdEntityTypeInvalid',
-              { label: nodeLabel(node, context) },
-            ),
-          )
-        } else if (entityType !== '') {
-          const usages = [...(seen[entityType] ?? []), ...(usagesElsewhere[entityType] ?? [])]
-          const conflict = conflictingNgsiLdUsage(usages, node.data)
-          if (conflict) {
-            errors.push(
-              errorAt(node, 'validation.messages.ngsiLdEntityTypeVersionConflict', {
-                entityType,
-                pipeline: conflict.pipelineName,
-              }),
-            )
-          }
-          const { dataStructureVersionId, dataStructureUrn } = node.data
-          seen[entityType] = [
-            ...(seen[entityType] ?? []),
-            { pipelineName: pipeline.name, dataStructureVersionId, dataStructureUrn },
-          ]
+      if (isNgsiLdNodeData(node.data) && node.data.entityTypeId) {
+        const entityTypeId = node.data.entityTypeId
+        if (!activeEntityTypesOf(storage).some(entityType => entityType.id === entityTypeId)) {
+          errors.push(errorAt(node, 'validation.messages.entityTypeUnavailable', { label: nodeLabel(node, context) }))
         }
       }
     })
@@ -1268,7 +1217,6 @@ export const VALIDATION_RULES: ValidationRule[] = [
   validateCronExpression,
   validateOrphanNodes,
   validateSinkNodeReferences,
-  validateNgsiLdSinks,
   validateFlowShape,
   validateEdgeCompatibility,
   validateMappingChainStructure,

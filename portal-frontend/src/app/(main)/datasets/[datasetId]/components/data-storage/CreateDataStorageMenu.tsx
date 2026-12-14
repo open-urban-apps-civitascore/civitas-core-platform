@@ -12,6 +12,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { cn } from '@/lib/utils'
 import { DataSink, DATASINK_TYPES, DataSinkType } from '@/types/datasinks'
@@ -34,10 +35,12 @@ export const CreateDataStorageMenu = (props: CreateDataStorageMenuProps) => {
   const isPalette = variant === 'palette'
   const t = useTranslations('dataStorages')
   const { isNgsiLdEnabled } = usePlatformFeatures()
+  const { canReadDatastructures } = useDatasetPermissionsById(datasetId)
   const [selectedType, setSelectedType] = useState<DataSinkType | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
-  const offeredTypes: DataSinkType[] = isNgsiLdEnabled
+  const canCreateNgsiLdStorage = isNgsiLdEnabled && canReadDatastructures
+  const offeredTypes: DataSinkType[] = canCreateNgsiLdStorage
     ? [DATASINK_TYPES.FROST, DATASINK_TYPES.NGSI_LD]
     : [DATASINK_TYPES.FROST]
   const types = creatableDataSinkTypes(dataSinks, offeredTypes)

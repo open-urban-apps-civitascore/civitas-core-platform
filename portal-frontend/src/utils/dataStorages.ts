@@ -1,4 +1,11 @@
-import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkTable, DataSinkType } from '@/types/datasinks'
+import {
+  DataSink,
+  DATASINK_STATUS,
+  DATASINK_TYPES,
+  DataSinkEntityType,
+  DataSinkTable,
+  DataSinkType,
+} from '@/types/datasinks'
 import { API_STANDARDS, API_TYPE_QUERY, ApiStandard, ApiTypeQuery, NamedApi } from '@/types/namedApis'
 
 /** The API standard that exposes a Data storage of each type. */
@@ -41,6 +48,16 @@ export const activeDataSinkOfType = (dataSinks: DataSink[], type: DataSinkType):
 /** The tables of a Data storage that are not scheduled for deletion. */
 export const activeTablesOf = (dataSink: DataSink | undefined): DataSinkTable[] =>
   (dataSink?.configuration.tables ?? []).filter(table => table.status !== DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+
+/** The entity types of a Data storage that are not scheduled for deletion. */
+export const activeEntityTypesOf = (dataSink: DataSink | undefined): DataSinkEntityType[] =>
+  (dataSink?.configuration.entityTypes ?? []).filter(
+    entityType => entityType.status !== DATASINK_STATUS.SCHEDULED_FOR_DELETION,
+  )
+
+/** The entity type of a Data storage with the given id, or undefined. */
+export const entityTypeOfId = (dataSink: DataSink | undefined, entityTypeId: string): DataSinkEntityType | undefined =>
+  dataSink?.configuration.entityTypes.find(entityType => entityType.id === entityTypeId)
 
 /** The table of a Data storage with the given id, or undefined. */
 export const tableOfId = (dataSink: DataSink | undefined, tableId: string): DataSinkTable | undefined =>

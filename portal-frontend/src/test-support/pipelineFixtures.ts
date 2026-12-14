@@ -142,6 +142,8 @@ export const frostNode = (overrides: NodeOverrides = {}): FixtureNode =>
     overrides,
   )
 
+export const GEO_TABLE_ID = '3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a99'
+
 export const geoPersistenceNode = (overrides: NodeOverrides = {}): FixtureNode =>
   node(
     PIPELINE_NODE_TYPES.GeoPersistence,
@@ -151,11 +153,7 @@ export const geoPersistenceNode = (overrides: NodeOverrides = {}): FixtureNode =
       label: 'Geospatial Data Storage',
       configured: true,
       entityType: 'persistence',
-      entityId: 'sink-guid-1',
-      configurationUrn: POSTGIS_SINK_URN,
-      dataStructureVersionId: 'dsv-1',
-      dataStructureUrn: TARGET_STRUCTURE_URN,
-      tableName: 'my_table',
+      tableId: GEO_TABLE_ID,
     },
     overrides,
   )

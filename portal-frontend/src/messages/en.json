@@ -1615,7 +1615,12 @@
     }
   },
   "dataStructurePicker": {
-    "open": "Open Data structure"
+    "open": "Open Data structure",
+    "label": "Data structure",
+    "select": "Select Data structure",
+    "change": "change",
+    "apply": "Apply",
+    "selected": "{name} · Version {version}"
   },
   "datastructures": {
     "title": "Overview: Data structures",
@@ -1741,12 +1746,26 @@
       "name": "Name",
       "description": "Description (optional)",
       "descriptionPlaceholder": "Short description of the Data storage",
-      "create": "Create Data storage"
+      "create": "Create Data storage",
+      "editTitle": "Edit {type}",
+      "saveChanges": "Save changes",
+      "entityTypes": "Entity types",
+      "entityTypesHint": "Each entity type uses one Data structure. Saved entity types can no longer change or be removed.",
+      "entityTypeName": "Entity type",
+      "entityTypeNamePlaceholder": "e.g. WeatherObserved",
+      "addEntityType": "+ Create another entity type",
+      "removeEntityType": "Remove entity type",
+      "entityTypesRequired": "Create at least one entity type."
     },
     "messages": {
       "createSuccess": "Data storage was created.",
       "createError": "An error occurred while creating the Data storage. Try again.",
-      "createTypeExists": "This Dataset already has a {type}."
+      "createTypeExists": "This Dataset already has a {type}.",
+      "entityTypeExists": "This storage already has that entity type.",
+      "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
+      "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name.",
+      "updateSuccess": "Data storage was saved.",
+      "updateError": "An error occurred while saving the Data storage. Try again."
     }
   },
   "pipelineEditor": {
@@ -1891,9 +1910,6 @@
       "table": "Table",
       "tablePlaceholder": "Select table",
       "tableHint": "The Pipeline writes into this table. Several Pipelines can use the same table.",
-      "dataStructureVersion": "Data structure version",
-      "importDataStructure": "Import Data structure",
-      "changeDataStructure": "Change Data structure",
       "details": "Data structure details",
       "dataStructureName": "Data structure",
       "versionNumber": "Version",
@@ -1978,9 +1994,7 @@
         "cronTriggerCapacity": "{label} is an additional schedule trigger on the Data source; its trigger port holds at most one",
         "edgeFormIncompatible": "{label} cannot consume {form} from {upstreamLabel}; it accepts: {accepted}",
         "mappingChainStructureMismatch": "The output data structure in mapping node {upstreamLabel} and the input data structure in mapping node {label} are incompatible",
-        "ngsiLdEntityTypeInvalid": "The entity type of {label} is not valid",
-        "ngsiLdEntityTypeCoreTerm": "The entity type of {label} is a term of the NGSI-LD core context. Choose another name",
-        "ngsiLdEntityTypeVersionConflict": "The entity type \"{entityType}\" uses another data structure version in pipeline \"{pipeline}\". All Data storages of one entity type must use the same data structure version"
+        "entityTypeUnavailable": "The selected entity type is no longer available."
       }
     },
     "toolbar": {
@@ -2010,9 +2024,6 @@
       "saveFailed": "Failed to save: {names}",
       "saveSuccess": "Pipeline \"{name}\" saved successfully",
       "datasourceScopeViolation": "Cannot save \"{name}\": one or more Data sources are not permitted for this Data pool.",
-      "ngsiLdEntityTypeVersionConflict": "Cannot save {names}: another NGSI-LD Data storage of this Dataset uses the entity type {entityTypes} with another data structure version. All Data storages of one entity type must use the same data structure version.",
-      "ngsiLdEntityTypeCoreTerm": "Cannot save {names}: the entity type {entityTypes} is a reserved NGSI-LD term. Choose another entity type.",
-      "missingDataStructureUrn": "Cannot save {names}: the geo persistence node is not valid. Assign its data structure again, or delete it and add it again.",
       "notDraftError": "The Dataset must be in draft status to make changes.",
       "sagaInFlightError": "The Dataset is currently being processed. Please try again later.",
       "mappingStillInUse": "A mapping removed from pipeline {name} cannot be deleted because another pipeline still uses it.",
@@ -2142,12 +2153,9 @@
       }
     },
     "ngsiLdPanel": {
-      "title": "NGSI-LD Storage",
-      "dataStructureVersion": "Data Structure Version",
-      "entityType": "Entity Type",
-      "entityTypePlaceholder": "e.g. WeatherObserved",
-      "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
-      "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name."
+      "entityType": "Entity type",
+      "entityTypeSelectPlaceholder": "Select entity type",
+      "createEntityType": "+ Create another entity type"
     }
   },
   "datastructureEditor": {

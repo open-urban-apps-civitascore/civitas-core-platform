@@ -15,6 +15,7 @@ const { mockMutateAsync } = vi.hoisted(() => ({ mockMutateAsync: vi.fn() }))
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
   DATASINKS_QUERY_KEY: 'datasinks',
   useCreateDataSink: () => ({ mutateAsync: mockMutateAsync, isPending: false }),
+  useUpdateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
 vi.mock('sonner', () => ({
@@ -24,6 +25,30 @@ vi.mock('sonner', () => ({
 let mockNgsiLdEnabled = true
 vi.mock('@/hooks/use-platform-features', () => ({
   usePlatformFeatures: () => ({ isNgsiLdEnabled: mockNgsiLdEnabled }),
+}))
+
+let mockCanReadDatastructures = true
+vi.mock('@/hooks/use-dataset-permissions', () => ({
+  useDatasetPermissionsById: () => ({ canReadDatastructures: mockCanReadDatastructures }),
+}))
+
+// The NGSI-LD modal shows an entity type block with a Data structure picker.
+vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
+  useGetDatastructures: () => ({ data: undefined, isFetching: false }),
+}))
+vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
+  useGetDatastructureVersion: () => ({ data: undefined }),
+}))
+vi.mock('@/hooks/use-permissions', () => ({
+  usePermissions: () => ({ hasPermission: () => true }),
+}))
+vi.mock('@/hooks/use-query-params', () => ({
+  useQueryParams: () => ({ getApiRequestParams: () => new URLSearchParams() }),
+}))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/',
 }))
 
 const texts = messages.dataStorages
@@ -55,6 +80,7 @@ describe('CreateDataStorageMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockNgsiLdEnabled = true
+    mockCanReadDatastructures = true
     mockMutateAsync.mockResolvedValue({ data: { id: 'sink-1' } })
   })
 
@@ -82,6 +108,14 @@ describe('CreateDataStorageMenu', () => {
 
   it('offers the NGSI type only while the NGSI-LD feature is on', async () => {
     mockNgsiLdEnabled = false
+    renderMenu()
+    await openMenu()
+    expect(menuItem(DATASINK_TYPES.FROST)).toBeInTheDocument()
+    expect(menuItem(DATASINK_TYPES.NGSI_LD)).not.toBeInTheDocument()
+  })
+
+  it('offers the NGSI type only with the right to read Data structures', async () => {
+    mockCanReadDatastructures = false
     renderMenu()
     await openMenu()
     expect(menuItem(DATASINK_TYPES.FROST)).toBeInTheDocument()

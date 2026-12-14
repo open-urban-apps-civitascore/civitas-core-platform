@@ -699,9 +699,9 @@ describe('the Mapping reference the Pipeline carries', () => {
 })
 
 describe('buildPipelineModel — NGSI-LD sink nodes', () => {
-  const ELEMENT_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
   const NGSI_SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
   const NGSI_STORAGE = storageOfType(DATASINK_TYPES.NGSI_LD, 'sink-guid-1', NGSI_SINK_URN)
+  const ENTITY_TYPE_ID = '7f1c2a3b-4d5e-4f60-8a9b-0c1d2e3f4a5b'
 
   const ngsiLdNode = (data: Record<string, unknown> = {}): FixtureNode => ({
     id: 'ngsi-1',
@@ -710,21 +710,30 @@ describe('buildPipelineModel — NGSI-LD sink nodes', () => {
       label: 'NGSI-LD',
       configured: true,
       entityType: 'ngsiLd',
-      entityId: 'sink-guid-1',
-      dataStructureVersionId: 'ds-1/v-1',
-      dataStructureUrn: ELEMENT_URN,
-      ngsiLdEntityType: 'WeatherObserved',
+      entityTypeId: ENTITY_TYPE_ID,
       ...data,
     },
   })
 
-  // Commit 1 writes only the sinkRef for an NGSI-LD node; its entityTypeId comes with Commit 5.
   it('emits NGSI-LD nodes as sink nodes with the sinkRef of the NGSI-LD storage and wires their ids', () => {
     const payload = buildPipelinePayload(pipeline([ngsiLdNode()], []), [NGSI_STORAGE])
     expect(payload.model.nodes.map(node => [node.id, node.kind, node.sinkRef])).toEqual([
       ['ngsi-1', 'sink', latestUrnOf(NGSI_SINK_URN)],
     ])
     expect(payload.dataSinkIds).toEqual(['sink-guid-1'])
+  })
+
+  it('writes the entity type of the node and no element', () => {
+    const node = buildPipelineModel(pipeline([ngsiLdNode()], []), [NGSI_STORAGE]).nodes.find(n => n.id === 'ngsi-1')
+    expect(node?.entityTypeId).toBe(ENTITY_TYPE_ID)
+    expect(node?.element).toBeUndefined()
+  })
+
+  it('writes no entity type while the node has none', () => {
+    const node = buildPipelineModel(pipeline([ngsiLdNode({ entityTypeId: '', configured: false })], []), [
+      NGSI_STORAGE,
+    ]).nodes.find(n => n.id === 'ngsi-1')
+    expect(node).not.toHaveProperty('entityTypeId')
   })
 
   it('carries no sinkRef while the Dataset has no NGSI-LD storage', () => {

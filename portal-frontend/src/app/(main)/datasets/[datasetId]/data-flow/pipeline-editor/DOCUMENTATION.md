@@ -554,8 +554,7 @@ for (const node of newNodes) {
 | Source requires CRON         | Error    | An HTTP source needs a CRON node wired to it |
 | API call missing             | Error    | An HTTP source needs an API call             |
 | API call not found           | Error    | The API call must exist in the Data source   |
-| NGSI-LD entity type version  | Error    | One data structure version per type (D6)     |
-| Sink node references         | Error    | The sink's Data storage (and PostGIS table) must be available (`validateSinkNodeReferences`) |
+| Sink node references         | Error    | The sink's Data storage (and PostGIS table or NGSI-LD entity type) must be available (`validateSinkNodeReferences`) |
 
 ### Validation & Save Behavior
 
@@ -635,7 +634,7 @@ Both `buildPipelineModel()` and `buildPipelinePayload()` take the Dataset's `dat
 | `mapping`        | `mapping` | `mappingRef`                                         |
 | `geoPersistence` | `sink`    | `sinkRef`, `tableId`                                 |
 | `frost`          | `sink`    | `sinkRef`, `port`, `element`                         |
-| `ngsiLd`         | `sink`    | `sinkRef` (its `entityTypeId` comes with Commit 5)   |
+| `ngsiLd`         | `sink`    | `sinkRef`, `entityTypeId`                            |
 | `cron`           | `cron`    | `cronExpression`                                     |
 | `start`, `end`   | same name | none                                                 |
 
@@ -661,9 +660,11 @@ If a step throws, the partial progress is written back to the session — still 
 
 `deletePipeline()` asks a plain confirmation (`WarningModal` with `toolbar.deleteConfirm*`), then sends the `DELETE` (`deletePipelineMutation.mutateAsync({ pipelineId })`). Removing a node or deleting a pipeline leaves the Data storage; a storage is deleted on its own page, not here. The Dataset overview (`PipelineCard`) works the same way with `useConfirmation()` and the `pipelines.deleteConfirm.*` texts.
 
-**NGSI-LD entity types (decisions D5, D6):** the Dataset owns one NGSI-LD Data storage, and several pipelines can write into it. Within the editor the rule `validateNgsiLdSinks` and the inspector (`ngsiLdEntityTypeVersionConflictOutsideNode`) still check that all NGSI-LD nodes of an entity type use the same data structure version: they compare the versioned URN (`dataStructureUrn`), or `dataStructureVersionId` when a node has no URN. A node with another version gets the error `ngsiLdEntityTypeVersionConflict`, which names the entity type and the pipeline. The move to a storage-side `entityTypeId` comes with Commit 5.
+**NGSI-LD entity types:** the Dataset owns one NGSI-LD Data storage, and several pipelines can write into it. The entity types belong to the storage's `configuration`: each has a name and a Data structure version (`element`). They are add-only: a saved entity type cannot change or go. The storage modal (`DataStorageModal`) adds them; its name suggestion is the root class of the chosen Data structure (`rootClassNameOf`), when that is a valid entity type.
 
-The `NgsiLdPanel` links the error texts of the entity type to the input with `aria-describedby`. The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
+An NGSI-LD node picks one entity type of the storage by id (`entityTypeId`, `''` while none is picked). The `NgsiLdPanel` offers the active entity types, shows the Data structure of the picked one read-only, and ends the list with "+ Create another entity type": it opens the storage modal with an empty block and leaves the node value as it is. The node's sublabel is the entity type name (`NgsiLdSublabel`). Name rules and core context terms live in `utils/ngsiLdEntityTypes.ts`; the backend enforces one Data structure version per entity type.
+
+The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
 
 ### Read-only Mode
 
