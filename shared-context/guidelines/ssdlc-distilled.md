@@ -1,147 +1,143 @@
-<!-- VENDORED from agent-context@067f585d — DO NOT EDIT HERE.
+<!-- VENDORED from agent-context@bc5989ac — DO NOT EDIT HERE.
      Change it in civitas-connect/civitas-core/civitas-core-v2/agent-context, then run ./sync-to-targets.sh -->
 
 <!-- COPY — DO NOT EDIT HERE. Refresh with ./sync-guidelines.sh
-     Source: documentation@3306d935 · version next · Development/security/ssdlc-distilled.md
-     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/3306d935a60308d932a44437767d2cd0d6c06bca/docs_v2/Development/security/ssdlc-distilled.md
+     Source: documentation@b2f4fbf5 · version next · Development/security/ssdlc-distilled.md
+     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/b2f4fbf5687f27e458a1a0fdd6062ea86df99101/docs_v2/Development/security/ssdlc-distilled.md
      Web:    https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc-distilled -->
 
 ---
 sidebar_position: 3
+title: Secure Development Guide
+description: The security rules for every change to CIVITAS/CORE, for people and AI agents.
 ---
 
 # Secure Development Guide
 
-> This is our practical SSDLC guide for everyday development.
-> The goal is to make secure-by-default changes without having to read the full SSDLC for each ticket.
+> Version 1.0, December 2026. Owner: the Security Architect ([Project roles](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc#project-roles)).
 
-This is a distilled view of our SSDLC and the underlying TR-03187 requirements. It does **not** replace the full document; it focuses on what we need to do in our daily dev work. The full document lives [here](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc).
+The rules for every change to CIVITAS/CORE, for project members, external contributors and AI agents. The [SSDLC policy](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc) describes the process around them (roles, gates, releases); operators find their tasks in [Security Hardening](https://docs.core.civitasconnect.digital/docs_v2/next/Deployment/security-hardening).
 
-This document itself includes only information and prescriptions for the entire CIVITAS/CORE team.
+Each bullet is a rule. If you cannot follow one, name it in the merge request (MR) and say why; the reviewer decides or asks the Security Architect.
 
-This document is meant to be used in conjunction with the following team specific guidelines:
-* [Security Architecture Principles](./security-architecture-principles.md): This document needs to be followed by everyone creating a ticket. It includes architecture-wide/overarching design principles that need to be incorporated into requirements and designs; they affect the coding phase only via the specifications from the ticket.
-* [Java Style Guide](./backend-style-guide.md): This document is intended for Team 1 and the backend developers of Team 2
-* [Frontend-Style Guide](./frontend-style-guide.md): This document is intended for the Frontend developers of Team 2
-* [DevOps Deployment Standards](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-deployment/-/blob/main/docs/deplyoment-standards.md): This document contains prescriptions for Team 3.
-* [Open Source Standards](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/open-source-standards): This policy is to followed whenever new open source components are selected
+## Guidelines per area
 
-## Scope & Roles (developer view)
+| Area | Also follow |
+| --- | --- |
+| AI-assisted work | [AI Usage Policy](./ai-usage-policy-purpose-and-responsibility.md) |
+| Tickets and design | [Security Architecture Principles](./security-architecture-principles.md), [Security Properties](./security-properties.md) |
+| Backend (Java) | [Java Style Guide](./backend-style-guide.md) |
+| Frontend | [Frontend Style Guide](./frontend-style-guide.md) |
+| Helm charts, Helmfile, images | [Deployment Requirements](https://docs.core.civitasconnect.digital/docs_v2/next/Development/devops/deployment/deployment-requirements), [Container Image Guidelines](./container-image-guidelines.md) |
+| New open source component | [Open Source Standards](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/open-source-standards) |
+| Review | [Code Review](https://docs.core.civitasconnect.digital/docs_v2/next/Development/code-review#security-review) |
 
-**Developer responsibilities**
+## What CI does for you
 
-You are responsible for:
+- **civitas-core-platform**: SAST, Secret Detection and Dependency Scanning run in every pipeline; they report and do not fail it. Trivy fails the image job on a fixable Critical finding, and the image gets no version or branch tag. Syft writes an SBOM per image.
+- **civitas-core-deployment**: pre-commit hooks, `helm lint`, Kyverno policy tests and a Kyverno scan of the rendered manifests (reports only). No secret detection yet ([deployment#446](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-deployment/-/work_items/446)).
+- **Nightly**: Renovate opens the dependency updates; scan boards check `develop` and the last release.
 
-- writing secure code and avoiding unnecessary increases of attack surface,
-- keeping defaults safe,
-- shipping only the necessary artifacts (no debugging tools, no unused dependencies)
-- ensuring the CI pipeline is green and security findings are addressed (we enforce this anyway), and
-- escalating high sensitivity changes for dedicated security review.
+You need not run the scanners locally, build SBOMs or keep dependency lists. Not in place yet: image signing ([platform#1697](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/work_items/1697)) and secret scanning of images ([platform#2861](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/work_items/2861)).
 
-**What you do *not* need to handle manually**
-
-CI and release tooling **already**:
-
-- run SAST and linters on each change,
-- run dependency and license scans and enforce policies,
-- perform secret scanning on commits and images,
-- generate SBOMs and attach them to releases, and
-- build and sign release artifacts.
-
-You do **not** need to:
-
-- Run these tools locally (unless it speeds you up, e.g. by shortening the feedback cycle when you’re trying to fix it),
-- manually construct SBOMs or signatures, or
-- maintain separate spreadsheets / lists of dependencies.
-
-You **do** need to:
-
-- keep the pipeline green, and
-- investigate and fix or explicitly document exceptions for any security findings.
-
-Operators are responsible for hosting, monitoring, backups, incident response, and their local ISMS. We are responsible for enabling them through documentation and guidance.
+In civitas-core-platform, findings do not fail the pipeline, but approvals stop the merge: see [Quality Gates](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc#quality-gates).
 
 ## Working with the MR checklists
 
-When merging from your feature branch to the dev branch, you SHOULD fill in the non functional requirement checklist. As this may not be feasible in early stages of work on a feature, it is not mandatory. Before closing a ticket, you MUST refer to the MR (e.g. using the `Closes` functionality in Gitlab) and the checklist MUST be filled out.
+- Fill in every section of the repository's MR template that applies. Tick a box only if you did what it says.
+- Link the issue so that GitLab closes it on merge (`Closes #123`).
+- For AI-assisted work, state the AI maturity ([AI Usage Policy](./ai-usage-policy-purpose-and-responsibility.md)).
 
-## Requirements you need to fulfill
+## Rules for every change
 
 ### Keep defaults secure
 
-- New feature flags default to the safest mode (least privilege, minimal exposure).
-- New configuration options have a documented “secure default” and reasoning.
-- If the feature employs Authentication or Authorization, default to a "block all" setting
+- A new feature flag or configuration option defaults to the safest setting: least privilege, minimal exposure. Document the default and why it is safe.
+- Authentication and authorization deny by default: a request that no rule allows is rejected ([SP-AUTHZ-1](./security-properties.md#sp-authz-1)).
+- Keep every agreed [security property](./security-properties.md). If your change would alter one, ask the Security Architect first.
 
 ### Interfaces
 
-For each **externally reachable interface**:
-- Enforce input validation and authentication at the first entry point.
+- Authenticate the caller and validate the input at the first entry point of every externally reachable interface.
+- Encode or sanitise content that goes into HTML or into a shell or system call.
+- Show no versions or component names to unauthenticated users, and no internal components to non-administrators.
+- Put no sensitive data into URLs; use a header or the request body.
 
 ### Dependencies
-- Before adding a dependency, consider if it actually adds value considering the risk of adding a component. As a rule of thumb, anything that's less than 50 lines of code should not be added through a dependency, but instead added in code.
-- When adding a new dependency:
-  - Ensure it is pinned in the lockfile
-  - Add a short rationale to the MR (why did you choose this particular library over others? Why do you think this component is secure enough?)
-  - For high risk/widely used components, note the risk as calculated from the scheme in the [Open Source Standards](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/open-source-standards). For these components, the MR reviewer must also comment on the reasoning.
-  - Make reasonable effort to minimize dependencies/shipped binaries
 
-Dependency analysis and SBOM generation are handled in CI, but you are responsible for choosing appropriate dependencies. If you need help choosing, ping your team mates or the security team.
+- Renovate updates existing dependencies ([renovate-config](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/renovate-config)). These rules are for adding one.
+- Add a dependency only if its value outweighs its risk. For less than about 50 lines of code, write the code yourself.
+- Pin it in the lockfile; pin base images by digest.
+- Give the rationale (why this library, why secure enough) and the risk assessment in the MR template. For a high-risk or widely used component, rate the risk with the scheme in the [Open Source Standards](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/open-source-standards); the reviewer comments on the rating.
+- Ship only what runs: no debugging tools, no unused dependencies.
 
-### Miscellaneous
-- Encode/sanitize any content that is rendered into HTML or passed to shell/system calls.
-- Do **not** commit secrets, keys, or tokens to the repository (secret scanning should find out if you do :) ).
-- Pull all secrets from environment variables or from mounted files (which are then to be pulled from Kubernetes Secrets at runtime)
-- Do not display information about versions or components to unauthenticated users. Do not display information about internal components to non-admin users.
-- Do not pass sensitive information in URLs. Always use the HTTP Body for that.
+### Secrets
+
+- Never commit secrets, keys or tokens.
+- If you did: revoke or rotate the secret first, then remove it, and tell the Security Architect. Rewriting the history alone does not help.
+- Read secrets from environment variables or mounted files, filled from Kubernetes Secrets at runtime.
 
 ### Cryptography
-- If any use of cryptography is introduced (e.g. hashes, TLS, signing), ensure that the algorithms and key lengths comply to BSI TR-02102-*. BSI TR-02102-1 lists permissible algorithms for symmetric encryption, asymmetric encryption and hash functions, BSI TR-02102-2 lists permissible TLS settings. TL;DR: The following algorithms are permissible for use in CIVITAS/CORE: AES-128 (or longer), RSA with 3096 bit keys and OAEP padding (or longer), ECC keys with 250 bit (or longer) and SHA-128 or longer (no SHA-1!). For internal TLS, use only TLS 1.3 with TLS_AES_256_GCM_SHA384. When in doubt, involve infosec team.
 
-### Error Handling & Logging
-- Default to not logging any personal data. Where logging of personal data is needed for debugging purposes, mask data using '*'. Do not log passwords or secrets under any circumstances.
-- Should it be deemed beneficial to display debugging output in development environments (e.g. stack traces), add a mechanism to turn these on or off, with a default of "off".
-- Include correlation/trace IDs for debugging
-- In production, users must only receive generic error messages. Details can be logged on the server side.
+- Use the standard library of your language or an established library. Never implement an algorithm yourself.
+- Algorithms and key lengths comply with [BSI TR-02102](https://www.bsi.bund.de/DE/Themen/Unternehmen-und-Organisationen/Standards-und-Zertifizierung/Technische-Richtlinien/TR-nach-Thema-sortiert/tr02102/tr02102_node.html): part 1 for algorithms, part 2 for TLS. The common cases:
+  - AES with 128-bit keys or longer, in GCM mode.
+  - SHA-256 or longer (SHA-2, SHA-3). Never MD5 or SHA-1.
+  - RSA with 3000-bit keys or longer (3072 in practice); OAEP padding for encryption.
+  - Elliptic curves of 250 bit or more, for example P-256 or brainpoolP256r1.
+  - TLS 1.3, or TLS 1.2 with a cipher suite from TR-02102-2.
+- For anything else, check TR-02102-1 and cite it in the MR.
+- Inside the cluster, Linkerd encrypts traffic between components with mTLS; you need no TLS of your own there.
+
+### Error handling and logging
+
+- Do not log personal data; where you must for debugging, mask it with `*`. Never log passwords, tokens or other secrets.
+- Put debug output such as stack traces behind a switch that is off by default.
+- Include a correlation or trace ID.
+- Users get generic error messages; details go to the server log.
 
 ```java
-❌ Exposing internal errors
+// ❌ Exposes internal errors
 catch (SQLException e) {
   return ResponseEntity.status(500).body(e.getMessage());
 }
 
-✅ Generic error, detailed logging
+// ✅ Generic error for the user, details in the log
 catch (SQLException e) {
-  logger.error("Database error for user {}", userId, e);
+  logger.error("Database error, request {}", requestId, e);
   return ResponseEntity.status(500).body("Internal server error");
 }
 ```
-### Testing
-- Unit/integration tests for authorization decisions (allowed vs blocked)
-- Tests for error paths
-- Include security-relevant test scenarios for non-trivial changes
-- Test input validation
 
-### Vulnerability Management
-- Before Dev can be merged to Main, all Vulnerabilities by the CI chain must be removed or triaged.
-- Exceptions up to level medium can be granted by any developer, but a comprehensive rationale has to be given why the risk is acceptable ("e.g. the affected functionality of the component is not enabled/not exposed because...")
-- Exceptions up to level high need approval from an additional developer
-- Exceptions for level Critical need approval from product owner
+### Testing
+
+- Test authorization decisions, allowed and denied; for OPA policies with policy tests.
+- Test error paths and input validation.
+- For a non-trivial change, test its security-relevant scenario.
+
+### Vulnerability management
+
+- Fix the new findings that your change brings.
+- A finding you do not fix is dismissed in GitLab with a reason (false positive, mitigating control or acceptable risk) and a comment a reviewer can check, for example "not reachable because …".
+- Accepting the risk of a High or Critical finding needs the PO's approval, noted in the dismissal comment ([platform#1473](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/work_items/1473)).
+- External contributors cannot dismiss findings: name the finding and your reasoning in the MR, and a maintainer takes over.
+- A fix MR or ticket from the Security Architect: drop a Low one if you must; tell the Security Architect before you drop a Medium one; drop a High or higher one only after a discussion, with an alternative.
+- Never describe an open vulnerability in a public issue, MR or chat; see [Reporting Vulnerabilities](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/reporting-vulnerabilities).
 
 ## When to involve security
 
-Always involve the security team when:
-- You modify authentication, authorization, cryptography, or secret handling.
-- You introduce a new external integration, plugin mechanism, or cross-instance feature.
-- You are uncertain about data classification or tenant isolation impacts.
-- You introduce temporary security debt that should be consciously accepted.
+Before you write code, label the ticket `cop it-sec` and ask the Security Architect in it, if you:
 
-A short summary and a tag in the PR description is sufficient; the aim is early, focused feedback.
+- change authentication, authorization, cryptography or secret handling;
+- add an external integration, a plugin mechanism or a cross-instance feature;
+- are unsure about data classification or tenant isolation;
+- would change an agreed security property;
+- want to accept security debt on purpose.
+
+A short summary is enough. External contributors without label rights name the area in the issue; a maintainer adds the label.
 
 ## Further references
 
-- [**SSDLC document** – full process, TR-03187 mapping, and artefact descriptions](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc).
-- [**Threat landscape** – documentation of who might be potential attackers](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/wikis/home/Information-Security/Threat-Landscape).
-- TODO: **Hardening and operations documentation** – what operators are expected to configure.
-
-Following this guide ensures that individual changes remain aligned with the overall SSDLC and TR-03187 expectations without requiring you to work from the full text every time.
+- [SSDLC policy](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc), with [where the security content lives](https://docs.core.civitasconnect.digital/docs_v2/next/Development/security/ssdlc#where-the-security-content-lives).
+- [TR-03187 Conformance Statement](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/platform-architecture/tr-conformance-statement): status per requirement.
+- [Threat Landscape](https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/wikis/home/Information-Security/Threat-Landscape): who might attack the platform.

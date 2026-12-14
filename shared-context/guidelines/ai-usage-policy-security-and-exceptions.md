@@ -1,9 +1,9 @@
-<!-- VENDORED from agent-context@067f585d — DO NOT EDIT HERE.
+<!-- VENDORED from agent-context@bc5989ac — DO NOT EDIT HERE.
      Change it in civitas-connect/civitas-core/civitas-core-v2/agent-context, then run ./sync-to-targets.sh -->
 
 <!-- COPY — DO NOT EDIT HERE. Refresh with ./sync-guidelines.sh
-     Source: documentation@3306d935 · version next · Development/development-guidelines/ai-usage-policy/security-and-exceptions.md
-     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/3306d935a60308d932a44437767d2cd0d6c06bca/docs_v2/Development/development-guidelines/ai-usage-policy/security-and-exceptions.md
+     Source: documentation@0b9b7ae3 · version next · Development/development-guidelines/ai-usage-policy/security-and-exceptions.md
+     Raw:    https://gitlab.com/civitas-connect/civitas-core/documentation/-/raw/0b9b7ae3c095d1fa9e17c214b2fdef534ffeef71/docs_v2/Development/development-guidelines/ai-usage-policy/security-and-exceptions.md
      Web:    https://docs.core.civitasconnect.digital/docs_v2/next/Development/development-guidelines/ai-usage-policy/security-and-exceptions -->
 
 ---
