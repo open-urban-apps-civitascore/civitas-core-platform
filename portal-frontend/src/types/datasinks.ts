@@ -1,5 +1,9 @@
+import { z } from 'zod'
+
+import type { MessageKey } from '@/i18n/messageKeys'
 import { enumFromConst } from '@/utils/common'
 
+import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MIN_NAME_LENGTH } from './common'
 import { DatastructureVersionSummary } from './datastructures'
 
 export const DATASINK_TYPES = {
@@ -111,3 +115,17 @@ export type UpdateDataSinkInput = {
 }
 
 export type DeleteDataSinkInput = { datasetId: string; dataSinkId: string }
+
+export const DataStorageFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(MIN_NAME_LENGTH, 'common.errors.nameRequired' satisfies MessageKey)
+    .max(MAX_NAME_LENGTH, 'common.errors.nameMaxLength' satisfies MessageKey),
+  description: z
+    .string()
+    .trim()
+    .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey),
+})
+
+export type DataStorageFormData = z.infer<typeof DataStorageFormSchema>

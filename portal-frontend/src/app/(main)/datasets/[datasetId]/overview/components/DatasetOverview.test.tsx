@@ -123,8 +123,12 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
 
 const POSTGIS_STORAGE = { id: 'sink-1', dataSinkType: 'POSTGIS', status: 'CONFIGURED', name: 'Storage 1' }
 let mockDataSinks: unknown[] = [POSTGIS_STORAGE]
+let mockIsDataSinkListLoaded = true
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useGetDataSinks: () => ({ data: { data: mockDataSinks } }),
+  useGetDataSinks: () => ({
+    data: mockIsDataSinkListLoaded ? { data: mockDataSinks } : undefined,
+    isSuccess: mockIsDataSinkListLoaded,
+  }),
 }))
 
 vi.mock('@/contexts/unsaved-changes/UnsavedChangesContext', () => ({
@@ -176,6 +180,7 @@ describe('DatasetOverview', () => {
     mockVisualizationsQuery = { data: undefined, isError: false, refetch: mockRefetchVisualizations }
     mockCurrentUser([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
     mockDataSinks = [POSTGIS_STORAGE]
+    mockIsDataSinkListLoaded = true
   })
 
   const getStatusOption = (status: string) => screen.getByTestId(`statusOption-${status.toLowerCase()}`)
@@ -1237,6 +1242,31 @@ describe('DatasetOverview', () => {
       expect(createApiLink()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
       expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('shows the create storage menu on a DRAFT dataset once the storage list is loaded', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(screen.getByTestId('createDataStorageButton')).toBeInTheDocument()
+    })
+
+    it('hides the create storage menu while the storage list is not loaded', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      mockIsDataSinkListLoaded = false
+      renderComponent()
+      expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
+    })
+
+    it('hides the create storage menu on a READY dataset', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent({ dataset: makeDraftDataset({ dataSetStatus: 'READY' }) })
+      expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
+    })
+
+    it('hides the create storage menu without DATASET_UPDATE', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS.filter(permission => permission !== PERMISSION_NAMES.DATASET_UPDATE))
+      renderComponent()
+      expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
     })
 
     it('shows the add visualization button on a DRAFT dataset with DATASET_DASHBOARD_UPDATE', () => {

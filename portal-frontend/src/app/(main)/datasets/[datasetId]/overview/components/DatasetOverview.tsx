@@ -100,8 +100,15 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const isServerReadyState = serverStatus === DATASET_STATUS_TYPES.READY
   const hasStatusChanged = dataSetStatus !== serverStatus
 
-  const { canEditMetadata, canRelease, canViewApis, canEditApis, canCreatePipeline, canDeletePipeline } =
-    useDatasetPermissions(dataset)
+  const {
+    canEditMetadata,
+    canRelease,
+    canViewApis,
+    canEditApis,
+    canCreatePipeline,
+    canDeletePipeline,
+    canEditDataStorages,
+  } = useDatasetPermissions(dataset)
   // The same right the dashboard service checks for dashboard changes.
   const canManageVisualizations = hasScopedPermission(
     PERMISSION_NAMES.DATASET_DASHBOARD_UPDATE,
@@ -116,7 +123,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const { pipelines, namedApis } = dataset
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
-  const { data: dataSinksData } = useGetDataSinks(dataset.id)
+  const { data: dataSinksData, isSuccess: isDataSinkListLoaded } = useGetDataSinks(dataset.id)
   const dataSinkList = useMemo(() => dataSinksData?.data ?? [], [dataSinksData])
   // Reading dashboards needs a dashboard right; the update right includes viewing.
   const canViewVisualizations =
@@ -504,8 +511,9 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
             datasetId={dataset.id}
             dataSinks={dataSinkList}
             apis={namedApiList}
-            canEdit={canEditApis && isSelectedDraftState}
-            canView={canViewApis}
+            canEditApis={canEditApis && isSelectedDraftState}
+            canViewApis={canViewApis}
+            canCreateStorage={canEditDataStorages && isSelectedDraftState && isDataSinkListLoaded}
             isOpenDataAccess={dataset.openDataAccess}
           />
         </>

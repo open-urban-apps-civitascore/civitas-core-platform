@@ -30,6 +30,10 @@ export const apisOfDataSink = (dataSink: DataSink, apis: NamedApi[]): NamedApi[]
 export const dataSinkOfType = (dataSinks: DataSink[], type: DataSinkType): DataSink | undefined =>
   dataSinks.find(dataSink => dataSink.dataSinkType === type)
 
+/** The types out of `types` without a storage; one scheduled for deletion still counts. */
+export const creatableDataSinkTypes = (dataSinks: DataSink[], types: DataSinkType[]): DataSinkType[] =>
+  types.filter(type => !dataSinkOfType(dataSinks, type))
+
 /** The active Data storage of a type, or undefined when none is active. */
 export const activeDataSinkOfType = (dataSinks: DataSink[], type: DataSinkType): DataSink | undefined =>
   dataSinks.find(dataSink => dataSink.dataSinkType === type && isActiveDataSink(dataSink))

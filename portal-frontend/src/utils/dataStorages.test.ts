@@ -7,7 +7,14 @@ import {
   type DataSinkStatus,
   type DataSinkTable,
 } from '@/types/datasinks'
-import { activeDataSinkOfType, activeTablesOf, dataSinkOfType, isActiveDataSink, tableOfId } from '@/utils/dataStorages'
+import {
+  activeDataSinkOfType,
+  activeTablesOf,
+  creatableDataSinkTypes,
+  dataSinkOfType,
+  isActiveDataSink,
+  tableOfId,
+} from '@/utils/dataStorages'
 
 const table = (id: string, status: DataSinkStatus = DATASINK_STATUS.PROVISIONED): DataSinkTable => ({
   id,
@@ -66,6 +73,29 @@ describe('dataSinkOfType', () => {
 
   it('returns undefined when no storage of the type exists', () => {
     expect(dataSinkOfType([frost], DATASINK_TYPES.NGSI_LD)).toBeUndefined()
+  })
+})
+
+describe('creatableDataSinkTypes', () => {
+  const OFFERED = [DATASINK_TYPES.FROST, DATASINK_TYPES.NGSI_LD]
+
+  it('returns every offered type while the Dataset has no storage', () => {
+    expect(creatableDataSinkTypes([], OFFERED)).toEqual(OFFERED)
+  })
+
+  it('leaves out a type the Dataset has a storage of', () => {
+    expect(creatableDataSinkTypes([storage({ dataSinkType: DATASINK_TYPES.FROST })], OFFERED)).toEqual([
+      DATASINK_TYPES.NGSI_LD,
+    ])
+  })
+
+  it('leaves out a type whose storage is scheduled for deletion', () => {
+    const scheduled = storage({ dataSinkType: DATASINK_TYPES.NGSI_LD, status: DATASINK_STATUS.SCHEDULED_FOR_DELETION })
+    expect(creatableDataSinkTypes([scheduled], OFFERED)).toEqual([DATASINK_TYPES.FROST])
+  })
+
+  it('ignores a storage of a type that is not offered', () => {
+    expect(creatableDataSinkTypes([storage({ dataSinkType: DATASINK_TYPES.POSTGIS })], OFFERED)).toEqual(OFFERED)
   })
 })
 

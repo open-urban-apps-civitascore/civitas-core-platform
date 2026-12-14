@@ -1,12 +1,13 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 
 import { DataSink } from '@/types/datasinks'
 import { NamedApi } from '@/types/namedApis'
 import { apisOfDataSink } from '@/utils/dataStorages'
 
+import { CreateDataStorageMenu } from '../../components/data-storage/CreateDataStorageMenu'
 import { ApiCard } from './ApiCard'
 import { DataStorageCard } from './DataStorageCard'
 
@@ -14,16 +15,18 @@ interface DataStorageListProps {
   datasetId: string
   dataSinks: DataSink[]
   apis: NamedApi[]
-  canEdit: boolean
-  canView: boolean
+  canEditApis: boolean
+  canViewApis: boolean
+  canCreateStorage: boolean
   isOpenDataAccess: boolean
 }
 
-export const DataStorageList = ({ datasetId, dataSinks, apis, canEdit, canView, isOpenDataAccess }: DataStorageListProps) => {
+export const DataStorageList = (props: DataStorageListProps) => {
+  const { datasetId, dataSinks, apis, canEditApis, canViewApis, canCreateStorage, isOpenDataAccess } = props
   const t = useTranslations('datasets.overview.completion.dataFlow.storages')
+  const titleRef = useRef<HTMLHeadingElement>(null)
 
-  // APIs the backend is expected to prevent, but the list never hides data: any API that no storage
-  // exposes is shown in a rest list below the storages.
+  // The backend should prevent an API without a storage; the list still shows it.
   const apisWithoutStorage = useMemo(() => {
     const shownSlugs = new Set(dataSinks.flatMap(dataSink => apisOfDataSink(dataSink, apis).map(api => api.slug)))
     return apis.filter(api => !shownSlugs.has(api.slug))
@@ -31,7 +34,14 @@ export const DataStorageList = ({ datasetId, dataSinks, apis, canEdit, canView, 
 
   return (
     <div className="py-3">
-      <h4 className="font-semibold">{t('title')}</h4>
+      <div className="flex items-center justify-between gap-4">
+        <h4 ref={titleRef} tabIndex={-1} className="font-semibold outline-none">
+          {t('title')}
+        </h4>
+        {canCreateStorage && (
+          <CreateDataStorageMenu datasetId={datasetId} dataSinks={dataSinks} fallbackFocusRef={titleRef} />
+        )}
+      </div>
 
       {dataSinks.length > 0 ? (
         <div className="flex flex-col gap-4 mt-4">
@@ -41,8 +51,8 @@ export const DataStorageList = ({ datasetId, dataSinks, apis, canEdit, canView, 
               datasetId={datasetId}
               dataSink={dataSink}
               apis={apis}
-              canEdit={canEdit}
-              canView={canView}
+              canEdit={canEditApis}
+              canView={canViewApis}
               isOpenDataAccess={isOpenDataAccess}
             />
           ))}
@@ -64,8 +74,8 @@ export const DataStorageList = ({ datasetId, dataSinks, apis, canEdit, canView, 
                 api={api}
                 datasetId={datasetId}
                 existingApis={apis}
-                canEdit={canEdit}
-                canView={canView}
+                canEdit={canEditApis}
+                canView={canViewApis}
                 isOpenDataAccess={isOpenDataAccess}
               />
             ))}

@@ -16,6 +16,10 @@ vi.mock('./ApiCard', () => ({
   ApiCard: ({ api }: { api: NamedApi }) => <div data-testid={`apiCard-${api.slug}`}>{api.name}</div>,
 }))
 
+vi.mock('../../components/data-storage/CreateDataStorageMenu', () => ({
+  CreateDataStorageMenu: () => <div data-testid="createDataStorageMenu" />,
+}))
+
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
@@ -32,10 +36,29 @@ const makeDataSink = (overrides: Partial<DataSink> = {}): DataSink =>
 
 const renderList = (props: Partial<React.ComponentProps<typeof DataStorageList>> = {}) =>
   render(
-    <DataStorageList datasetId="ds-1" dataSinks={[]} apis={[]} canEdit canView isOpenDataAccess={false} {...props} />,
+    <DataStorageList
+      datasetId="ds-1"
+      dataSinks={[]}
+      apis={[]}
+      canEditApis
+      canViewApis
+      canCreateStorage
+      isOpenDataAccess={false}
+      {...props}
+    />,
   )
 
 describe('DataStorageList', () => {
+  it('shows the create menu when a storage may be created', () => {
+    renderList({ canCreateStorage: true })
+    expect(screen.getByTestId('createDataStorageMenu')).toBeInTheDocument()
+  })
+
+  it('hides the create menu when no storage may be created', () => {
+    renderList({ canCreateStorage: false })
+    expect(screen.queryByTestId('createDataStorageMenu')).not.toBeInTheDocument()
+  })
+
   it('shows the empty state when there is no storage', () => {
     renderList({ dataSinks: [] })
     expect(screen.getByText('empty')).toBeInTheDocument()

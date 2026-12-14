@@ -1728,6 +1728,25 @@
     "status": {
       "PROVISIONED": "Provisioniert",
       "SCHEDULED_FOR_DELETION": "Zum Löschen vorgemerkt"
+    },
+    "typeSubtitles": {
+      "FROST": "Für SensorThings API",
+      "POSTGIS": "Für WFS/WMS API",
+      "NGSI_LD": "Für NGSI-LD API"
+    },
+    "createButton": "+ Datenspeicher erstellen",
+    "selectType": "Datenspeichertyp wählen",
+    "modal": {
+      "createTitle": "{type} erstellen",
+      "name": "Name",
+      "description": "Beschreibung (optional)",
+      "descriptionPlaceholder": "Kurze Beschreibung des Datenspeichers",
+      "create": "Datenspeicher erstellen"
+    },
+    "messages": {
+      "createSuccess": "Datenspeicher wurde erstellt.",
+      "createError": "Beim Erstellen des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+      "createTypeExists": "Dieser Datensatz hat bereits einen {type}."
     }
   },
   "pipelineEditor": {

@@ -1728,6 +1728,25 @@
     "status": {
       "PROVISIONED": "Provisioned",
       "SCHEDULED_FOR_DELETION": "Scheduled for deletion"
+    },
+    "typeSubtitles": {
+      "FROST": "For SensorThings API",
+      "POSTGIS": "For WFS/WMS API",
+      "NGSI_LD": "For NGSI-LD API"
+    },
+    "createButton": "+ Create Data storage",
+    "selectType": "Select Data storage type",
+    "modal": {
+      "createTitle": "Create {type}",
+      "name": "Name",
+      "description": "Description (optional)",
+      "descriptionPlaceholder": "Short description of the Data storage",
+      "create": "Create Data storage"
+    },
+    "messages": {
+      "createSuccess": "Data storage was created.",
+      "createError": "An error occurred while creating the Data storage. Try again.",
+      "createTypeExists": "This Dataset already has a {type}."
     }
   },
   "pipelineEditor": {
