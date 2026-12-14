@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
 
 import { ActivePipelineContext } from '../../_hooks/use-active-pipeline'
-import type { SinkLockReason } from '../../_hooks/use-datasink-locks'
 import { ReadOnlyProvider } from '../../_hooks/use-pipeline-read-only'
 import type { ActivePipelineContextValue } from '../../_types/context'
 import type { GeoPersistenceNodeData } from '../../_types/nodes'
@@ -18,41 +18,62 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
-vi.mock('@/hooks/use-permissions', () => ({
-  usePermissions: () => ({ hasPermission: () => false, hasScopedPermission: () => false }),
-}))
+const storage: DataSink = {
+  id: 'sink-postgis',
+  dataSetId: 'dataset-1',
+  name: 'Geo',
+  pipelineIds: [],
+  dataSinkType: DATASINK_TYPES.POSTGIS,
+  status: DATASINK_STATUS.PROVISIONED,
+  inUseByPipeline: false,
+  inUseByLayer: false,
+  configuration: {
+    tables: [
+      {
+        id: 'table-1',
+        dataSetId: 'dataset-1',
+        dataSinkId: 'sink-postgis',
+        name: 'roads',
+        element: 'urn:test:element:roads',
+        status: DATASINK_STATUS.PROVISIONED,
+        inUseByLayer: false,
+        createdAt: '2026-01-01T00:00:00',
+        modifiedAt: '2026-01-01T00:00:00',
+      },
+    ],
+    entityTypes: [],
+  },
+  createdAt: '2026-01-01T00:00:00',
+  modifiedAt: '2026-01-01T00:00:00',
+}
 
-vi.mock('@/app/services/api/datasets/clientRequests', () => ({
-  useGetDataset: () => ({ data: undefined }),
+// The GeoPersistencePanel reads the Dataset's storages and the chosen table's data structure; stub both
+// so the inspector can route to the real panel without the API layer.
+vi.mock('../../_hooks/use-dataset-storages', () => ({
+  useDatasetStorages: () => ({ activeDataSinkOfType: () => storage, dataSinkOfNode: () => undefined }),
 }))
-
-vi.mock('@/hooks/use-dataset-permissions', () => ({
-  useDatasetPermissionsById: () => ({ canReadDatastructures: false }),
+vi.mock('../../_hooks/use-datastructure-version-info', () => ({
+  useDatastructureVersionInfo: () => ({ name: undefined, versionNumber: undefined, status: undefined }),
 }))
 
 const nodeData: GeoPersistenceNodeData = {
   label: 'Geo Persistence',
   configured: true,
   entityType: 'persistence',
-  entityId: 'sink-1',
-  tableName: 'roads',
+  tableId: 'table-1',
 }
 
 const selectedNode = { id: 'geo-1', type: 'geoPersistence', position: { x: 0, y: 0 }, data: nodeData } as PipelineNode
 
-const renderInspector = (lockReason: SinkLockReason | null, updateNode = vi.fn(), isReadOnly = false) => {
+const renderInspector = (overrides: Partial<ActivePipelineContextValue> = {}, isReadOnly = false) => {
   const contextValue = {
+    pipeline: { nodes: [selectedNode], edges: [] },
     selectedNode,
     selectedEdge: null,
-    updateNode,
+    updateNode: vi.fn(),
     shouldShowValidationPanel: false,
     validationResult: null,
-    getSinkLockReason: () => lockReason,
-    pipelineUsingTableName: () => null,
-    getSinkLocks: () => ({
-      provisioned: lockReason === 'provisioned',
-      inUseByLayer: lockReason === 'inUseByLayer',
-    }),
+    ...overrides,
   } as unknown as ActivePipelineContextValue
 
   render(
@@ -67,60 +88,32 @@ const renderInspector = (lockReason: SinkLockReason | null, updateNode = vi.fn()
 }
 
 describe('PipelineInspector', () => {
-  it('shows no lock hint for an editable sink', () => {
-    renderInspector(null)
-
-    expect(screen.queryByText('sink.locked.provisioned.title')).not.toBeInTheDocument()
+  it('routes a selected sink node to its domain panel', () => {
+    renderInspector()
+    expect(screen.getByLabelText(/geoPersistencePanel.table/)).toBeInTheDocument()
   })
 
-  it('explains why a provisioned sink is locked', () => {
-    renderInspector('provisioned')
-
-    expect(screen.getByText('sink.locked.provisioned.title')).toBeInTheDocument()
-    expect(screen.getByText('sink.locked.provisioned.description')).toBeInTheDocument()
+  it('leaves the panel editable in an editable pipeline', () => {
+    renderInspector()
+    expect(screen.getByLabelText(/geoPersistencePanel.table/)).toBeEnabled()
   })
 
-  it('does not update a provisioned sink when its panel is edited', async () => {
-    const updateNode = vi.fn()
-    renderInspector('provisioned', updateNode)
-
-    await userEvent.type(screen.getByLabelText('geoPersistencePanel.tableName'), 'x')
-
-    expect(updateNode).not.toHaveBeenCalled()
+  it('locks the panel of an editable node in a read-only pipeline', () => {
+    renderInspector({}, true)
+    expect(screen.getByLabelText(/geoPersistencePanel.table/)).toBeDisabled()
   })
 
-  it('labels a layer-referenced sink without a description', () => {
-    renderInspector('inUseByLayer')
-
-    expect(screen.getByText('sink.locked.inUseByLayer.title')).toBeInTheDocument()
-    expect(screen.queryByText('sink.locked.provisioned.description')).not.toBeInTheDocument()
+  it('shows the empty hint when nothing is selected', () => {
+    renderInspector({ selectedNode: null })
+    expect(screen.getByText('inspector.noNodeSelected')).toBeInTheDocument()
   })
 
-  it('hides the hint of a provisioned sink in a read-only pipeline', () => {
-    renderInspector('provisioned', vi.fn(), true)
-
-    expect(screen.queryByText('sink.locked.provisioned.title')).not.toBeInTheDocument()
-  })
-
-  it('keeps the hint of a layer-referenced sink in a read-only pipeline', () => {
-    renderInspector('inUseByLayer', vi.fn(), true)
-
-    expect(screen.getByText('sink.locked.inUseByLayer.title')).toBeInTheDocument()
-  })
-
-  it('keeps a layer-referenced sink editable', async () => {
-    const updateNode = vi.fn()
-    renderInspector('inUseByLayer', updateNode)
-
-    await userEvent.type(screen.getByLabelText('geoPersistencePanel.tableName'), 'x')
-
-    expect(updateNode).toHaveBeenCalled()
-  })
-
-  it('disables the panel fields in a read-only pipeline', () => {
-    renderInspector(null, vi.fn(), true)
-
-    expect(screen.getByLabelText('geoPersistencePanel.tableName')).toBeDisabled()
+  it('shows the validation panel when a validation result is to be shown', () => {
+    renderInspector({
+      shouldShowValidationPanel: true,
+      validationResult: { isValid: true, errors: [], warnings: [] },
+    } as unknown as Partial<ActivePipelineContextValue>)
+    expect(screen.getAllByText('validation.results').length).toBeGreaterThan(0)
   })
 })
 
@@ -144,7 +137,6 @@ describe('PipelineInspector edge properties', () => {
       selectedEdge: { id: 'edge-1', source: 'geo-1', target: 'mapping-1' },
       shouldShowValidationPanel: false,
       validationResult: null,
-      getSinkLockReason: () => null,
     } as unknown as ActivePipelineContextValue
 
     render(

@@ -18,16 +18,14 @@ import {
   isPermissionsError,
   isPipelineClosureInvalidError,
   isRegistryUnavailableError,
+  isRemovalNotConfirmedError,
   isResourceInUseError,
   isSagaInFlightError,
   isStoredSecretRefusedError,
-  isTableNameConflictError,
-  isUnconfirmedDataLossError,
   isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeOfVersionConflict,
   toConnectionTestProblem,
-  unconfirmedRemoval,
   unreachableModelMembers,
 } from './errors'
 
@@ -111,47 +109,6 @@ describe('isDatapoolScopeViolationError', () => {
   })
 })
 
-const TABLE_NAME_CONFLICT_ON_CREATE =
-  "Another POSTGIS DataSink of this dataset already uses tableName 'shared_table'; they would share one physical table"
-
-const TABLE_NAME_CONFLICT_ON_UPDATE =
-  "This DataSink's tableName 'T_ONE' is already used by another POSTGIS DataSink of this dataset; rename it to change this sink"
-
-describe('isTableNameConflictError', () => {
-  it('returns true when a new data storage uses a table name that is already taken', () => {
-    const error = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(isTableNameConflictError(error)).toBe(true)
-  })
-
-  it('returns true when a saved data storage is renamed to a table name that is already taken', () => {
-    const error = mockApiError(409, TABLE_NAME_CONFLICT_ON_UPDATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(isTableNameConflictError(error)).toBe(true)
-  })
-
-  it('returns false when two pipelines have the same name', () => {
-    const error = mockApiError(
-      409,
-      "Pipeline with name 'Test' and datasetId 'ds-1' already exists",
-      'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
-    )
-    expect(isTableNameConflictError(error)).toBe(false)
-  })
-
-  it('returns false for a 409 error without a type field', () => {
-    const error = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE)
-    expect(isTableNameConflictError(error)).toBe(false)
-  })
-
-  it('returns false for non-409 status codes', () => {
-    const error = mockApiError(400, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(isTableNameConflictError(error)).toBe(false)
-  })
-
-  it('returns false for non-axios errors', () => {
-    expect(isTableNameConflictError(new Error('plain error'))).toBe(false)
-  })
-})
-
 describe('ngsiLdEntityTypeOfVersionConflict', () => {
   // The message of the backend for decision D6 (DataSinkService.validateOneVersionPerNgsiLdEntityType)
   const VERSION_CONFLICT =
@@ -163,9 +120,13 @@ describe('ngsiLdEntityTypeOfVersionConflict', () => {
     expect(ngsiLdEntityTypeOfVersionConflict(error)).toBe('WeatherObserved')
   })
 
-  it('gives null for a table name conflict, another status or another error type', () => {
-    const tableName = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(ngsiLdEntityTypeOfVersionConflict(tableName)).toBeNull()
+  it('gives null for another unique-constraint message, another status or another error type', () => {
+    const otherConflict = mockApiError(
+      409,
+      "table name 'trees' already exists in this dataset",
+      'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
+    )
+    expect(ngsiLdEntityTypeOfVersionConflict(otherConflict)).toBeNull()
     expect(
       ngsiLdEntityTypeOfVersionConflict(mockApiError(400, VERSION_CONFLICT, 'urn:civitas:error:INVALID_INPUT')),
     ).toBeNull()
@@ -438,62 +399,29 @@ describe('isResourceInUseError', () => {
   })
 })
 
-describe('isUnconfirmedDataLossError', () => {
+describe('isRemovalNotConfirmedError', () => {
   it('returns true for a 409 unconfirmed removal', () => {
     const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED)
-    expect(isUnconfirmedDataLossError(error)).toBe(true)
+    expect(isRemovalNotConfirmedError(error)).toBe(true)
   })
 
   it('returns false for a resource in use, even when its detail names confirmDataLoss', () => {
     const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, RESOURCE_IN_USE)
-    expect(isUnconfirmedDataLossError(error)).toBe(false)
+    expect(isRemovalNotConfirmedError(error)).toBe(false)
   })
 
   it('returns false for a 409 error without a type field', () => {
     const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL)
-    expect(isUnconfirmedDataLossError(error)).toBe(false)
+    expect(isRemovalNotConfirmedError(error)).toBe(false)
   })
 
   it('returns false for non-409 status codes', () => {
     const error = mockApiError(400, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED)
-    expect(isUnconfirmedDataLossError(error)).toBe(false)
+    expect(isRemovalNotConfirmedError(error)).toBe(false)
   })
 
   it('returns false for non-axios errors', () => {
-    expect(isUnconfirmedDataLossError(new Error('plain error'))).toBe(false)
-  })
-})
-
-describe('unconfirmedRemoval', () => {
-  const DATA_SINK = { id: 'sink-1', dataSinkType: 'POSTGIS', provisioned: true }
-  const LAYER = { id: 'layer-1', layerName: 'roads', title: null }
-  const API = { id: 'api-1', slug: 'maps', name: 'Maps', standard: 'OWS' }
-
-  it('returns the removal the backend lists', () => {
-    const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED, {
-      removal: { dataSinks: [DATA_SINK], layers: [LAYER], apis: [API] },
-    })
-    expect(unconfirmedRemoval(error)).toEqual({ dataSinks: [DATA_SINK], layers: [LAYER], apis: [API] })
-  })
-
-  it('drops malformed entries and missing lists', () => {
-    const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED, {
-      removal: { dataSinks: [DATA_SINK, { id: 7 }, null], layers: 'roads' },
-    })
-    expect(unconfirmedRemoval(error)).toEqual({ dataSinks: [DATA_SINK], layers: [], apis: [] })
-  })
-
-  it('returns an empty removal when the backend lists none', () => {
-    const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED)
-    expect(unconfirmedRemoval(error)).toEqual({ dataSinks: [], layers: [], apis: [] })
-  })
-
-  it('returns null for any other error', () => {
-    const error = mockApiError(409, 'DataSink is referenced by one or more Layers', RESOURCE_IN_USE, {
-      removal: { dataSinks: [DATA_SINK] },
-    })
-    expect(unconfirmedRemoval(error)).toBeNull()
-    expect(unconfirmedRemoval(new Error('plain error'))).toBeNull()
+    expect(isRemovalNotConfirmedError(new Error('plain error'))).toBe(false)
   })
 })
 

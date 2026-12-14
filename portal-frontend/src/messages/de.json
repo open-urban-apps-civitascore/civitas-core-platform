@@ -159,11 +159,6 @@
       "select": "Datei auswählen",
       "noFile": "Keine Datei ausgewählt",
       "unreadable": "Die Datei kann nicht gelesen werden. Wählen Sie sie erneut aus."
-    },
-    "removalConfirmModal": {
-      "layers": "Folgende Layer werden ebenfalls gelöscht:",
-      "apis": "Folgende APIs werden ebenfalls gelöscht:",
-      "storedData": "Die gespeicherten Daten werden ebenfalls gelöscht."
     }
   },
   "languages": {
@@ -353,8 +348,7 @@
             },
             "messages": {
               "deleteSuccess": "Pipeline wurde erfolgreich gelöscht.",
-              "deleteError": "Beim Löschen der Pipeline ist ein Fehler aufgetreten. Bitte versuche es erneut.",
-              "deleteUnavailable": "Es konnten nicht alle Daten dieses Datensatzes geladen werden. Pipelines können daher nicht gelöscht werden. Bitte versuchen Sie es später erneut."
+              "deleteError": "Beim Löschen der Pipeline ist ein Fehler aufgetreten. Bitte versuche es erneut."
             }
           },
           "apis": {
@@ -1616,6 +1610,9 @@
       }
     }
   },
+  "dataStructurePicker": {
+    "open": "Datenstruktur öffnen"
+  },
   "datastructures": {
     "title": "Übersicht: Datenstrukturen",
     "subtitle": "Alle Datenstrukturen, die in unserem Mandanten verfügbar sind.",
@@ -1741,7 +1738,7 @@
       "frostStorage": "Sensordaten-Speicher",
       "geoPersistence": "Geodaten-Speicher",
       "mapping": "Mapping",
-      "ngsiLd": "NGSI-LD-Speicher"
+      "ngsiLd": "NGSI-Speicher"
     },
     "palette": {
       "title": "Knoten"
@@ -1763,13 +1760,10 @@
       "cron": "Geplanter Trigger",
       "cronDesc": "Pipeline nach Zeitplan ausführen",
       "frostServer": "Sensordaten-Speicher",
-      "frostServerDesc": "Für SensorThings API",
       "geoPersistence": "Geodaten-Speicher",
-      "geoPersistenceDesc": "Für WFS/WMS API",
       "mapping": "Mapping",
       "mappingDesc": "Datenstrukturen mappen",
-      "ngsiLd": "NGSI-LD-Speicher",
-      "ngsiLdDesc": "Für NGSI-LD API"
+      "ngsiLd": "NGSI-Speicher"
     },
     "controlPanel": {
       "entryPoint": "Pipeline-Einstiegspunkt",
@@ -1816,18 +1810,6 @@
         "confirm": "Auswählen"
       }
     },
-    "sink": {
-      "locked": {
-        "provisioned": {
-          "title": "Bereitgestellt",
-          "description": "Dieser Datenspeicher wurde bereitgestellt und kann nicht mehr bearbeitet werden."
-        },
-        "inUseByLayer": {
-          "title": "In Verwendung",
-          "tooltip": "Dieser Datenspeicher wird von API-Layern verwendet. Zum Bearbeiten müssen zuerst die Layer-Zuordnungen aufgehoben werden."
-        }
-      }
-    },
     "frostPanel": {
       "details": "Details",
       "serverUrl": "Server-URL",
@@ -1872,13 +1854,13 @@
     },
     "geoPersistencePanel": {
       "title": "Geodaten-Speicher",
-      "tableName": "Tabellenname",
-      "tableNamePlaceholder": "Tabellennamen eingeben...",
-      "tableNameInvalid": "Erlaubt sind nur Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe oder ein Unterstrich sein.",
+      "table": "Tabelle",
+      "tablePlaceholder": "Tabelle auswählen",
+      "tableHint": "In diese Tabelle schreibt die Pipeline. Mehrere Pipelines können dieselbe Tabelle nutzen.",
       "dataStructureVersion": "Datenstruktur-Version",
       "importDataStructure": "Datenstruktur importieren",
       "changeDataStructure": "Datenstruktur ändern",
-      "details": "Details",
+      "details": "Details zur Datenstruktur",
       "dataStructureName": "Datenstruktur",
       "versionNumber": "Version",
       "anonymousDataStructure": "Anonyme Datenstruktur",
@@ -1924,7 +1906,8 @@
         "invalidCronExpression": "{label} hat einen ungültigen CRON-Ausdruck. Muss 6-Feld NiFi-Syntax sein.",
         "orphanNode": "{label} ist mit keinem anderen Knoten verbunden",
         "minimumFunctionalNodes": "Pipeline muss mindestens einen funktionalen Knoten zwischen Start und Ende haben",
-        "duplicateTableName": "Der Tabellenname \"{tableName}\" wird bereits in der Pipeline \"{pipeline}\" verwendet",
+        "dataStorageUnavailable": "Der Datenspeicher dieses Knotens ist nicht mehr verfügbar.",
+        "tableUnavailable": "Die gewählte Tabelle ist nicht mehr verfügbar.",
         "cronMqttIncompatible": "Ein CRON-Trigger kann nicht mit einer MQTT-Datenquelle verwendet werden. Bitte eine Pull-Quelle (SQL oder HTTP) verwenden.",
         "cronSourceConnectorUnknown": "Der Quell-Konnektor konnte nicht ermittelt werden; ein CRON-Trigger funktioniert nur mit einer Pull-Quelle (SQL oder HTTP), nicht mit MQTT.",
         "sourceRequiresCron": "{label} braucht einen CRON-Trigger. Bitte einen CRON-Knoten mit dieser Datenquelle verbinden.",
@@ -1983,27 +1966,6 @@
       "discardConfirmTitle": "Pipeline wirklich verwerfen?",
       "discardConfirmDescription": "Sind Sie sicher, dass Sie die Pipeline verwerfen möchten? Diese Aktion kann nicht rückgängig gemacht werden."
     },
-    "dataLoss": {
-      "title": "Gespeicherte Daten verwerfen und neu erzeugen?",
-      "description": "Die Änderung {count, plural, one {des Datenspeichers} other {der Datenspeicher}} {storages} verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
-      "confirm": "Gespeicherte Daten verwerfen",
-      "ngsiLdTitle": "Entitäten und Subscriptions des alten Typs löschen?",
-      "ngsiLdDescription": "Diese Änderung setzt einen neuen Entitätstyp für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Die Entitäten und die Subscriptions des alten Typs werden bei der nächsten Freigabe gelöscht. Die Pipeline schreibt danach Entitäten des neuen Typs. Clients müssen neue Subscriptions anlegen.",
-      "ngsiLdConfirm": "Entitäten bei Freigabe löschen",
-      "ngsiLdVersionTitle": "Subscriptions des Entitätstyps löschen?",
-      "ngsiLdVersionDescription": "Diese Änderung setzt eine neue Version der Datenstruktur für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Der Entitätstyp erhält damit einen neuen @context. Die Subscriptions des Entitätstyps werden bei der nächsten Freigabe gelöscht, weil ihr @context nicht mehr besteht. Clients müssen neue Subscriptions anlegen. Ihre Entitäten bleiben erhalten.",
-      "ngsiLdVersionConfirm": "Subscriptions bei Freigabe löschen"
-    },
-    "dataSinkNodeRemoval": {
-      "title": "Datenspeicher entfernen?",
-      "description": "Daten, Layer oder APIs dieses Datensatzes können von diesem Datenspeicher abhängen. Sie können beim Speichern gelöscht werden.",
-      "confirm": "Entfernen"
-    },
-    "removalConfirm": {
-      "title": "Datenspeicher löschen?",
-      "description": "Die aus den Pipelines entfernten Datenspeicher werden beim Speichern gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
-      "confirm": "Speichern und löschen"
-    },
     "header": {
       "loadFailed": "Es konnten nicht alle Daten geladen werden. Das Bearbeiten der Pipelines ist daher nicht möglich. Bitte versuchen Sie es später erneut.",
       "saveAll": "Alle speichern",
@@ -2014,11 +1976,8 @@
       "saveFailed": "Speichern fehlgeschlagen: {names}",
       "saveSuccess": "Pipeline \"{name}\" erfolgreich gespeichert",
       "datasourceScopeViolation": "\"{name}\" kann nicht gespeichert werden: Eine oder mehrere Datenquellen sind für diesen Datenpool nicht erlaubt.",
-      "tableNameConflict": "{names} kann nicht gespeichert werden: Ein Geo-Persistenz-Tabellenname wird bereits von einem anderen Datenspeicher dieses Datensatzes verwendet.",
       "ngsiLdEntityTypeVersionConflict": "{names} kann nicht gespeichert werden: Ein anderer NGSI-LD-Datenspeicher dieses Datensatzes verwendet den Entitätstyp {entityTypes} mit einer anderen Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden.",
       "ngsiLdEntityTypeCoreTerm": "{names} kann nicht gespeichert werden: Der Entitätstyp {entityTypes} ist ein reservierter NGSI-LD-Begriff. Wähle einen anderen Entitätstyp.",
-      "dataSinkInUseError": "{names} kann nicht gespeichert werden: Ein Datenspeicher wird noch von mindestens einem Layer verwendet.",
-      "unconfirmedDataLossError": "{names} kann nicht gespeichert werden: Die Änderung verwirft gespeicherte Daten.",
       "missingDataStructureUrn": "{names} kann nicht gespeichert werden: Der Geo-Persistenz-Knoten ist nicht valide. Weise ihm seine Datenstruktur neu zu oder lösche ihn und lege ihn neu an.",
       "notDraftError": "Der Datensatz muss im Entwurfsstatus sein, um Änderungen vorzunehmen.",
       "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
@@ -2154,10 +2113,7 @@
       "entityType": "Entitätstyp",
       "entityTypePlaceholder": "z. B. WeatherObserved",
       "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
-      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen.",
-      "shareStorageHint": "Die Pipeline \"{pipeline}\" schreibt diesen Entitätstyp in einen NGSI-LD-Speicher. Diese Pipeline kann in denselben Speicher schreiben. Die Entitäten erhalten dann die Attribute beider Pipelines.",
-      "shareStorage": "In diesen Speicher schreiben",
-      "sharedStorageHint": "Pipeline {pipelines} schreibt ebenfalls in diesen Speicher. Eine Änderung hier gilt für alle diese Pipelines."
+      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen."
     }
   },
   "datastructureEditor": {

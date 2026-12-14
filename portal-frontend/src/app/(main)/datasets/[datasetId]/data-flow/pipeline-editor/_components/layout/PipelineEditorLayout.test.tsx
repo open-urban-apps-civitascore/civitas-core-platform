@@ -1,15 +1,11 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NextIntlClientProvider } from 'next-intl'
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest'
 
 import { useGetDataset } from '@/app/services/api/datasets/clientRequests'
-import {
-  useCreateDataSink,
-  useDeleteDataSink,
-  useGetDataSinks,
-  useUpdateDataSink,
-} from '@/app/services/api/datasets/datasinks/clientRequests'
+import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
 import { useGetDatasources } from '@/app/services/api/datasources/clientRequests'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { useCreateMapping, useDeleteMapping, useUpdateMapping } from '@/app/services/api/mappings/clientRequests'
@@ -22,14 +18,17 @@ import {
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
 import messages from '@/messages/de.json'
 import {
+  FROST_SINK_URN,
   frostNode,
   geoPersistenceNode,
   passthroughPipeline,
+  POSTGIS_SINK_URN,
   savablePipeline,
   savedAs,
-  TARGET_STRUCTURE_URN,
 } from '@/test-support/pipelineFixtures'
 import { PERMISSION_NAMES, type PermissionName } from '@/types/currentUser'
+import { type DataSink, DATASINK_STATUS, DATASINK_TYPES, type DataSinkType } from '@/types/datasinks'
+import { latestUrnOf } from '@/utils/coreUrn'
 
 import type { CorePipelineNode, PipelinePayload } from '../../_types/pipeline'
 import { PipelineEditorWrapper } from './PipelineEditorWrapper'
@@ -60,16 +59,10 @@ vi.mock('@/app/services/api/pipelines/clientRequests', () => ({
   useDeletePipeline: vi.fn(),
 }))
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useCreateDataSink: vi.fn(),
-  useUpdateDataSink: vi.fn(),
-  useDeleteDataSink: vi.fn(),
   useGetDataSinks: vi.fn(),
 }))
 vi.mock('@/app/services/api/datasets/layers/clientRequests', () => ({
   useGetLayers: () => ({ data: { data: [] }, isLoadingError: false }),
-}))
-vi.mock('@/hooks/use-data-sink-removal-state', () => ({
-  useDataSinkRemovalState: () => ({ removalState: { dataSinks: [], layers: [], apis: [] }, isLoadingError: false }),
 }))
 vi.mock('@/app/services/api/mappings/clientRequests', () => ({
   useCreateMapping: vi.fn(),
@@ -77,13 +70,33 @@ vi.mock('@/app/services/api/mappings/clientRequests', () => ({
   useDeleteMapping: vi.fn(),
 }))
 
-const CREATED_SINK_URN = 'urn:core:platform:civitas:datasink:common:67bd068f-4fda-81dc-ba34-7fc85bf1b7f6:1.0.0'
-
 const mutation = (mutateAsync = vi.fn().mockResolvedValue({ data: {} })) =>
   ({ mutate: vi.fn(), mutateAsync, isPending: false }) as never
 
+// A sink node references the Dataset's Data storage of its type; provide one active storage per type
+// so the saved pipelines validate. The same storages feed the loaded-pipeline fixture, so the saved
+// CORE model matches the reloaded one.
+const storageOfType = (type: DataSinkType, id: string, configurationUrn: string): DataSink => ({
+  id,
+  dataSetId: 'dataset-1',
+  name: type,
+  pipelineIds: [],
+  dataSinkType: type,
+  status: DATASINK_STATUS.PROVISIONED,
+  inUseByPipeline: false,
+  inUseByLayer: false,
+  configuration: { tables: [], entityTypes: [] },
+  configurationUrn,
+  createdAt: '2026-01-01T00:00:00',
+  modifiedAt: '2026-01-01T00:00:00',
+})
+
+const STORAGES: DataSink[] = [
+  storageOfType(DATASINK_TYPES.FROST, 'frost-guid-1', FROST_SINK_URN),
+  storageOfType(DATASINK_TYPES.POSTGIS, 'sink-guid-1', POSTGIS_SINK_URN),
+]
+
 let updatePipeline: Mock
-let createDataSink: Mock
 
 const READ_PERMISSIONS: PermissionName[] = [
   PERMISSION_NAMES.DATASET_READ,
@@ -112,7 +125,6 @@ const mockCurrentUserWith = (permissions: PermissionName[]) => {
 beforeEach(() => {
   vi.clearAllMocks()
   updatePipeline = vi.fn().mockResolvedValue({ data: {} })
-  createDataSink = vi.fn().mockResolvedValue({ data: { id: 'created-sink-guid', configurationUrn: CREATED_SINK_URN } })
 
   mockCurrentUserWith(EDIT_PERMISSIONS)
 
@@ -135,13 +147,10 @@ beforeEach(() => {
   vi.mocked(useUpdatePipeline).mockReturnValue(mutation(updatePipeline))
   vi.mocked(useCreatePipeline).mockReturnValue(mutation())
   vi.mocked(useDeletePipeline).mockReturnValue(mutation())
-  vi.mocked(useCreateDataSink).mockReturnValue(mutation(createDataSink))
-  vi.mocked(useUpdateDataSink).mockReturnValue(mutation())
-  vi.mocked(useDeleteDataSink).mockReturnValue(mutation())
   vi.mocked(useCreateMapping).mockReturnValue(mutation())
   vi.mocked(useUpdateMapping).mockReturnValue(mutation())
   vi.mocked(useDeleteMapping).mockReturnValue(mutation())
-  vi.mocked(useGetDataSinks).mockReturnValue({ data: { data: [] }, isLoading: false } as unknown as ReturnType<
+  vi.mocked(useGetDataSinks).mockReturnValue({ data: { data: STORAGES }, isLoading: false } as unknown as ReturnType<
     typeof useGetDataSinks
   >)
 })
@@ -152,13 +161,15 @@ const sinks = [
 ] as const
 
 const editor = () => (
-  <NextIntlClientProvider locale="de" messages={messages}>
-    <PipelineEditorWrapper />
-  </NextIntlClientProvider>
+  <QueryClientProvider client={new QueryClient()}>
+    <NextIntlClientProvider locale="de" messages={messages}>
+      <PipelineEditorWrapper />
+    </NextIntlClientProvider>
+  </QueryClientProvider>
 )
 
 const loadPipeline = (sink: ReturnType<typeof frostNode>, build = savablePipeline) => {
-  const response = savedAs(build(sink))
+  const response = savedAs(build(sink), STORAGES)
   vi.mocked(useGetPipelines).mockReturnValue({
     data: { data: [response] },
     isLoading: false,
@@ -219,29 +230,16 @@ describe('saving from the Pipeline editor', () => {
     expect(data.model.nodes.map(node => node.kind)).toEqual(['start', 'cron', 'source', 'sink', 'end'])
   })
 
-  const newSinks = [
-    [
-      'FROST',
-      frostNode({ data: { entityId: undefined, configurationUrn: undefined } }),
-      { dataSinkType: 'FROST', configuration: { port: 'Things', element: TARGET_STRUCTURE_URN } },
-    ],
-    [
-      'PostGIS',
-      geoPersistenceNode({ data: { entityId: undefined, configurationUrn: undefined } }),
-      { dataSinkType: 'POSTGIS', configuration: { tableName: 'my_table', element: TARGET_STRUCTURE_URN } },
-    ],
-  ] as const
-
-  it.each(newSinks)('creates the new %s sink and references it by the returned URN', async (_label, sink, payload) => {
+  it.each(sinks)('references the Dataset storage of the %s sink node by its URN and id', async (label, sink) => {
     loadPipeline(sink)
 
     await editCronAndSave()
 
+    const sinkType = label === 'FROST' ? DATASINK_TYPES.FROST : DATASINK_TYPES.POSTGIS
+    const storage = STORAGES.find(s => s.dataSinkType === sinkType)!
     const { data, nodeById } = await savedPipeline()
-    expect(createDataSink).toHaveBeenCalledTimes(1)
-    expect(createDataSink).toHaveBeenCalledWith({ datasetId: 'dataset-1', data: payload })
-    expect(nodeById(sink.id)).toMatchObject({ sinkRef: CREATED_SINK_URN })
-    expect(data.dataSinkIds).toEqual(['created-sink-guid'])
+    expect(nodeById(sink.id)).toMatchObject({ sinkRef: latestUrnOf(storage.configurationUrn!) })
+    expect(data.dataSinkIds).toEqual([storage.id])
   })
 })
 

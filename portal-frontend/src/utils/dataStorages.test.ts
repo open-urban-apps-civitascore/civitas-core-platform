@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  type DataSink,
+  DATASINK_STATUS,
+  DATASINK_TYPES,
+  type DataSinkStatus,
+  type DataSinkTable,
+} from '@/types/datasinks'
+import { activeDataSinkOfType, activeTablesOf, dataSinkOfType, isActiveDataSink, tableOfId } from '@/utils/dataStorages'
+
+const table = (id: string, status: DataSinkStatus = DATASINK_STATUS.PROVISIONED): DataSinkTable => ({
+  id,
+  dataSetId: 'dataset-1',
+  dataSinkId: 'storage-1',
+  name: `Test Table ${id}`,
+  element: 'urn:core:platform:civitas:datastructure:common:00000000-0000-0000-0000-000000000000:1.0.0',
+  status,
+  inUseByLayer: false,
+  createdAt: '2026-01-01T00:00:00',
+  modifiedAt: '2026-01-01T00:00:00',
+})
+
+const storage = (
+  overrides: Partial<DataSink> & Pick<DataSink, 'dataSinkType'> & { tables?: DataSinkTable[] },
+): DataSink => ({
+  id: 'storage-1',
+  dataSetId: 'dataset-1',
+  name: 'Test Storage 1',
+  pipelineIds: [],
+  status: DATASINK_STATUS.PROVISIONED,
+  inUseByPipeline: false,
+  inUseByLayer: false,
+  configuration: { tables: overrides.tables ?? [], entityTypes: [] },
+  createdAt: '2026-01-01T00:00:00',
+  modifiedAt: '2026-01-01T00:00:00',
+  ...overrides,
+})
+
+describe('isActiveDataSink', () => {
+  it.each([DATASINK_STATUS.CONFIGURED, DATASINK_STATUS.PROVISIONED])('is active while the status is %s', status => {
+    expect(isActiveDataSink(storage({ dataSinkType: DATASINK_TYPES.POSTGIS, status }))).toBe(true)
+  })
+
+  it('is not active while scheduled for deletion', () => {
+    expect(
+      isActiveDataSink(
+        storage({ dataSinkType: DATASINK_TYPES.POSTGIS, status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }),
+      ),
+    ).toBe(false)
+  })
+})
+
+describe('dataSinkOfType', () => {
+  const frost = storage({ id: 'frost', dataSinkType: DATASINK_TYPES.FROST })
+  const postgis = storage({ id: 'postgis', dataSinkType: DATASINK_TYPES.POSTGIS })
+
+  it('returns the storage of the type', () => {
+    expect(dataSinkOfType([frost, postgis], DATASINK_TYPES.POSTGIS)).toBe(postgis)
+  })
+
+  it('returns a storage of the type that is scheduled for deletion', () => {
+    const doomed = storage({ dataSinkType: DATASINK_TYPES.NGSI_LD, status: DATASINK_STATUS.SCHEDULED_FOR_DELETION })
+    expect(dataSinkOfType([frost, doomed], DATASINK_TYPES.NGSI_LD)).toBe(doomed)
+  })
+
+  it('returns undefined when no storage of the type exists', () => {
+    expect(dataSinkOfType([frost], DATASINK_TYPES.NGSI_LD)).toBeUndefined()
+  })
+})
+
+describe('activeDataSinkOfType', () => {
+  it('returns the active storage of the type', () => {
+    const postgis = storage({ dataSinkType: DATASINK_TYPES.POSTGIS })
+    expect(activeDataSinkOfType([postgis], DATASINK_TYPES.POSTGIS)).toBe(postgis)
+  })
+
+  it('returns undefined when the only storage of the type is scheduled for deletion', () => {
+    const doomed = storage({ dataSinkType: DATASINK_TYPES.POSTGIS, status: DATASINK_STATUS.SCHEDULED_FOR_DELETION })
+    expect(activeDataSinkOfType([doomed], DATASINK_TYPES.POSTGIS)).toBeUndefined()
+  })
+
+  it('returns undefined when no storage of the type exists', () => {
+    expect(activeDataSinkOfType([], DATASINK_TYPES.FROST)).toBeUndefined()
+  })
+})
+
+describe('activeTablesOf', () => {
+  it('keeps the tables that are not scheduled for deletion', () => {
+    const kept = table('t1')
+    const doomed = table('t2', DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+    expect(activeTablesOf(storage({ dataSinkType: DATASINK_TYPES.POSTGIS, tables: [kept, doomed] }))).toEqual([kept])
+  })
+
+  it('returns an empty list for an undefined storage', () => {
+    expect(activeTablesOf(undefined)).toEqual([])
+  })
+})
+
+describe('tableOfId', () => {
+  const kept = table('t1')
+  const doomed = table('t2', DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+  const postgis = storage({ dataSinkType: DATASINK_TYPES.POSTGIS, tables: [kept, doomed] })
+
+  it('finds the table by id, including one scheduled for deletion', () => {
+    expect(tableOfId(postgis, 't1')).toBe(kept)
+    expect(tableOfId(postgis, 't2')).toBe(doomed)
+  })
+
+  it('returns undefined for an unknown id or an undefined storage', () => {
+    expect(tableOfId(postgis, 'nope')).toBeUndefined()
+    expect(tableOfId(undefined, 't1')).toBeUndefined()
+  })
+})

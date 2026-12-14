@@ -13,6 +13,12 @@ import { PIPELINE_NODE_TYPES } from '../../_types/pipeline'
 import { createActivityNode } from './ActivityNode'
 import type { ValidationSeverity } from './base/BasePipelineNode'
 
+// useNodeName resolves a sink node's label through the Dataset's Data storages; the nodes under test
+// are not sink nodes, so no storage is needed.
+vi.mock('../../_hooks/use-dataset-storages', () => ({
+  useDatasetStorages: () => ({ dataSinkOfNode: () => undefined }),
+}))
+
 const MappingActivityNode = createActivityNode(PIPELINE_NODE_TYPES.Mapping)
 
 const renderNode = (label: string, severity: ValidationSeverity = 'none') => {

@@ -2,7 +2,7 @@ import proj4 from 'proj4'
 
 import { GEOJSON_REF_BASE } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import { crsOptions } from '@/const/crs'
-import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
+import { DataSink, DATASINK_TYPES, DataSinkTable } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'
 import { BoundingBox, Layer, LayerApiPayload, LayerFormData } from '@/types/layers'
 import {
@@ -59,18 +59,18 @@ export const toBoundingBoxFormData = (bbox: BoundingBox | null) => ({
 
 export const mapApiLayerToFormData = (
   layers: Layer[],
-  resolveNativeCRS: (dataSinkId: string) => string,
+  resolveNativeCRS: (tableId: string) => string,
 ): LayerFormData[] =>
   layers.map(layer => ({
     id: layer.id,
     title: layer.title,
     layerName: layer.layerName,
     description: layer.description || '',
-    dataSinkId: layer.dataSinkId,
+    tableId: layer.tableId,
     attribute: layer.attribute,
     cqlFilter: layer.cqlFilter || '',
     geometryColumnRef: layer.geometryColumnRef,
-    nativeCRS: resolveNativeCRS(layer.dataSinkId),
+    nativeCRS: resolveNativeCRS(layer.tableId),
     crs: layer.crs,
     nativeBoundingBox: toBoundingBoxFormData(layer.nativeBoundingBox),
     latLonBoundingBox: toBoundingBoxFormData(layer.latLonBoundingBox),
@@ -159,13 +159,13 @@ const findNativeCRS = (schema?: SchemaObject): string => {
   return ''
 }
 
-export const getNativeCRSFromDataSink = (
-  dataSinkId: string,
-  postgisDataSinks: DataSink[],
+export const getNativeCRSFromTable = (
+  tableId: string,
+  tables: DataSinkTable[],
   postgisDatastructures: DatastructureVersion[],
 ): string => {
-  const dataSink = postgisDataSinks.find(d => d.id === dataSinkId)
-  const datastructure = postgisDatastructures.find(d => d.id === dataSink?.configuration.dataStructureVersion.id)
+  const table = tables.find(t => t.id === tableId)
+  const datastructure = postgisDatastructures.find(d => d.id === table?.dataStructureVersion?.id)
   return findNativeCRS(datastructure?.model as SchemaObject | undefined)
 }
 

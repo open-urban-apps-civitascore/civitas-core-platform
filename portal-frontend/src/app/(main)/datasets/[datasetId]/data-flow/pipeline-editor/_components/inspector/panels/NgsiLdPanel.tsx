@@ -37,8 +37,7 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
   const tStatus = useTranslations('common.status')
   const { datasetId } = useParams<{ datasetId: string }>()
   const { canReadDatastructures } = useDatasetPermissionsById(datasetId)
-  const { selectedNode, pipelineWithOtherNgsiLdVersion, ngsiLdStorageToShare, pipelinesSharingNgsiLdStorage } =
-    useActivePipeline()
+  const { selectedNode, pipelineWithOtherNgsiLdVersion } = useActivePipeline()
   const messageIdPrefix = useId()
   const entityTypeInvalidId = `${messageIdPrefix}-entity-type-invalid`
   const entityTypeConflictId = `${messageIdPrefix}-entity-type-conflict`
@@ -51,9 +50,6 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
   // Several Data storages can have the same entity type, but only with one data structure version.
   const conflictingPipeline =
     selectedNode && !hasInvalidEntityType ? pipelineWithOtherNgsiLdVersion(selectedNode.id, entityType, data) : null
-  // Several pipelines can write into one NGSI-LD Data storage.
-  const storageToShare = selectedNode && !hasInvalidEntityType ? ngsiLdStorageToShare(selectedNode.id) : null
-  const sharingPipelines = pipelinesSharingNgsiLdStorage(data.entityId)
 
   const {
     name: dataStructureName,
@@ -142,27 +138,6 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
         {conflictingPipeline !== null && (
           <p id={entityTypeConflictId} className="text-xs text-destructive">
             {t('validation.messages.ngsiLdEntityTypeVersionConflict', { entityType, pipeline: conflictingPipeline })}
-          </p>
-        )}
-        {storageToShare !== null && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">
-              {t('ngsiLdPanel.shareStorageHint', { pipeline: storageToShare.pipelineName })}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onUpdate(storageToShare.fields)}
-              disabled={isLocked}
-            >
-              {t('ngsiLdPanel.shareStorage')}
-            </Button>
-          </div>
-        )}
-        {sharingPipelines.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {t('ngsiLdPanel.sharedStorageHint', { pipelines: sharingPipelines.map(name => `"${name}"`).join(', ') })}
           </p>
         )}
       </div>

@@ -28,7 +28,7 @@ describe('createSessionFromBackendDTO', () => {
   })
 
   it('exports the same CORE model when saved again', () => {
-    expect(buildPipelinePayload(reloaded()).model).toEqual(buildPipelinePayload(source).model)
+    expect(buildPipelinePayload(reloaded(), []).model).toEqual(buildPipelinePayload(source, []).model)
   })
 
   it('removes a stored selection from nodes and edges', () => {

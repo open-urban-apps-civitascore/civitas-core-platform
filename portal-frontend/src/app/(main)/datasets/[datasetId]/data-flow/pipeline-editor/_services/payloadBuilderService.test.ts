@@ -4,29 +4,45 @@ import { CONTRACT_URIS, contractErrors, type ContractKind } from '@/test-support
 import {
   everyNodeTypePipeline,
   type FixtureNode,
+  FROST_SINK_URN,
   mappingNode as mappingFixture,
   pipeline,
+  POSTGIS_SINK_URN,
 } from '@/test-support/pipelineFixtures'
-import { DATASINK_TYPES, type DataSinkPayload } from '@/types/datasinks'
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkType } from '@/types/datasinks'
+import { latestUrnOf } from '@/utils/coreUrn'
 
 import type { Pipeline } from '../_types/pipeline'
 import {
-  buildDataSinkPayloads,
   buildMappingArtifacts,
+  buildPipelineModel,
   buildPipelinePayload,
-  createDataSinkSnapshot,
   createMappingSnapshot,
-  dataSinkChangeKind,
-  DataSinkDocumentValidationError,
-  type DataSinkSnapshot,
   getRemovedMappingUrns,
   hasMappingChanged,
-  isDataSinkSavedInSnapshots,
   MappingDocumentValidationError,
-  MissingDataStructureUrnError,
   PipelineModelValidationError,
   updateNodeData,
 } from './payloadBuilderService'
+
+// ============================================================================
+// Data storage fixtures — the sink nodes resolve their `sinkRef` from these (one storage per type).
+// ============================================================================
+
+const storageOfType = (type: DataSinkType, id: string, configurationUrn?: string): DataSink => ({
+  id,
+  dataSetId: 'dataset-1',
+  name: type,
+  pipelineIds: [],
+  dataSinkType: type,
+  status: DATASINK_STATUS.PROVISIONED,
+  inUseByPipeline: false,
+  inUseByLayer: false,
+  configuration: { tables: [], entityTypes: [] },
+  configurationUrn,
+  createdAt: '2026-01-01T00:00:00',
+  modifiedAt: '2026-01-01T00:00:00',
+})
 
 /**
  * Pins the FROST sink payload derivation — the seam that lets the deploy engine resolve the
@@ -52,11 +68,13 @@ const mappingNode = (id: string, targetUrn?: string): FixtureNode => ({
   },
 })
 
-const frostPayload = (p: Pipeline) =>
-  buildDataSinkPayloads(p).find(entry => entry.payload.dataSinkType === 'FROST')?.payload
+const FROST_STORAGE = storageOfType(DATASINK_TYPES.FROST, 'frost-guid-1', FROST_SINK_URN)
 
-describe('buildDataSinkPayloads — FROST target structure reference', () => {
-  // The FROST sink's `element` is validated against the CORE datasink schema before send, so the
+const frostSinkNode = (p: Pipeline, dataSinks: DataSink[] = [FROST_STORAGE]) =>
+  buildPipelineModel(p, dataSinks).nodes.find(node => node.id === 'frost-1')
+
+describe('buildPipelineModel — FROST sink node references', () => {
+  // The FROST sink node's `element` is validated against the CORE pipeline schema before send, so the
   // mapping target must be a real versioned CORE :datastructure: URN (not a placeholder).
   const DSV_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
   const DSV_UPSTREAM_URN = 'urn:core:platform:civitas:datastructure:common:88df0945-4249-8fb0-9c7c-42f7a0c37129:1.0.0'
@@ -64,23 +82,28 @@ describe('buildDataSinkPayloads — FROST target structure reference', () => {
 
   it('references the final mapping target of a mapped pipeline', () => {
     const p = pipeline([mappingNode('map-1', DSV_URN), frostNode], [{ source: 'map-1', target: 'frost-1' }])
-    expect(frostPayload(p)?.configuration).toEqual({ element: DSV_URN })
+    expect(frostSinkNode(p)?.element).toBe(DSV_URN)
+  })
+
+  it('resolves the sinkRef to the latest configuration of the FROST storage', () => {
+    const p = pipeline([mappingNode('map-1', DSV_URN), frostNode], [{ source: 'map-1', target: 'frost-1' }])
+    expect(frostSinkNode(p)?.sinkRef).toBe(latestUrnOf(FROST_SINK_URN))
   })
 
   it('sends the selected port with the target structure', () => {
     const ported: FixtureNode = { ...frostNode, data: { ...frostNode.data, port: 'Observations' } }
     const p = pipeline([mappingNode('map-1', DSV_URN), ported], [{ source: 'map-1', target: 'frost-1' }])
-    expect(frostPayload(p)?.configuration).toEqual({ port: 'Observations', element: DSV_URN })
+    expect(frostSinkNode(p)).toMatchObject({ port: 'Observations', element: DSV_URN })
   })
 
-  it('sends an empty configuration for a passthrough pipeline (no mapping)', () => {
+  it('carries no element for a passthrough pipeline (no mapping)', () => {
     const source: FixtureNode = {
       id: 'src-1',
       type: 'dataSource',
       data: { label: 'MQTT', configured: true, entityType: 'datasource', entityId: 'ds-1' },
     }
     const p = pipeline([source, frostNode], [{ source: 'src-1', target: 'frost-1' }])
-    expect(frostPayload(p)?.configuration).toEqual({})
+    expect(frostSinkNode(p)?.element).toBeUndefined()
   })
 
   it('picks the nearest mapping of a chain (the one whose target the sink consumes)', () => {
@@ -91,7 +114,7 @@ describe('buildDataSinkPayloads — FROST target structure reference', () => {
         { source: 'map-2', target: 'frost-1' },
       ],
     )
-    expect(frostPayload(p)?.configuration).toEqual({ element: DSV_FINAL_URN })
+    expect(frostSinkNode(p)?.element).toBe(DSV_FINAL_URN)
   })
 
   it('terminates on a cyclic graph', () => {
@@ -102,68 +125,47 @@ describe('buildDataSinkPayloads — FROST target structure reference', () => {
         { source: 'frost-1', target: 'map-1' },
       ],
     )
-    expect(frostPayload(p)?.configuration).toEqual({ element: DSV_URN })
+    expect(frostSinkNode(p)?.element).toBe(DSV_URN)
   })
 
-  it('sends an empty configuration when the mapping has no target version yet', () => {
+  it('carries no element when the mapping has no target version yet', () => {
     // The deploy then fails loudly on the engine side; the editor validation forces a re-save
     // before this state can be released.
     const p = pipeline([mappingNode('map-1'), frostNode], [{ source: 'map-1', target: 'frost-1' }])
-    expect(frostPayload(p)?.configuration).toEqual({})
+    expect(frostSinkNode(p)?.element).toBeUndefined()
   })
 })
 
-describe('buildDataSinkPayloads — PostGIS configuration', () => {
-  const postgisNode: FixtureNode = {
+describe('buildPipelineModel — PostGIS sink node references', () => {
+  const POSTGIS_STORAGE = storageOfType(DATASINK_TYPES.POSTGIS, 'sink-guid-1', POSTGIS_SINK_URN)
+
+  const postgisNode = (tableId?: string): FixtureNode => ({
     id: 'postgis-1',
     type: 'geoPersistence',
-    data: {
-      label: 'PostGIS',
-      configured: true,
-      entityType: 'persistence',
-      entityId: 'sink-guid-1',
-      dataStructureVersionId: 'dsv-1',
-      tableName: 'my_table',
-    },
-  }
-
-  const NODE_URN = 'urn:core:platform:civitas:datastructure:common:dc29f6f0-2d65-8f3e-9abb-7c5071436148:1.0.0'
-  const OTHER_NODE_URN = 'urn:core:platform:civitas:datastructure:common:dc29f6f0-2d65-8f3e-9abb-7c5071436148:2.0.0'
-  const MAPPING_TARGET_URN = 'urn:core:platform:civitas:datastructure:common:ae5de07c-5ce2-8186-833e-9806abf0dc4b:1.0.0'
-
-  const postgisNodeWithUrn = (dataStructureUrn: string): FixtureNode => ({
-    ...postgisNode,
-    data: { ...postgisNode.data, dataStructureUrn },
+    data: { label: 'PostGIS', configured: true, entityType: 'persistence', ...(tableId ? { tableId } : {}) },
   })
 
-  const postgisPayload = (p: Pipeline) =>
-    buildDataSinkPayloads(p).find(entry => entry.payload.dataSinkType === DATASINK_TYPES.POSTGIS)?.payload
+  const postgisSinkNode = (p: Pipeline, dataSinks: DataSink[] = [POSTGIS_STORAGE]) =>
+    buildPipelineModel(p, dataSinks).nodes.find(node => node.id === 'postgis-1')
 
-  it('sends the node data structure as element when no mapping precedes the sink', () => {
-    const p = pipeline([postgisNodeWithUrn(NODE_URN)], [])
-    expect(postgisPayload(p)?.configuration).toEqual({ tableName: 'my_table', element: NODE_URN })
+  it('references the chosen table of the storage', () => {
+    const p = pipeline([postgisNode('table-1')], [])
+    expect(postgisSinkNode(p)).toMatchObject({ tableId: 'table-1' })
   })
 
-  it('sends the node data structure as element when a mapping precedes the sink', () => {
-    const p = pipeline(
-      [mappingNode('map-1', MAPPING_TARGET_URN), postgisNodeWithUrn(NODE_URN)],
-      [{ source: 'map-1', target: 'postgis-1' }],
-    )
-    expect(postgisPayload(p)?.configuration).toEqual({ tableName: 'my_table', element: NODE_URN })
+  it('resolves the sinkRef to the latest configuration of the PostGIS storage', () => {
+    const p = pipeline([postgisNode('table-1')], [])
+    expect(postgisSinkNode(p)?.sinkRef).toBe(latestUrnOf(POSTGIS_SINK_URN))
   })
 
-  it('rejects a node without a stored data structure URN even when a mapping precedes the sink', () => {
-    const p = pipeline(
-      [mappingNode('map-1', MAPPING_TARGET_URN), postgisNode],
-      [{ source: 'map-1', target: 'postgis-1' }],
-    )
-    expect(() => buildDataSinkPayloads(p)).toThrow(MissingDataStructureUrnError)
+  it('carries no tableId before a table is chosen', () => {
+    const p = pipeline([postgisNode()], [])
+    expect(postgisSinkNode(p)?.tableId).toBeUndefined()
   })
 
-  it('classifies a version change on a saved sink without mapping as a table rebuild', () => {
-    const snapshot = createDataSinkSnapshot(pipeline([postgisNodeWithUrn(NODE_URN)], []))
-    const [{ payload }] = buildDataSinkPayloads(pipeline([postgisNodeWithUrn(OTHER_NODE_URN)], []))
-    expect(dataSinkChangeKind('postgis-1', payload, snapshot)).toBe('table')
+  it('carries no sinkRef while the Dataset has no PostGIS storage', () => {
+    const p = pipeline([postgisNode('table-1')], [])
+    expect(postgisSinkNode(p, [])?.sinkRef).toBeUndefined()
   })
 })
 
@@ -210,6 +212,11 @@ const cronNode: FixtureNode = {
 }
 
 describe('buildPipelinePayload — clean CORE Pipeline document', () => {
+  // The PostGIS sink node resolves its sinkRef and dataSinkIds from the Dataset's Geospatial storage.
+  // The storage id differs from the node's stale `entityId` ('sink-guid-1'), so a regression that read
+  // the node instead of the storage would be caught.
+  const POSTGIS_STORAGE = storageOfType(DATASINK_TYPES.POSTGIS, 'postgis-storage-guid', SINK_URN)
+
   it('emits URN-native nodes keyed by kind (no React-Flow type/data)', () => {
     const p = pipeline(
       [startNode, sourceNode(DS_URN), mappingRefNode(MAPPING_URN), sinkNode(SINK_URN), endNode],
@@ -221,7 +228,7 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
       ],
     )
 
-    const { model } = buildPipelinePayload(p)
+    const { model } = buildPipelinePayload(p, [POSTGIS_STORAGE])
 
     expect(model.nodes.map(n => n.kind)).toEqual(['start', 'source', 'mapping', 'sink', 'end'])
     // No React-Flow specifics leak into the CORE model.
@@ -234,12 +241,12 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
     expect(src).toMatchObject({ kind: 'source', 'x-ui-position': { x: 10, y: 20 } })
     expect(src).not.toHaveProperty('sinkRef')
 
-    expect(model.nodes.find(n => n.id === 'sink-1')).toMatchObject({ kind: 'sink', sinkRef: SINK_URN })
+    expect(model.nodes.find(n => n.id === 'sink-1')).toMatchObject({ kind: 'sink', sinkRef: latestUrnOf(SINK_URN) })
     expect(model.nodes.find(n => n.id === 'map-1')).toMatchObject({ kind: 'mapping', mappingRef: MAPPING_URN })
   })
 
   it('names the data source by its latest configuration, so the pipeline follows later edits', () => {
-    const { model } = buildPipelinePayload(pipeline([sourceNode(DS_URN)], []))
+    const { model } = buildPipelinePayload(pipeline([sourceNode(DS_URN)], []), [])
     expect(model.nodes.find(n => n.id === 'src-1')?.sourceRef).toBe(
       'urn:core:platform:civitas:datasource:common:56c71886-6233-8eb0-9033-d69d254841d1:latest',
     )
@@ -247,12 +254,12 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
 
   it('maps cron nodes to a cron kind carrying the cron expression', () => {
     const p = pipeline([cronNode, sourceNode(DS_URN)], [{ source: 'cron-1', target: 'src-1' }])
-    const { model } = buildPipelinePayload(p)
+    const { model } = buildPipelinePayload(p, [])
     expect(model.nodes.find(n => n.id === 'cron-1')).toMatchObject({ kind: 'cron', cronExpression: '0 0 * * *' })
   })
 
   it('maps every editor node type onto its CORE kind, both sink types included', () => {
-    const { model } = buildPipelinePayload(everyNodeTypePipeline())
+    const { model } = buildPipelinePayload(everyNodeTypePipeline(), [])
     expect(model.nodes.map(n => [n.id, n.kind])).toEqual([
       ['start-1', 'start'],
       ['cron-1', 'cron'],
@@ -266,13 +273,13 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
 
   it('emits CORE edges (id/source/target + optional label) mirroring the graph', () => {
     const p = pipeline([sourceNode(DS_URN), sinkNode(SINK_URN)], [{ source: 'src-1', target: 'sink-1', label: 'data' }])
-    const { model } = buildPipelinePayload(p)
+    const { model } = buildPipelinePayload(p, [])
     expect(model.edges).toEqual([{ id: 'e-0', source: 'src-1', target: 'sink-1', label: 'data' }])
   })
 
   it('omits a ref when the node is unconfigured (draft pipeline stays valid)', () => {
     const p = pipeline([sourceNode(undefined), sinkNode(undefined)], [])
-    const { model } = buildPipelinePayload(p)
+    const { model } = buildPipelinePayload(p, [])
     expect(model.nodes.find(n => n.id === 'src-1')).not.toHaveProperty('sourceRef')
     expect(model.nodes.find(n => n.id === 'sink-1')).not.toHaveProperty('sinkRef')
   })
@@ -287,7 +294,7 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
         entityMetadata: { connector: 'HTTP' },
       },
     }
-    const { model } = buildPipelinePayload(pipeline([httpSource], []))
+    const { model } = buildPipelinePayload(pipeline([httpSource], []), [])
     expect(model.nodes.find(n => n.id === 'src-1')).toMatchObject({
       kind: 'source',
       apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa',
@@ -300,22 +307,40 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
       ...source,
       data: { ...source.data, apiCallId: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa', entityMetadata: { connector: 'SQL' } },
     }
-    const { model } = buildPipelinePayload(pipeline([sqlSource], []))
+    const { model } = buildPipelinePayload(pipeline([sqlSource], []), [])
     expect(model.nodes.find(n => n.id === 'src-1')).not.toHaveProperty('apiCallId')
   })
 
   it('keeps styles as the full React-Flow graph and preserves FK id lists', () => {
     const p = pipeline([sourceNode(DS_URN), sinkNode(SINK_URN)], [{ source: 'src-1', target: 'sink-1' }])
-    const payload = buildPipelinePayload(p)
+    const payload = buildPipelinePayload(p, [POSTGIS_STORAGE])
 
     // styles round-trips the RF graph unchanged (LOAD path hydrates from styles).
     expect(payload.styles.nodes).toEqual(p.nodes)
     expect(payload.styles.edges).toEqual(p.edges)
     expect(payload.styles.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
 
-    // FK wiring ids (portal GUIDs) are still sent.
+    // FK wiring ids (portal GUIDs) are still sent. The sink id is the storage's, not the node's stale
+    // `entityId` ('sink-guid-1').
     expect(payload.dataSourceIds).toEqual(['ds-guid-1'])
-    expect(payload.dataSinkIds).toEqual(['sink-guid-1'])
+    expect(payload.dataSinkIds).toEqual(['postgis-storage-guid'])
+  })
+
+  it('lists a shared storage once when two sink nodes of the same type reference it', () => {
+    const p = pipeline([sinkNode(SINK_URN), { ...sinkNode(SINK_URN), id: 'sink-2' }], [])
+    const payload = buildPipelinePayload(p, [POSTGIS_STORAGE])
+    expect(payload.dataSinkIds).toEqual(['postgis-storage-guid'])
+  })
+
+  it('takes sinkRef and dataSinkIds from the current storage even when the node carries a stale entityId', () => {
+    // A sink node saved before the storage rework still carries an `entityId` pointing at an old
+    // DataSink; the payload must resolve the reference through the Dataset's current storage of that
+    // type, never through the node's stale id.
+    const base = sinkNode(SINK_URN)
+    const migrated: FixtureNode = { ...base, data: { ...base.data, entityId: 'old-datasink-guid' } }
+    const payload = buildPipelinePayload(pipeline([migrated], []), [POSTGIS_STORAGE])
+    expect(payload.model.nodes.find(n => n.id === 'sink-1')).toMatchObject({ sinkRef: latestUrnOf(SINK_URN) })
+    expect(payload.dataSinkIds).toEqual(['postgis-storage-guid'])
   })
 
   it('writes nodes and edges without selection into styles', () => {
@@ -326,7 +351,7 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
       edges: p.edges.map(edge => ({ ...edge, selected: true })),
     }
 
-    const payload = buildPipelinePayload(selected)
+    const payload = buildPipelinePayload(selected, [])
 
     expect(payload.styles.nodes).toEqual(p.nodes)
     expect(payload.styles.edges).toEqual(p.edges)
@@ -338,7 +363,7 @@ describe('buildPipelinePayload — clean CORE Pipeline document', () => {
   it('validates the CORE model and throws on an unknown node kind', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     const bogus = { id: 'x-1', type: 'bogus', data: { label: 'X' } } as unknown as FixtureNode
-    expect(() => buildPipelinePayload(pipeline([bogus], []))).toThrow(PipelineModelValidationError)
+    expect(() => buildPipelinePayload(pipeline([bogus], []), [])).toThrow(PipelineModelValidationError)
     consoleError.mockRestore()
   })
 })
@@ -511,63 +536,6 @@ describe('getRemovedMappingUrns', () => {
   })
 })
 
-const postgisPayload = (tableName: string, element: string): DataSinkPayload => ({
-  dataSinkType: DATASINK_TYPES.POSTGIS,
-  configuration: { tableName, element },
-})
-
-const ngsiLdPayload = (entityType: string, element: string): DataSinkPayload => ({
-  dataSinkType: DATASINK_TYPES.NGSI_LD,
-  configuration: { entityType, element },
-})
-
-const snapshotFor = (payload: DataSinkPayload, entityId: string | null): DataSinkSnapshot => ({
-  'node-1': { entityId, configJson: JSON.stringify(payload) },
-})
-
-describe('dataSinkChangeKind', () => {
-  it.each([
-    ['a table rebuild for a changed tableName', postgisPayload('t', 'v1'), postgisPayload('new', 'v1'), 'table'],
-    ['a table rebuild for a changed element', postgisPayload('t', 'v1'), postgisPayload('t', 'v2'), 'table'],
-    ['no change for an unchanged sink', postgisPayload('t', 'v1'), postgisPayload('t', 'v1'), 'none'],
-    [
-      'a new entity type',
-      ngsiLdPayload('WeatherObserved', 'v1'),
-      ngsiLdPayload('TrafficFlowObserved', 'v1'),
-      'ngsiLdEntityType',
-    ],
-    [
-      'a new entity type and version',
-      ngsiLdPayload('WeatherObserved', 'v1'),
-      ngsiLdPayload('TrafficFlowObserved', 'v2'),
-      'ngsiLdEntityType',
-    ],
-    [
-      'a new version only',
-      ngsiLdPayload('WeatherObserved', 'v1'),
-      ngsiLdPayload('WeatherObserved', 'v2'),
-      'ngsiLdVersion',
-    ],
-    [
-      'no change for an unchanged NGSI_LD sink',
-      ngsiLdPayload('WeatherObserved', 'v1'),
-      ngsiLdPayload('WeatherObserved', 'v1'),
-      'none',
-    ],
-  ] as const)('classifies %s', (_, previous, payload, kind) => {
-    expect(dataSinkChangeKind('node-1', payload, snapshotFor(previous, 'sink-1'))).toBe(kind)
-  })
-
-  it('classifies a new sink as no change', () => {
-    expect(dataSinkChangeKind('node-1', ngsiLdPayload('WeatherObserved', 'v1'), {})).toBe('none')
-  })
-
-  it('classifies a sink whose snapshot entry has no entityId as no change', () => {
-    const snapshot = snapshotFor(postgisPayload('old', 'v1'), null)
-    expect(dataSinkChangeKind('node-1', postgisPayload('new', 'v1'), snapshot)).toBe('none')
-  })
-})
-
 // ============================================================================
 // CORE-IR conformance — AC 1, create half
 // ============================================================================
@@ -587,13 +555,11 @@ describe('CORE-IR conformance of the artifacts sent to Model Forge', () => {
     ...document,
   })
 
-  // The backend derives connectionType from dataSinkType; buildDataSinkPayloads validates that same
-  // projection internally without returning it.
-  const sinkDocument = (payload: DataSinkPayload) =>
-    stamped('datasink', SINK_URN, { connectionType: payload.dataSinkType.toLowerCase(), ...payload.configuration })
-
-  const sinkPayloadOf = (p: Pipeline, type: string) =>
-    buildDataSinkPayloads(p).find(entry => entry.payload.dataSinkType === type)!.payload
+  // The sink nodes resolve their sinkRef from these storages (one per type).
+  const STORAGES = [
+    storageOfType(DATASINK_TYPES.POSTGIS, 'sink-guid-1', SINK_URN),
+    storageOfType(DATASINK_TYPES.FROST, 'frost-guid-1', FROST_SINK_URN),
+  ]
 
   const postgisNode: FixtureNode = {
     id: 'sink-1',
@@ -624,7 +590,7 @@ describe('CORE-IR conformance of the artifacts sent to Model Forge', () => {
   }
 
   it('a Pipeline covering every node kind, with a copy-only mapping, satisfies the published pipeline contract', () => {
-    const model = buildPipelinePayload(everyNodeTypePipeline()).model
+    const model = buildPipelinePayload(everyNodeTypePipeline(), STORAGES).model
     expect(contractErrors('pipeline', stamped('pipeline', PIPELINE_URN, model))).toEqual([])
   })
 
@@ -638,7 +604,9 @@ describe('CORE-IR conformance of the artifacts sent to Model Forge', () => {
         { source: 'sink-1', target: 'end-1' },
       ],
     )
-    expect(contractErrors('pipeline', stamped('pipeline', PIPELINE_URN, buildPipelinePayload(p).model))).toEqual([])
+    expect(
+      contractErrors('pipeline', stamped('pipeline', PIPELINE_URN, buildPipelinePayload(p, STORAGES).model)),
+    ).toEqual([])
   })
 
   it('a Pipeline without a mapping node satisfies the published pipeline contract', () => {
@@ -651,20 +619,9 @@ describe('CORE-IR conformance of the artifacts sent to Model Forge', () => {
         { source: 'sink-1', target: 'end-1' },
       ],
     )
-    expect(contractErrors('pipeline', stamped('pipeline', PIPELINE_URN, buildPipelinePayload(p).model))).toEqual([])
-  })
-
-  // Both sink types, each with and without an upstream mapping
-  const sinkCases: [string, FixtureNode, FixtureNode, string][] = [
-    ['copy-only mapped PostGIS', configuredMapping, postgisNode, DATASINK_TYPES.POSTGIS],
-    ['copy-only mapped FROST', configuredMapping, frostNode, DATASINK_TYPES.FROST],
-    ['passthrough PostGIS', sourceNode(DS_URN), postgisNode, DATASINK_TYPES.POSTGIS],
-    ['passthrough FROST', sourceNode(DS_URN), frostNode, DATASINK_TYPES.FROST],
-  ]
-
-  it.each(sinkCases)('a %s sink satisfies the published datasink contract', (_label, upstream, sink, sinkType) => {
-    const p = pipeline([upstream, sink], [{ source: upstream.id, target: sink.id }])
-    expect(contractErrors('datasink', sinkDocument(sinkPayloadOf(p, sinkType)))).toEqual([])
+    expect(
+      contractErrors('pipeline', stamped('pipeline', PIPELINE_URN, buildPipelinePayload(p, STORAGES).model)),
+    ).toEqual([])
   })
 
   it('a Mapping document with a single copy field satisfies the published mapping contract', () => {
@@ -723,12 +680,12 @@ describe('the Mapping reference the Pipeline carries', () => {
   }
 
   it('names the Mapping by its versioned URN', () => {
-    const { model } = buildPipelinePayload(afterMappingSave())
+    const { model } = buildPipelinePayload(afterMappingSave(), [])
     expect(model.nodes.find(n => n.id === 'map-1')).toMatchObject({ mappingRef: VERSIONED })
   })
 
   it('leaves the logical URN out of the CORE model', () => {
-    const { model } = buildPipelinePayload(afterMappingSave())
+    const { model } = buildPipelinePayload(afterMappingSave(), [])
     const node = model.nodes.find(n => n.id === 'map-1')
     expect(node).not.toHaveProperty('mappingLogicalUrn')
     expect(node).toEqual({
@@ -741,9 +698,10 @@ describe('the Mapping reference the Pipeline carries', () => {
   })
 })
 
-describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
+describe('buildPipelineModel — NGSI-LD sink nodes', () => {
   const ELEMENT_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
-  const SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
+  const NGSI_SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
+  const NGSI_STORAGE = storageOfType(DATASINK_TYPES.NGSI_LD, 'sink-guid-1', NGSI_SINK_URN)
 
   const ngsiLdNode = (data: Record<string, unknown> = {}): FixtureNode => ({
     id: 'ngsi-1',
@@ -753,7 +711,6 @@ describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
       configured: true,
       entityType: 'ngsiLd',
       entityId: 'sink-guid-1',
-      configurationUrn: SINK_URN,
       dataStructureVersionId: 'ds-1/v-1',
       dataStructureUrn: ELEMENT_URN,
       ngsiLdEntityType: 'WeatherObserved',
@@ -761,65 +718,17 @@ describe('buildDataSinkPayloads — NGSI-LD sinks', () => {
     },
   })
 
-  it('builds the NGSI_LD payload with element and entity type', () => {
-    const [entry] = buildDataSinkPayloads(pipeline([ngsiLdNode()], []))
-    expect(entry).toEqual({
-      nodeId: 'ngsi-1',
-      entityId: 'sink-guid-1',
-      payload: {
-        dataSinkType: DATASINK_TYPES.NGSI_LD,
-        configuration: {
-          element: ELEMENT_URN,
-          entityType: 'WeatherObserved',
-        },
-      },
-    })
-  })
-
-  it('does not send an allowlist of an old node: the allowlist is a setting of the named API (R-49)', () => {
-    const [entry] = buildDataSinkPayloads(
-      pipeline([ngsiLdNode({ notificationAllowlist: ['https://*.example.org/'] })], []),
-    )
-    expect(entry.payload.configuration).toEqual({ element: ELEMENT_URN, entityType: 'WeatherObserved' })
-  })
-
-  it('builds no payload before a data structure is selected', () => {
-    const p = pipeline([ngsiLdNode({ dataStructureVersionId: undefined, dataStructureUrn: undefined })], [])
-    expect(buildDataSinkPayloads(p)).toEqual([])
-  })
-
-  it('throws for a selected version without URN', () => {
-    const p = pipeline([ngsiLdNode({ dataStructureUrn: undefined })], [])
-    expect(() => buildDataSinkPayloads(p)).toThrow(MissingDataStructureUrnError)
-  })
-
-  it('rejects an entity type the CORE schema does not allow', () => {
-    const p = pipeline([ngsiLdNode({ ngsiLdEntityType: 'not valid' })], [])
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(() => buildDataSinkPayloads(p)).toThrow(DataSinkDocumentValidationError)
-  })
-
-  it('emits NGSI-LD nodes as sink nodes with their sinkRef and wires their ids', () => {
-    const payload = buildPipelinePayload(pipeline([ngsiLdNode()], []))
-    expect(payload.model.nodes.map(node => [node.id, node.kind, node.sinkRef])).toEqual([['ngsi-1', 'sink', SINK_URN]])
+  // Commit 1 writes only the sinkRef for an NGSI-LD node; its entityTypeId comes with Commit 5.
+  it('emits NGSI-LD nodes as sink nodes with the sinkRef of the NGSI-LD storage and wires their ids', () => {
+    const payload = buildPipelinePayload(pipeline([ngsiLdNode()], []), [NGSI_STORAGE])
+    expect(payload.model.nodes.map(node => [node.id, node.kind, node.sinkRef])).toEqual([
+      ['ngsi-1', 'sink', latestUrnOf(NGSI_SINK_URN)],
+    ])
     expect(payload.dataSinkIds).toEqual(['sink-guid-1'])
   })
-})
 
-describe('data sinks that several pipelines write into (E10)', () => {
-  const ngsiLdPayload: DataSinkPayload = {
-    dataSinkType: DATASINK_TYPES.NGSI_LD,
-    configuration: { element: 'urn:element:1.0.0', entityType: 'WeatherObserved' },
-  }
-  const snapshot: DataSinkSnapshot = {
-    'ngsi-1': { entityId: 'sink-1', configJson: JSON.stringify(ngsiLdPayload) },
-    'ngsi-2': { entityId: null, configJson: '{}' },
-  }
-
-  it('finds a data sink that another pipeline saved with the same configuration', () => {
-    expect(isDataSinkSavedInSnapshots('sink-1', ngsiLdPayload, [snapshot])).toBe(true)
-    const changed = { ...ngsiLdPayload, configuration: { ...ngsiLdPayload.configuration, entityType: 'Other' } }
-    expect(isDataSinkSavedInSnapshots('sink-1', changed as DataSinkPayload, [snapshot])).toBe(false)
-    expect(isDataSinkSavedInSnapshots('sink-2', ngsiLdPayload, [snapshot])).toBe(false)
+  it('carries no sinkRef while the Dataset has no NGSI-LD storage', () => {
+    const model = buildPipelineModel(pipeline([ngsiLdNode()], []), [])
+    expect(model.nodes.find(node => node.id === 'ngsi-1')?.sinkRef).toBeUndefined()
   })
 })

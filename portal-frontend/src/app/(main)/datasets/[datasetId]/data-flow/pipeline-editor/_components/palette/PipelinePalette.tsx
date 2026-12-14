@@ -19,6 +19,7 @@ import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { PIPELINE_NODE_DEFS, type PipelineNodeDef } from '../../_config/nodeRegistry'
 import { NODE_CATEGORY_ORDER, type NodeCategory } from '../../_constants/nodeCategories'
 import { LAYOUT_DIMENSIONS } from '../../_constants/pipelineStyles'
+import { useDatasetStorages } from '../../_hooks/use-dataset-storages'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 
 // ============================================================================
@@ -62,6 +63,7 @@ export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = ''
   const t = useTranslations('pipelineEditor')
   const { isReadOnly } = useReadOnly()
   const { isNgsiLdEnabled } = usePlatformFeatures()
+  const { activeDataSinkOfType } = useDatasetStorages()
   const categories = useMemo(() => paletteCategories(isNgsiLdEnabled), [isNgsiLdEnabled])
 
   // Track expanded state for each category (all expanded by default)
@@ -88,28 +90,46 @@ export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = ''
 
       {/* Categories */}
       <div className="flex-1 overflow-y-auto">
-        {categories.map(category => (
-          <PaletteCategory
-            key={category.id}
-            isCollapsible
-            label={t(`categories.${category.id}`)}
-            isExpanded={expandedCategories[category.id] ?? true}
-            onToggle={() => toggleCategory(category.id)}
-          >
-            <div className="space-y-1">
-              {category.defs.map(def => (
-                <PaletteItem
-                  key={def.type}
-                  type={def.type}
-                  label={t(`paletteItems.${def.paletteKey}`)}
-                  icon={def.icon}
-                  description={t(`paletteItems.${def.paletteKey}Desc`)}
-                  isDisabled={isReadOnly}
-                />
-              ))}
-            </div>
-          </PaletteCategory>
-        ))}
+        {categories.map(category => {
+          // A sink node is offered only while an active Data storage of its type exists; its label is
+          // the storage name and its description is the storage type name.
+          const items = category.defs
+            .map(def => {
+              const storage = def.dataSinkType ? activeDataSinkOfType(def.dataSinkType) : undefined
+              if (def.dataSinkType && !storage) return null
+              return {
+                def,
+                label: storage ? storage.name : t(`paletteItems.${def.paletteKey}`),
+                description: def.dataSinkType
+                  ? t(`paletteItems.${def.paletteKey}`)
+                  : t(`paletteItems.${def.paletteKey}Desc` as Parameters<typeof t>[0]),
+              }
+            })
+            .filter((item): item is { def: PipelineNodeDef; label: string; description: string } => item !== null)
+          if (items.length === 0) return null
+          return (
+            <PaletteCategory
+              key={category.id}
+              isCollapsible
+              label={t(`categories.${category.id}`)}
+              isExpanded={expandedCategories[category.id] ?? true}
+              onToggle={() => toggleCategory(category.id)}
+            >
+              <div className="space-y-1">
+                {items.map(({ def, label, description }) => (
+                  <PaletteItem
+                    key={def.type}
+                    type={def.type}
+                    label={label}
+                    icon={def.icon}
+                    description={description}
+                    isDisabled={isReadOnly}
+                  />
+                ))}
+              </div>
+            </PaletteCategory>
+          )
+        })}
       </div>
     </div>
   )

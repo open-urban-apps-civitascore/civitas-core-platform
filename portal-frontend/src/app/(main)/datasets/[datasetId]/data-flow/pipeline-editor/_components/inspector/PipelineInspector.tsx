@@ -10,7 +10,6 @@
  *
  */
 
-import { Link, Lock } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useCallback } from 'react'
 
@@ -23,7 +22,6 @@ import { useNodeName } from '../../_hooks/use-node-name'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import type { PipelineNodeData } from '../../_types/nodes'
 import { InspectorHeader } from './components/InspectorHeader'
-import { InspectorNotice } from './components/InspectorNotice'
 import { ValidationPanel } from './validation'
 
 // ============================================================================
@@ -41,29 +39,18 @@ interface PipelineInspectorProps {
 export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className = '' }) => {
   const t = useTranslations('pipelineEditor')
   const nodeNameOf = useNodeName()
-  const {
-    pipeline,
-    selectedNode,
-    selectedEdge,
-    updateNode,
-    shouldShowValidationPanel,
-    validationResult,
-    getSinkLockReason,
-  } = useActivePipeline()
+  const { pipeline, selectedNode, selectedEdge, updateNode, shouldShowValidationPanel, validationResult } =
+    useActivePipeline()
   const { isReadOnly } = useReadOnly()
-
-  const lockReason = selectedNode ? getSinkLockReason(selectedNode) : null
-  // An inUseByLayer sink stays editable; only its data structure is frozen, handled in its panel.
-  const isProvisioned = lockReason === 'provisioned'
 
   const handleNodeUpdate = useCallback(
     (data: Partial<PipelineNodeData>) => {
-      if (isReadOnly || isProvisioned) return
+      if (isReadOnly) return
       if (selectedNode) {
         updateNode(selectedNode.id, data)
       }
     },
-    [isReadOnly, isProvisioned, selectedNode, updateNode],
+    [isReadOnly, selectedNode, updateNode],
   )
 
   const nodeName = (nodeId: string): string => {
@@ -81,28 +68,9 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className 
     if (!def) return null
 
     const { InspectorPanel, isPanelReadonly } = def
-    const isLocked = !isPanelReadonly && (isReadOnly || isProvisioned)
+    const isLocked = !isPanelReadonly && isReadOnly
 
-    return (
-      <>
-        {lockReason === 'provisioned' && !isReadOnly && (
-          <InspectorNotice
-            icon={Lock}
-            variant="card"
-            title={t('sink.locked.provisioned.title')}
-            description={t('sink.locked.provisioned.description')}
-          />
-        )}
-        {lockReason && lockReason !== 'provisioned' && (
-          <InspectorNotice
-            icon={Link}
-            title={t(`sink.locked.${lockReason}.title`)}
-            tooltip={t(`sink.locked.${lockReason}.tooltip`)}
-          />
-        )}
-        <InspectorPanel data={selectedNode.data} onUpdate={handleNodeUpdate} isLocked={isLocked} />
-      </>
-    )
+    return <InspectorPanel data={selectedNode.data} onUpdate={handleNodeUpdate} isLocked={isLocked} />
   }
 
   const shellWidthProps = {

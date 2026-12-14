@@ -1,5 +1,4 @@
 import { isNgsiLdNodeData, type NgsiLdNodeData } from '../_types/nodes'
-import type { Pipeline, PipelineNode } from '../_types/pipeline'
 import type { PipelineSession } from '../_types/session'
 
 /** Mirrors the `entityType` pattern of the NGSI_LD sink schema. */
@@ -244,8 +243,6 @@ export const isSameDataStructureVersion = (a: NgsiLdDataStructureVersion, b: Ngs
 /** A use of an NGSI-LD entity type by an NGSI-LD storage node in another place of the dataset. */
 export interface NgsiLdEntityTypeUsage extends NgsiLdDataStructureVersion {
   pipelineName: string
-  /** The saved Data storage the node writes into; absent for a node that is not saved yet. */
-  dataSinkId?: string
 }
 
 /** Entity type → the uses of it. */
@@ -268,7 +265,6 @@ const ngsiLdUsages = (sessions: readonly PipelineSession[]): NgsiLdUsage[] =>
               nodeId: node.id,
               pipelineName: session.pipeline.name || session.name,
               entityType: node.data.ngsiLdEntityType,
-              dataSinkId: node.data.entityId,
               dataStructureVersionId: node.data.dataStructureVersionId,
               dataStructureUrn: node.data.dataStructureUrn,
               data: node.data,
@@ -292,10 +288,10 @@ export const ngsiLdEntityTypeUsagesOutsideSession = (
   const usages: Record<string, NgsiLdEntityTypeUsage[]> = {}
   for (const usage of ngsiLdUsages(sessions)) {
     if (usage.sessionId === sessionId) continue
-    const { pipelineName, dataSinkId, dataStructureVersionId, dataStructureUrn } = usage
+    const { pipelineName, dataStructureVersionId, dataStructureUrn } = usage
     usages[usage.entityType] = [
       ...(usages[usage.entityType] ?? []),
-      { pipelineName, dataSinkId, dataStructureVersionId, dataStructureUrn },
+      { pipelineName, dataStructureVersionId, dataStructureUrn },
     ]
   }
   return usages
@@ -311,85 +307,6 @@ export const ngsiLdEntityTypeVersionConflictOutsideNode = (
   if (entityType === '') return null
   const usages = ngsiLdUsages(sessions).filter(usage => usage.nodeId !== nodeId && usage.entityType === entityType)
   return conflictingNgsiLdUsage(usages, version)?.pipelineName ?? null
-}
-
-/** The fields of a node that describe its Data storage */
-export type NgsiLdStorageFields = Pick<
-  NgsiLdNodeData,
-  'entityId' | 'configurationUrn' | 'dataStructureVersionId' | 'dataStructureUrn' | 'ngsiLdEntityType' | 'configured'
->
-
-export const ngsiLdStorageFields = (data: NgsiLdNodeData): NgsiLdStorageFields => ({
-  entityId: data.entityId,
-  configurationUrn: data.configurationUrn,
-  dataStructureVersionId: data.dataStructureVersionId,
-  dataStructureUrn: data.dataStructureUrn,
-  ngsiLdEntityType: data.ngsiLdEntityType,
-  configured: data.configured,
-})
-
-/** A saved NGSI-LD Data storage of another pipeline that a new node can write into as well. */
-export interface SharableNgsiLdStorage {
-  pipelineName: string
-  fields: NgsiLdStorageFields
-}
-
-// Only a node without its own saved Data storage can use it
-export const sharableNgsiLdStorage = (
-  sessions: readonly PipelineSession[],
-  sessionId: string | null,
-  node: { id: string; data: NgsiLdNodeData },
-): SharableNgsiLdStorage | null => {
-  const { entityId, ngsiLdEntityType } = node.data
-  if (entityId || ngsiLdEntityType === '') return null
-  const usage = ngsiLdUsages(sessions).find(
-    candidate =>
-      candidate.sessionId !== sessionId && candidate.entityType === ngsiLdEntityType && !!candidate.dataSinkId,
-  )
-  return usage ? { pipelineName: usage.pipelineName, fields: ngsiLdStorageFields(usage.data) } : null
-}
-
-export const isNgsiLdStorageChange = (updates: Record<string, unknown>): boolean =>
-  ['dataStructureVersionId', 'dataStructureUrn', 'ngsiLdEntityType'].some(key => key in updates)
-
-/** The names of the other pipelines that write into this saved NGSI-LD Data storage. */
-export const pipelinesSharingNgsiLdStorage = (
-  sessions: readonly PipelineSession[],
-  sessionId: string | null,
-  dataSinkId: string | undefined,
-): string[] => {
-  if (!dataSinkId) return []
-  const sharing = ngsiLdUsages(sessions).filter(
-    usage => usage.sessionId !== sessionId && usage.dataSinkId === dataSinkId,
-  )
-  return [...new Set(sharing.map(usage => usage.pipelineName))]
-}
-
-export const ngsiLdStorageConfigurationUrn = (
-  pipelines: readonly Pipeline[],
-  dataSinkId: string,
-): string | undefined => {
-  for (const pipeline of pipelines) {
-    for (const node of pipeline.nodes) {
-      if (isNgsiLdNodeData(node.data) && node.data.entityId === dataSinkId && node.data.configurationUrn) {
-        return node.data.configurationUrn
-      }
-    }
-  }
-  return undefined
-}
-
-// Gives the same pipeline object when no node changes
-export const withSharedNgsiLdStorage = (pipeline: Pipeline, fields: NgsiLdStorageFields): Pipeline => {
-  const fieldsJson = JSON.stringify(fields)
-  let hasChanged = false
-  const nodes = pipeline.nodes.map(node => {
-    if (!isNgsiLdNodeData(node.data) || node.data.entityId !== fields.entityId) return node
-    if (JSON.stringify(ngsiLdStorageFields(node.data)) === fieldsJson) return node
-    hasChanged = true
-    return { ...node, data: { ...node.data, ...fields } } as PipelineNode
-  })
-  return hasChanged ? { ...pipeline, nodes } : pipeline
 }
 
 /** An NGSI-LD storage node is configured with a data structure and a valid entity type. */

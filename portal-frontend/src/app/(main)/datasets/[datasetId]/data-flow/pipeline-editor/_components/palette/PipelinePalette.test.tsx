@@ -12,6 +12,20 @@ vi.mock('@/hooks/use-platform-features', () => ({
   usePlatformFeatures: vi.fn(),
 }))
 
+// A sink node is offered only while an active Data storage of its type exists, and the node's label
+// is that storage's name. Provide one storage per type so every sink node is offered.
+const storageNames: Record<string, string> = {
+  FROST: 'Mein Sensordaten-Speicher',
+  POSTGIS: 'Mein Geodaten-Speicher',
+  NGSI_LD: 'Mein NGSI-Speicher',
+}
+
+vi.mock('../../_hooks/use-dataset-storages', () => ({
+  useDatasetStorages: () => ({
+    activeDataSinkOfType: (type: string) => (storageNames[type] ? { name: storageNames[type] } : undefined),
+  }),
+}))
+
 const renderPalette = () =>
   render(
     <NextIntlClientProvider locale="de" messages={messages}>
@@ -43,7 +57,7 @@ describe('PipelinePalette', () => {
       Trigger: ['Geplanter Trigger'],
       Quellen: ['Datenquelle'],
       Transformation: ['Mapping'],
-      Speicher: ['Sensordaten-Speicher', 'Geodaten-Speicher', 'NGSI-LD-Speicher'],
+      Speicher: ['Mein Sensordaten-Speicher', 'Mein Geodaten-Speicher', 'Mein NGSI-Speicher'],
     })
   })
 
@@ -51,6 +65,6 @@ describe('PipelinePalette', () => {
     vi.mocked(usePlatformFeatures).mockReturnValue({ isNgsiLdEnabled: false })
     renderPalette()
 
-    expect(visibleItemsByCategory().Speicher).toEqual(['Sensordaten-Speicher', 'Geodaten-Speicher'])
+    expect(visibleItemsByCategory().Speicher).toEqual(['Mein Sensordaten-Speicher', 'Mein Geodaten-Speicher'])
   })
 })

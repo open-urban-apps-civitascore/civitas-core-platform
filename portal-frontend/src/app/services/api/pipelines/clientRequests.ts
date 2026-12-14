@@ -10,13 +10,9 @@ import { apiRequest, type ApiServiceResponse } from '@/app/services/api/request/
 const API_REQUEST_HEADER = 'x-api-request'
 const PIPELINES_QUERY_KEY = 'pipelines'
 
-type UpdatePipelineInput = { pipelineId: string; data: PipelinePayload; isDataLossConfirmed?: boolean }
+type UpdatePipelineInput = { pipelineId: string; data: PipelinePayload }
 
-type DeletePipelineInput = { pipelineId: string; isDataLossConfirmed?: boolean }
-
-/** Query params that confirm the deletion of stored data; undefined when not confirmed. */
-const confirmDataLossParams = (isDataLossConfirmed = false): URLSearchParams | undefined =>
-  isDataLossConfirmed ? new URLSearchParams({ confirmDataLoss: 'true' }) : undefined
+type DeletePipelineInput = { pipelineId: string }
 
 /** A removal can delete Data sinks, Layers and APIs (the Dataset's namedApis) besides the Pipeline. */
 const invalidateRemovalQueries = (queryClient: QueryClient, datasetId: string) => {
@@ -77,12 +73,11 @@ export const useUpdatePipeline = (datasetId: string) => {
   const queryClient = useQueryClient()
 
   return useMutation<ApiServiceResponse<PipelineOutputDTO>, unknown, UpdatePipelineInput>({
-    mutationFn: ({ pipelineId, data, isDataLossConfirmed }) =>
+    mutationFn: ({ pipelineId, data }) =>
       apiRequest<PipelineOutputDTO>({
         method: 'PUT',
         endpoint: `/datasets/${datasetId}/pipelines/${pipelineId}`,
         headers: { [API_REQUEST_HEADER]: 'true' },
-        params: confirmDataLossParams(isDataLossConfirmed),
         data,
         errorMessage: 'An error occurred while updating the pipeline.',
       }),
@@ -104,12 +99,11 @@ export const useDeletePipeline = (datasetId: string) => {
   const queryClient = useQueryClient()
 
   return useMutation<ApiServiceResponse<void>, unknown, DeletePipelineInput>({
-    mutationFn: ({ pipelineId, isDataLossConfirmed }) =>
+    mutationFn: ({ pipelineId }) =>
       apiRequest<void>({
         method: 'DELETE',
         endpoint: `/datasets/${datasetId}/pipelines/${pipelineId}`,
         headers: { [API_REQUEST_HEADER]: 'true' },
-        params: confirmDataLossParams(isDataLossConfirmed),
         errorMessage: 'An error occurred while deleting the pipeline.',
       }),
     onSuccess: () => {

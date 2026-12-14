@@ -25,7 +25,7 @@ export const BoundingBoxPayloadSchema = z.object({
 })
 
 const LayerBaseSchema = z.object({
-  dataSinkId: z.uuid(),
+  tableId: z.uuid(),
   layerName: z.string(),
   title: z.string(),
   description: z.string().optional(),
@@ -99,7 +99,7 @@ export const LayerFormSchema = z
       )
       .optional()
       .or(z.literal('')),
-    dataSinkId: z.string().min(1, 'common.errors.required' satisfies MessageKey),
+    tableId: z.string().min(1, 'common.errors.required' satisfies MessageKey),
     attribute: z.array(z.string()).min(1, 'common.errors.required' satisfies MessageKey),
     cqlFilter: z
       .string()

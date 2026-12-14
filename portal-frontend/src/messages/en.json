@@ -159,11 +159,6 @@
       "select": "Select file",
       "noFile": "No file selected",
       "unreadable": "The file cannot be read. Select it again."
-    },
-    "removalConfirmModal": {
-      "layers": "The following Layers will be deleted as well:",
-      "apis": "The following APIs will be deleted as well:",
-      "storedData": "The stored data will be deleted as well."
     }
   },
   "languages": {
@@ -353,8 +348,7 @@
             },
             "messages": {
               "deleteSuccess": "Pipeline has been successfully deleted.",
-              "deleteError": "An error occurred while deleting the pipeline. Please try again.",
-              "deleteUnavailable": "Not all data of this Dataset could be loaded. Pipelines can therefore not be deleted. Please try again later."
+              "deleteError": "An error occurred while deleting the pipeline. Please try again."
             }
           },
           "apis": {
@@ -1616,6 +1610,9 @@
       }
     }
   },
+  "dataStructurePicker": {
+    "open": "Open Data structure"
+  },
   "datastructures": {
     "title": "Overview: Data structures",
     "subtitle": "All Data sources available in our tenant.",
@@ -1741,7 +1738,7 @@
       "frostStorage": "Sensor Data storage",
       "geoPersistence": "Geospatial Data storage",
       "mapping": "Mapping",
-      "ngsiLd": "NGSI-LD Storage"
+      "ngsiLd": "NGSI Data storage"
     },
     "palette": {
       "title": "Nodes"
@@ -1763,13 +1760,10 @@
       "cron": "Scheduled Trigger",
       "cronDesc": "Run pipeline on schedule",
       "frostServer": "Sensor Data storage",
-      "frostServerDesc": "For SensorThings API",
       "geoPersistence": "Geospatial Data storage",
-      "geoPersistenceDesc": "For WFS/WMS API",
       "mapping": "Mapping",
       "mappingDesc": "Map Data structures",
-      "ngsiLd": "NGSI-LD Storage",
-      "ngsiLdDesc": "For NGSI-LD API"
+      "ngsiLd": "NGSI Data storage"
     },
     "controlPanel": {
       "entryPoint": "Pipeline Entry Point",
@@ -1816,18 +1810,6 @@
         "confirm": "Select"
       }
     },
-    "sink": {
-      "locked": {
-        "provisioned": {
-          "title": "Provisioned",
-          "description": "This Data storage has been provisioned and can no longer be edited."
-        },
-        "inUseByLayer": {
-          "title": "In use",
-          "tooltip": "This Data storage is used by API layers. To edit it, the layer assignments must be removed first."
-        }
-      }
-    },
     "frostPanel": {
       "details": "Details",
       "serverUrl": "Server URL",
@@ -1872,13 +1854,13 @@
     },
     "geoPersistencePanel": {
       "title": "Geospatial Data storage",
-      "tableName": "Table Name",
-      "tableNamePlaceholder": "Enter table name...",
-      "tableNameInvalid": "Only letters (a–z, A–Z), digits and underscores are allowed. The first character must be a letter or an underscore.",
+      "table": "Table",
+      "tablePlaceholder": "Select table",
+      "tableHint": "The Pipeline writes into this table. Several Pipelines can use the same table.",
       "dataStructureVersion": "Data structure version",
       "importDataStructure": "Import Data structure",
       "changeDataStructure": "Change Data structure",
-      "details": "Details",
+      "details": "Data structure details",
       "dataStructureName": "Data structure",
       "versionNumber": "Version",
       "anonymousDataStructure": "Anonymous Data structure",
@@ -1924,7 +1906,8 @@
         "invalidCronExpression": "{label} has an invalid cron expression. Must be 6-field NiFi syntax.",
         "orphanNode": "{label} is not connected to any other node",
         "minimumFunctionalNodes": "Pipeline must have at least one functional node between Start and End",
-        "duplicateTableName": "The table name \"{tableName}\" is already used in pipeline \"{pipeline}\"",
+        "dataStorageUnavailable": "The Data storage of this node is no longer available.",
+        "tableUnavailable": "The selected table is no longer available.",
         "cronMqttIncompatible": "A CRON trigger cannot be used with an MQTT Data source. Use a pull source (SQL or HTTP) instead.",
         "cronSourceConnectorUnknown": "Could not verify the source connector; a CRON trigger only works with a pull source (SQL or HTTP), not MQTT.",
         "sourceRequiresCron": "{label} needs a CRON trigger. Connect a CRON node to this Data source.",
@@ -1983,27 +1966,6 @@
       "discardConfirmTitle": "Discard Pipeline?",
       "discardConfirmDescription": "Are you sure you want to discard this pipeline? This action cannot be undone."
     },
-    "dataLoss": {
-      "title": "Discard stored data and rebuild it?",
-      "description": "The change of {count, plural, one {the Data storage} other {the Data storages}} {storages} discards all stored data for this Dataset. The data will be recreated the next time the pipeline runs. All previously stored data will be permanently lost.",
-      "confirm": "Discard stored data",
-      "ngsiLdTitle": "Delete the entities and subscriptions of the old type?",
-      "ngsiLdDescription": "This change sets a new entity type for {count, plural, one {the NGSI-LD Data storage} other {the NGSI-LD Data storages}} {storages}. The entities and the subscriptions of the old type are deleted at the next release. The Pipeline then writes entities of the new type. Clients must create new subscriptions.",
-      "ngsiLdConfirm": "Delete entities at release",
-      "ngsiLdVersionTitle": "Delete the subscriptions of the entity type?",
-      "ngsiLdVersionDescription": "This change sets a new Data structure version for {count, plural, one {the NGSI-LD Data storage} other {the NGSI-LD Data storages}} {storages}. The entity type gets a new @context. The subscriptions of the entity type are deleted at the next release, because their @context no longer exists. Clients must create new subscriptions. Their entities stay.",
-      "ngsiLdVersionConfirm": "Delete subscriptions at release"
-    },
-    "dataSinkNodeRemoval": {
-      "title": "Remove Data storage?",
-      "description": "Data, Layers or APIs of this Dataset may depend on this Data storage. They can be deleted when you save.",
-      "confirm": "Remove"
-    },
-    "removalConfirm": {
-      "title": "Delete Data storage?",
-      "description": "The Data storage removed from the Pipelines will be deleted on save. This action cannot be undone.",
-      "confirm": "Save and delete"
-    },
     "header": {
       "loadFailed": "Not all data could be loaded. Therefore, the pipelines cannot be edited. Please try again later.",
       "saveAll": "Save All",
@@ -2014,11 +1976,8 @@
       "saveFailed": "Failed to save: {names}",
       "saveSuccess": "Pipeline \"{name}\" saved successfully",
       "datasourceScopeViolation": "Cannot save \"{name}\": one or more Data sources are not permitted for this Data pool.",
-      "tableNameConflict": "Cannot save {names}: a geo persistence table name is already used by another data storage of this Dataset.",
       "ngsiLdEntityTypeVersionConflict": "Cannot save {names}: another NGSI-LD Data storage of this Dataset uses the entity type {entityTypes} with another data structure version. All Data storages of one entity type must use the same data structure version.",
       "ngsiLdEntityTypeCoreTerm": "Cannot save {names}: the entity type {entityTypes} is a reserved NGSI-LD term. Choose another entity type.",
-      "dataSinkInUseError": "Cannot save {names}: a data storage is still used by at least one layer.",
-      "unconfirmedDataLossError": "Cannot save {names}: the change would discard stored data.",
       "missingDataStructureUrn": "Cannot save {names}: the geo persistence node is not valid. Assign its data structure again, or delete it and add it again.",
       "notDraftError": "The Dataset must be in draft status to make changes.",
       "sagaInFlightError": "The Dataset is currently being processed. Please try again later.",
@@ -2154,10 +2113,7 @@
       "entityType": "Entity Type",
       "entityTypePlaceholder": "e.g. WeatherObserved",
       "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
-      "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name.",
-      "shareStorageHint": "Pipeline \"{pipeline}\" writes this entity type into an NGSI-LD storage. This pipeline can write into the same storage. The entities then get the attributes of both pipelines.",
-      "shareStorage": "Write into this storage",
-      "sharedStorageHint": "Pipeline {pipelines} also writes into this storage. A change here applies to all of these pipelines."
+      "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name."
     }
   },
   "datastructureEditor": {

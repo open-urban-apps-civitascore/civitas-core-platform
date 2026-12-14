@@ -1,7 +1,6 @@
 import { isAxiosError } from 'axios'
 
 import { ConnectionTestProblem } from '@/types/connectionTest'
-import type { DataSinkRemoval } from '@/types/dataSinkRemoval'
 
 type ApiError = {
   type: string
@@ -38,12 +37,6 @@ export const isPermissionsError = (error: unknown) => problemWithStatus(error, 4
 export const isDatapoolScopeViolationError = (error: unknown) => {
   const problem = problemWithStatus(error, 422)
   return !!problem && hasErrorType(problem, 'DATASOURCE_SCOPE_VIOLATION')
-}
-
-export const isTableNameConflictError = (error: unknown) => {
-  const problem = problemWithStatus(error, 409)
-  if (!problem || !hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')) return false
-  return problem.detail.includes('tableName') && /already use[sd]/.test(problem.detail)
 }
 
 // The entity type in the message of the backend
@@ -167,30 +160,12 @@ export const isPipelineClosureInvalidError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'PIPELINE_CLOSURE_INVALID')
 }
 
-export const isUnconfirmedDataLossError = (error: unknown) => {
+export const isRemovalNotConfirmedError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'REMOVAL_NOT_CONFIRMED')
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
-
-const listOf = <T>(value: unknown, isItem: (item: Record<string, unknown>) => boolean): T[] =>
-  Array.isArray(value) ? (value.filter(item => isRecord(item) && isItem(item)) as T[]) : []
-
-/** What the backend would remove with a request it refused as unconfirmed, or null for any other error. */
-export const unconfirmedRemoval = (error: unknown): DataSinkRemoval | null => {
-  if (!isUnconfirmedDataLossError(error) || !isAxiosError(error)) return null
-  const removal: unknown = (error.response?.data as { removal?: unknown } | undefined)?.removal
-  const fields = isRecord(removal) ? removal : {}
-  return {
-    dataSinks: listOf(
-      fields.dataSinks,
-      dataSink => typeof dataSink.id === 'string' && typeof dataSink.provisioned === 'boolean',
-    ),
-    layers: listOf(fields.layers, layer => typeof layer.id === 'string' && typeof layer.layerName === 'string'),
-    apis: listOf(fields.apis, api => typeof api.id === 'string' && typeof api.name === 'string'),
-  }
-}
 
 export const isLayerNameError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)

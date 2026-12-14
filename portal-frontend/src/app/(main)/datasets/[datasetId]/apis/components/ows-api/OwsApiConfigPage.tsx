@@ -27,8 +27,9 @@ import {
   StaApiFormData,
 } from '@/types/namedApis'
 import { StyleFormData } from '@/types/styles'
+import { activeDataSinkOfType, activeTablesOf } from '@/utils/dataStorages'
 import { isNotDraftError, isResourceInUseError, isSagaInFlightError } from '@/utils/errors'
-import { getNativeCRSFromDataSink, mapApiLayerToFormData, mapApiStyleToFormData } from '@/utils/namedApis'
+import { getNativeCRSFromTable, mapApiLayerToFormData, mapApiStyleToFormData } from '@/utils/namedApis'
 
 import { useApiConfig } from '../../hooks/useApiConfig'
 import { ApiConfigTab, ApiConfigWrapper } from '../ApiConfigWrapper'
@@ -47,7 +48,7 @@ const defaultLayer: LayerFormData = {
   title: '',
   layerName: '',
   description: '',
-  dataSinkId: '',
+  tableId: '',
   attribute: [],
   cqlFilter: '',
   geometryColumnRef: '',
@@ -92,19 +93,17 @@ export const OwsApiConfigPage = ({ dataset, existingApi, testId }: OwsApiConfigP
   const { data: layersData, isPending: isLayersLoading } = useGetLayers(dataset.id)
   const { data: stylesData, isPending: isStylesLoading } = useGetStyles(dataset.id)
 
-  const postgisDataSinks = useMemo(() => {
-    const currentPipelineIds = dataset.pipelines.map(pipeline => pipeline.id)
-    return (dataSinksData?.data || []).filter(
-      dataSink =>
-        dataSink.dataSinkType === DATASINK_TYPES.POSTGIS &&
-        dataSink.pipelineIds.some(pipelineId => currentPipelineIds.includes(pipelineId)),
-    )
-  }, [dataSinksData, dataset.pipelines])
+  const postgisTables = useMemo(
+    () => activeTablesOf(activeDataSinkOfType(dataSinksData?.data || [], DATASINK_TYPES.POSTGIS)),
+    [dataSinksData],
+  )
 
-  const datastructuresToFetch = postgisDataSinks?.map(dataSink => ({
-    datastructureId: dataSink.configuration.dataStructureVersion.dataStructureId,
-    versionId: dataSink.configuration.dataStructureVersion.id,
-  }))
+  const datastructuresToFetch = postgisTables
+    .filter(table => table.dataStructureVersion)
+    .map(table => ({
+      datastructureId: table.dataStructureVersion!.dataStructureId,
+      versionId: table.dataStructureVersion!.id,
+    }))
 
   const postgisDatastructureQueries = useQueries({
     queries: datastructuresToFetch.map(({ datastructureId, versionId }) => ({
@@ -128,10 +127,10 @@ export const OwsApiConfigPage = ({ dataset, existingApi, testId }: OwsApiConfigP
 
   const layers = useMemo(
     () =>
-      mapApiLayerToFormData(layersData?.data || [], dataSinkId =>
-        getNativeCRSFromDataSink(dataSinkId, postgisDataSinks, postgisDatastructures),
+      mapApiLayerToFormData(layersData?.data || [], tableId =>
+        getNativeCRSFromTable(tableId, postgisTables, postgisDatastructures),
       ),
-    [layersData, postgisDataSinks, postgisDatastructures],
+    [layersData, postgisTables, postgisDatastructures],
   )
   const apiStyles = useMemo(() => stylesData?.data || [], [stylesData])
   const styleFormData = useMemo(() => mapApiStyleToFormData(apiStyles), [apiStyles])
@@ -292,12 +291,12 @@ export const OwsApiConfigPage = ({ dataset, existingApi, testId }: OwsApiConfigP
     setSelectedStyleIndex(remaining === 0 ? null : Math.min(selectedStyleIndex, remaining - 1))
   }
 
-  const handleTableChange = (dataSinkId: string) => {
+  const handleTableChange = (tableId: string) => {
     if (selectedLayerIndex === null) return
-    form.setValue(`layers.${selectedLayerIndex}.dataSinkId` as FieldPath<OwsApiFormData>, dataSinkId, {
+    form.setValue(`layers.${selectedLayerIndex}.tableId` as FieldPath<OwsApiFormData>, tableId, {
       shouldDirty: true,
     })
-    const nativeCRS = getNativeCRSFromDataSink(dataSinkId, postgisDataSinks, postgisDatastructures)
+    const nativeCRS = getNativeCRSFromTable(tableId, postgisTables, postgisDatastructures)
     form.setValue(`layers.${selectedLayerIndex}.nativeCRS` as FieldPath<OwsApiFormData>, nativeCRS, {
       shouldDirty: true,
     })
@@ -347,7 +346,7 @@ export const OwsApiConfigPage = ({ dataset, existingApi, testId }: OwsApiConfigP
           <LayerConfig
             form={form}
             styles={apiStyles}
-            postgisDataSinks={postgisDataSinks}
+            postgisTables={postgisTables}
             postGisDatastructures={postgisDatastructures}
             selectedLayerIndex={selectedLayerIndex}
             isReadOnly={isReadOnly}

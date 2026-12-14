@@ -14,6 +14,7 @@ import type {
   PipelineOutputDTO,
 } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_types/pipeline'
 import { PIPELINE_NODE_TYPES } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_types/pipeline'
+import type { DataSink } from '@/types/datasinks'
 
 export const DATA_SOURCE_URN = 'urn:core:platform:civitas:datasource:common:56c71886-6233-8eb0-9033-d69d254841d1:1.0.0'
 export const POSTGIS_SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
@@ -222,8 +223,8 @@ export const passthroughPipeline = (sink: FixtureNode): Pipeline =>
   )
 
 /** The response the backend returns for a saved pipeline, sent through JSON like a real one. */
-export const savedAs = (source: Pipeline): PipelineOutputDTO => {
-  const payload = buildPipelinePayload(source)
+export const savedAs = (source: Pipeline, dataSinks: DataSink[] = []): PipelineOutputDTO => {
+  const payload = buildPipelinePayload(source, dataSinks)
   return JSON.parse(
     JSON.stringify({
       id: 'backend-pipeline-1',

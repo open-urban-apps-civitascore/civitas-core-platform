@@ -28,6 +28,7 @@ import type { Messages } from 'next-intl'
 import { type ComponentType, createElement, forwardRef } from 'react'
 
 import type { MessageKeysOf } from '@/i18n/messageKeys'
+import { DATASINK_TYPES, type DataSinkType } from '@/types/datasinks'
 
 import { ControlPanel } from '../_components/inspector/panels/ControlPanel'
 import { CronPanel } from '../_components/inspector/panels/CronPanel'
@@ -76,9 +77,12 @@ export interface NodeInspectorPanelProps<D extends PipelineNodeData = PipelineNo
 // ============================================================================
 
 type PaletteItems = Messages['pipelineEditor']['paletteItems']
-type PaletteKey = {
-  [K in keyof PaletteItems & string]: `${K}Desc` extends keyof PaletteItems ? K : never
-}[keyof PaletteItems & string]
+/**
+ * A palette label key. A node's palette description is `paletteItems.{paletteKey}Desc` when that key
+ * exists; the sink nodes carry no `*Desc` key and show the Data storage type name as their
+ * description instead (see {@link PipelinePalette}), so the `*Desc` sibling is not required here.
+ */
+type PaletteKey = keyof PaletteItems & string
 
 export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> {
   /** Unique node type id (matches PIPELINE_NODE_TYPES). */
@@ -101,6 +105,12 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
    */
   paletteKey: PaletteKey
   inspectorKey: MessageKeysOf<Messages['pipelineEditor']['nodeTypes']>
+  /**
+   * The Data storage type this node writes into, for the three sink nodes. The node refers to the
+   * Dataset's storage of this type; the palette offers the node only while an active storage of the
+   * type exists, and the node name is the storage's name.
+   */
+  dataSinkType?: DataSinkType
   /** When true, only one instance per pipeline is allowed. */
   singleUse?: boolean
   /** Platform feature the palette needs to offer this node */
@@ -225,6 +235,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Database,
     paletteKey: 'frostServer',
     inspectorKey: 'frostStorage',
+    dataSinkType: DATASINK_TYPES.FROST,
     handles: { left: true, right: true },
     createDefaultData: (): FrostNodeData => ({
       label: 'Sensor Data storage',
@@ -247,16 +258,16 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Database,
     paletteKey: 'geoPersistence',
     inspectorKey: 'geoPersistence',
+    dataSinkType: DATASINK_TYPES.POSTGIS,
     handles: { left: true, right: true },
     createDefaultData: (): GeoPersistenceNodeData => ({
       label: 'Geospatial Data storage',
       configured: false,
       entityType: ENTITY_TYPES.Persistence,
-      tableName: '',
+      tableId: '',
     }),
     isData: (data): data is GeoPersistenceNodeData =>
       'entityType' in data && (data as GeoPersistenceNodeData).entityType === ENTITY_TYPES.Persistence,
-    getSublabel: data => (data as GeoPersistenceNodeData).tableName || undefined,
     InspectorPanel: GeoPersistencePanel,
   },
 
@@ -267,6 +278,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Network,
     paletteKey: 'ngsiLd',
     inspectorKey: 'ngsiLd',
+    dataSinkType: DATASINK_TYPES.NGSI_LD,
     requiresFeature: 'ngsiLd',
     handles: { left: true, right: true },
     createDefaultData: (): NgsiLdNodeData => ({

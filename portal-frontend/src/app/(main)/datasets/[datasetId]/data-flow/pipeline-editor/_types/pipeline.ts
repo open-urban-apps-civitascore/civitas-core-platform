@@ -1,6 +1,6 @@
 import type { Edge, Node, Viewport } from '@xyflow/react'
 
-import { DataSinkPayload } from '@/types/datasinks'
+import { DataSink } from '@/types/datasinks'
 
 import type { PipelineNodeData } from './nodes'
 
@@ -126,8 +126,16 @@ export interface CorePipelineNode {
   sourceRef?: string
   /** Id of the API call the source reads (HTTP source nodes). */
   apiCallId?: string
-  /** Versioned CORE URN of the referenced DataSink (sink nodes). */
+  /** Versioned CORE URN of the referenced DataSink storage (sink nodes). */
   sinkRef?: string
+  /** Id of the storage table this sink writes into (PostGIS sink nodes). */
+  tableId?: string
+  /** FROST port this sink writes (FROST sink nodes). */
+  port?: string
+  /** Versioned CORE URN of the sink's target DataStructure (FROST sink nodes). */
+  element?: string
+  /** Id of the storage entity type this sink writes into (NGSI-LD sink nodes). */
+  entityTypeId?: string
   /** Versioned CORE URN of the referenced Mapping (mapping nodes). */
   mappingRef?: string
   /** Quartz/NiFi cron expression (cron nodes). */
@@ -188,7 +196,7 @@ export interface PipelineOutputDTO {
   styles: PipelineStylesPayload
   dataSources: number[]
   apis: string[]
-  dataSinks: DataSinkPayload[]
+  dataSinks: DataSink[]
   model: object
 }
 
