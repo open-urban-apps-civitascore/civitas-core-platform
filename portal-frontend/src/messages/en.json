@@ -325,11 +325,11 @@
         },
         "dataFlow": {
           "title": "Data flow",
-          "description": "Configures how data is processed through pipelines and exposed via APIs",
+          "description": "Configures how data is processed through Pipelines, stored and exposed via APIs",
           "pipelines": {
-            "title": "Pipeline(s)",
+            "title": "Pipelines",
             "empty": "No pipeline available yet",
-            "addButton": "Add pipeline",
+            "addButton": "+ Create Pipeline",
             "unknownError": "Unknown error.",
             "pipelineError": "Pipeline error",
             "activeLabel": "Active",
@@ -351,14 +351,20 @@
               "deleteError": "An error occurred while deleting the pipeline. Please try again."
             }
           },
+          "storages": {
+            "title": "Storages & APIs",
+            "empty": "No Data storage yet",
+            "emptyHint": "Data storages can be created here or in a Pipeline.",
+            "apiOfStorage": "API of this storage",
+            "noApi": {
+              "FROST": "No API yet · The Sensor Data storage is provided through a SensorThings API.",
+              "POSTGIS": "No API yet · The Geospatial Data storage is provided through a WFS/WMS API.",
+              "NGSI_LD": "No API yet · The NGSI Data storage is provided through an NGSI-LD API."
+            },
+            "createApi": "+ Create API",
+            "apisWithoutStorage": "APIs without Data storage"
+          },
           "apis": {
-            "title": "APIs",
-            "empty": "No API available yet",
-            "addButton": "Add API",
-            "sensorThings": "SensorThings API",
-            "sensorThingsSubtitle": "Time Series Data",
-            "ows": "WFS/WMS API",
-            "owsSubtitle": "Geo Data",
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
@@ -388,9 +394,7 @@
               "subscriptionsOff": "Subscriptions: Off",
               "writesOn": "Data writes: On",
               "writesOff": "Data writes: Off"
-            },
-            "ngsiLd": "NGSI-LD API",
-            "ngsiLdSubtitle": "Context Data"
+            }
           }
         },
         "apis": {
@@ -1713,6 +1717,17 @@
     },
     "editor": {
       "newVersionTab": "Draft {version}"
+    }
+  },
+  "dataStorages": {
+    "types": {
+      "FROST": "Sensor Data storage",
+      "POSTGIS": "Geospatial Data storage",
+      "NGSI_LD": "NGSI Data storage"
+    },
+    "status": {
+      "PROVISIONED": "Provisioned",
+      "SCHEDULED_FOR_DELETION": "Scheduled for deletion"
     }
   },
   "pipelineEditor": {

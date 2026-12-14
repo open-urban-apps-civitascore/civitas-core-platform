@@ -19,21 +19,21 @@ import {
   StaApiFormData,
 } from '@/types/namedApis'
 import { Style, StyleFormData, StyleInput } from '@/types/styles'
+import { activeDataSinkOfType } from '@/utils/dataStorages'
 
 export const hasApiType = (apis: NamedApi[], apiType: ApiStandard): boolean =>
   apis.some(api => api.standard === apiType)
 
+// Each API needs no API of its standard yet and an active Data storage of the matching type. A
+// Pipeline is no longer required: a Data storage exists on its own.
 export const canCreateStaApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
-  !hasApiType(apis, API_STANDARDS.STA) &&
-  dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.FROST && dataSink.pipelineIds.length > 0)
+  !hasApiType(apis, API_STANDARDS.STA) && !!activeDataSinkOfType(dataSinks, DATASINK_TYPES.FROST)
 
 export const canCreateOwsApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
-  !hasApiType(apis, API_STANDARDS.OWS) && dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.POSTGIS)
+  !hasApiType(apis, API_STANDARDS.OWS) && !!activeDataSinkOfType(dataSinks, DATASINK_TYPES.POSTGIS)
 
-// No NGSI-LD API yet and at least one NGSI_LD sink that a pipeline writes into
 export const canCreateNgsiLdApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
-  !hasApiType(apis, API_STANDARDS.NGSI_LD) &&
-  dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD && dataSink.pipelineIds.length > 0)
+  !hasApiType(apis, API_STANDARDS.NGSI_LD) && !!activeDataSinkOfType(dataSinks, DATASINK_TYPES.NGSI_LD)
 
 /** The JSON-LD @context links of a named API (one per NGSI-LD entity type). */
 export const getContextLinks = (api: NamedApi): NamedApiLink[] =>

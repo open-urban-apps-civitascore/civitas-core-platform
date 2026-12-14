@@ -1,0 +1,115 @@
+'use client'
+
+import { Check, Database } from 'lucide-react'
+import { useTranslations } from 'next-intl'
+
+import { GuardedLink } from '@/components/guarded-link/GuardedLink'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { usePlatformFeatures } from '@/hooks/use-platform-features'
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
+import { NamedApi } from '@/types/namedApis'
+import { API_TYPE_QUERY_BY_DATASINK_TYPE, apisOfDataSink, isActiveDataSink } from '@/utils/dataStorages'
+
+import { ApiCard } from './ApiCard'
+
+interface DataStorageCardProps {
+  datasetId: string
+  dataSink: DataSink
+  /** All named APIs of the Dataset; the card shows the ones that expose this storage. */
+  apis: NamedApi[]
+  canEdit: boolean
+  canView: boolean
+  isOpenDataAccess: boolean
+}
+
+export const DataStorageCard = ({
+  datasetId,
+  dataSink,
+  apis,
+  canEdit,
+  canView,
+  isOpenDataAccess,
+}: DataStorageCardProps) => {
+  const t = useTranslations('datasets.overview.completion.dataFlow.storages')
+  const tTypes = useTranslations('dataStorages.types')
+  const tStatus = useTranslations('dataStorages.status')
+  const { isNgsiLdEnabled } = usePlatformFeatures()
+
+  const storageApis = apisOfDataSink(dataSink, apis)
+  const isActive = isActiveDataSink(dataSink)
+  const isNgsiLd = dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD
+  // A storage of a type that NGSI-LD is off for offers no create link.
+  const canCreateApi = canEdit && isActive && storageApis.length === 0 && (!isNgsiLd || isNgsiLdEnabled)
+  const createApiHref = `/datasets/${datasetId}/apis?type=${API_TYPE_QUERY_BY_DATASINK_TYPE[dataSink.dataSinkType]}`
+
+  return (
+    <div
+      className="flex flex-col bg-white border rounded-sm overflow-hidden"
+      data-testid={`dataStorageCard-${dataSink.id}`}
+    >
+      <div className="flex items-start gap-3 p-5">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted">
+          <Database className="h-5 w-5 text-muted-foreground" />
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-normal text-muted-foreground">{tTypes(dataSink.dataSinkType)}</span>
+            {dataSink.status === DATASINK_STATUS.PROVISIONED && (
+              <Badge variant="secondary" className="gap-1">
+                <Check className="h-3 w-3" />
+                {tStatus('PROVISIONED')}
+              </Badge>
+            )}
+            {dataSink.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION && (
+              <Badge variant="secondary">{tStatus('SCHEDULED_FOR_DELETION')}</Badge>
+            )}
+          </div>
+          <span className="font-semibold truncate">{dataSink.name}</span>
+          {dataSink.description && (
+            <span className="text-sm font-normal text-muted-foreground line-clamp-2">{dataSink.description}</span>
+          )}
+        </div>
+      </div>
+
+      <div className="border-t" />
+
+      <div className="py-4 pl-5 pr-4">
+        {storageApis.length > 0 ? (
+          <div className="flex flex-col gap-3">
+            <span className="text-sm font-normal text-muted-foreground">{t('apiOfStorage')}</span>
+            {storageApis.map(api => (
+              <div key={api.slug} className="relative pl-10">
+                {/* L-shaped line that links the API to the storage above (plan: Verbindungslinie). */}
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute left-2 top-[-0.75rem] h-[calc(50%+0.75rem)] w-5 rounded-bl-md border-b border-l"
+                />
+                <ApiCard
+                  api={api}
+                  datasetId={datasetId}
+                  existingApis={apis}
+                  canEdit={canEdit}
+                  canView={canView}
+                  isOpenDataAccess={isOpenDataAccess}
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-start gap-3 rounded-sm border border-dashed p-4">
+            <span className="text-sm font-normal text-muted-foreground">{t(`noApi.${dataSink.dataSinkType}`)}</span>
+            {canCreateApi && (
+              <Button asChild variant="outline" size="sm">
+                <GuardedLink href={createApiHref} data-testid={`dataStorageCardCreateApi-${dataSink.id}`}>
+                  {t('createApi')}
+                </GuardedLink>
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

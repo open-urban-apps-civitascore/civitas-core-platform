@@ -18,6 +18,7 @@ import {
   useUpdateReadyDatasetMeta,
   useUpdateReleasedDatasetMeta,
 } from '@/app/services/api/datasets/clientRequests'
+import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
 import { useGetVisualizations } from '@/app/services/api/visualizations/clientRequests'
 import { ContentCard } from '@/components/content-card/ContentCard'
 import { FooterElement } from '@/components/form/FooterElement'
@@ -50,8 +51,8 @@ import {
   DatasetUpdateApiData,
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
-import { API_STANDARDS } from '@/types/namedApis'
 import { toVisualization } from '@/types/visualizations'
+import { isActiveDataSink } from '@/utils/dataStorages'
 import {
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
@@ -65,7 +66,7 @@ import { pickDirtyValues } from '@/utils/form'
 import { mapDatasetToFormData } from '../../../utils/mappers'
 import { BaseInfoForm } from '../../components/BaseInfoForm'
 import { CompletionStep } from '../../components/CompletionStep'
-import { ApiList } from './ApiList'
+import { DataStorageList } from './DataStorageList'
 import { PipelineList } from './PipelineList'
 import { VisualizationList } from './VisualizationList'
 
@@ -115,6 +116,8 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const { pipelines, namedApis } = dataset
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
+  const { data: dataSinksData } = useGetDataSinks(dataset.id)
+  const dataSinkList = useMemo(() => dataSinksData?.data ?? [], [dataSinksData])
   // Reading dashboards needs a dashboard right; the update right includes viewing.
   const canViewVisualizations =
     canManageVisualizations ||
@@ -208,11 +211,11 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const formValues = useWatch({ control: form.control })
 
   const canStage = useMemo(() => {
-    // Clients write into an NGSI-LD storage through its API, so an NGSI-LD API needs no pipeline.
-    const hasDistribution =
-      !!dataset.pipelines?.length || !!dataset.namedApis?.some(api => api.standard === API_STANDARDS.NGSI_LD)
+    // A Dataset is distributable through a Pipeline, any Data storage (even one scheduled for
+    // deletion, as the release runs that deletion), or a named API.
+    const hasDistribution = !!dataset.pipelines?.length || dataSinkList.length > 0 || !!dataset.namedApis?.length
     return DatasetFormAvailableSchema.safeParse(formValues).success && hasDistribution
-  }, [formValues, dataset.pipelines, dataset.namedApis])
+  }, [formValues, dataset.pipelines, dataset.namedApis, dataSinkList])
 
   // Auto-revert status to draft when required fields become invalid
   const revalidateDraftMode = () => {
@@ -486,7 +489,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     {
       title: t('overview.completion.dataFlow.title'),
       description: t('overview.completion.dataFlow.description'),
-      isCompleted: pipelineList.length > 0 || namedApiList.length > 0,
+      isCompleted: pipelineList.length > 0 || dataSinkList.some(isActiveDataSink) || namedApiList.length > 0,
       buttons: [],
       content: (
         <>
@@ -497,8 +500,9 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
             canDeletePipeline={canDeletePipeline && isSelectedDraftState}
           />
           <div className="border-t" />
-          <ApiList
+          <DataStorageList
             datasetId={dataset.id}
+            dataSinks={dataSinkList}
             apis={namedApiList}
             canEdit={canEditApis && isSelectedDraftState}
             canView={canViewApis}

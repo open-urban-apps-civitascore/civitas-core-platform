@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { STATUS_TYPES } from '@/types/common'
-import { DataSink, DataSinkTable, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkTable } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
 import { API_STANDARDS, API_TYPE_QUERY, NamedApi, toNamedApiPayload } from '@/types/namedApis'
@@ -11,6 +11,8 @@ import {
   buildOwsPayload,
   buildStaPayloadData,
   canCreateNgsiLdApi,
+  canCreateOwsApi,
+  canCreateStaApi,
   getContextLinks,
   getNativeCRSFromTable,
   mapFormLayerToPayload,
@@ -224,13 +226,31 @@ describe('getNativeCRSFromTable', () => {
   })
 })
 
-describe('NGSI-LD named APIs', () => {
-  const sink = (dataSinkType: DataSink['dataSinkType'], pipelineId: string | null = 'p-1') =>
-    ({ id: `${dataSinkType}-1`, dataSinkType, pipelineIds: pipelineId ? [pipelineId] : [] }) as DataSink
+const sink = (dataSinkType: DataSink['dataSinkType'], status: DataSink['status'] = DATASINK_STATUS.CONFIGURED) =>
+  ({ id: `${dataSinkType}-1`, dataSinkType, status }) as DataSink
 
-  it('canCreateNgsiLdApi needs an NGSI_LD sink of a pipeline', () => {
+describe('creating a named API needs a matching storage', () => {
+  it('canCreateStaApi needs a FROST storage that is not scheduled for deletion', () => {
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.FROST)])).toBe(true)
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.FROST, DATASINK_STATUS.PROVISIONED)])).toBe(true)
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.FROST, DATASINK_STATUS.SCHEDULED_FOR_DELETION)])).toBe(false)
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.POSTGIS)])).toBe(false)
+    expect(canCreateStaApi([], [])).toBe(false)
+  })
+
+  it('canCreateOwsApi needs a POSTGIS storage that is not scheduled for deletion', () => {
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.POSTGIS)])).toBe(true)
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.POSTGIS, DATASINK_STATUS.PROVISIONED)])).toBe(true)
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.POSTGIS, DATASINK_STATUS.SCHEDULED_FOR_DELETION)])).toBe(false)
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.FROST)])).toBe(false)
+    expect(canCreateOwsApi([], [])).toBe(false)
+  })
+})
+
+describe('NGSI-LD named APIs', () => {
+  it('canCreateNgsiLdApi needs an NGSI_LD storage that is not scheduled for deletion', () => {
     expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
-    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD, '')])).toBe(false)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD, DATASINK_STATUS.SCHEDULED_FOR_DELETION)])).toBe(false)
     expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.POSTGIS), sink(DATASINK_TYPES.FROST)])).toBe(false)
     expect(canCreateNgsiLdApi([], [])).toBe(false)
   })

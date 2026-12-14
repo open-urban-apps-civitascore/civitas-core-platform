@@ -118,7 +118,7 @@ export const PipelineList = ({ datasetId, pipelines, canCreatePipeline, canDelet
           ))}
         </div>
       ) : (
-        <p className="mt-4 text-sm font-normal">{t('empty')}</p>
+        <div className="mt-4 rounded-sm border border-dashed p-6 text-sm font-normal">{t('empty')}</div>
       )}
     </div>
   )

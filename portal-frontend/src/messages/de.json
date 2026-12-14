@@ -325,11 +325,11 @@
         },
         "dataFlow": {
           "title": "Datenfluss",
-          "description": "Konfiguriert, wie Daten durch Pipelines verarbeitet und über APIs bereitgestellt werden",
+          "description": "Konfiguriert, wie Daten durch Pipelines verarbeitet, gespeichert und über APIs bereitgestellt werden",
           "pipelines": {
-            "title": "Pipeline(s)",
+            "title": "Pipelines",
             "empty": "Noch keine Pipeline vorhanden",
-            "addButton": "Pipeline hinzufügen",
+            "addButton": "+ Pipeline erstellen",
             "unknownError": "Unbekannter Fehler.",
             "pipelineError": "Pipelinefehler",
             "activeLabel": "Aktiv",
@@ -351,14 +351,20 @@
               "deleteError": "Beim Löschen der Pipeline ist ein Fehler aufgetreten. Bitte versuche es erneut."
             }
           },
+          "storages": {
+            "title": "Storages & APIs",
+            "empty": "Noch kein Datenspeicher vorhanden",
+            "emptyHint": "Datenspeicher können hier oder in einer Pipeline angelegt werden.",
+            "apiOfStorage": "API dieses Speichers",
+            "noApi": {
+              "FROST": "Noch keine API · Der Sensordaten-Speicher wird über eine SensorThings API bereitgestellt.",
+              "POSTGIS": "Noch keine API · Der Geodaten-Speicher wird über eine WFS/WMS API bereitgestellt.",
+              "NGSI_LD": "Noch keine API · Der NGSI-Speicher wird über eine NGSI-LD API bereitgestellt."
+            },
+            "createApi": "+ API erstellen",
+            "apisWithoutStorage": "APIs ohne Datenspeicher"
+          },
           "apis": {
-            "title": "APIs",
-            "empty": "Noch keine API vorhanden",
-            "addButton": "API hinzufügen",
-            "sensorThings": "SensorThings API",
-            "sensorThingsSubtitle": "Zeitreihendaten",
-            "ows": "WFS/WMS API",
-            "owsSubtitle": "Geodaten",
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
@@ -388,9 +394,7 @@
               "subscriptionsOff": "Subscriptions: Aus",
               "writesOn": "Datenschreibzugriffe: An",
               "writesOff": "Datenschreibzugriffe: Aus"
-            },
-            "ngsiLd": "NGSI-LD API",
-            "ngsiLdSubtitle": "Kontextdaten"
+            }
           }
         },
         "apis": {
@@ -1713,6 +1717,17 @@
     },
     "editor": {
       "newVersionTab": "Entwurf {version}"
+    }
+  },
+  "dataStorages": {
+    "types": {
+      "FROST": "Sensordaten-Speicher",
+      "POSTGIS": "Geodaten-Speicher",
+      "NGSI_LD": "NGSI-Speicher"
+    },
+    "status": {
+      "PROVISIONED": "Provisioniert",
+      "SCHEDULED_FOR_DELETION": "Zum Löschen vorgemerkt"
     }
   },
   "pipelineEditor": {

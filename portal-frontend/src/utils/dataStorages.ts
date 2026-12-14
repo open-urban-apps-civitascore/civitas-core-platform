@@ -1,8 +1,27 @@
-import { DataSink, DATASINK_STATUS, DataSinkTable, DataSinkType } from '@/types/datasinks'
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkTable, DataSinkType } from '@/types/datasinks'
+import { API_STANDARDS, API_TYPE_QUERY, ApiStandard, ApiTypeQuery, NamedApi } from '@/types/namedApis'
+
+/** The API standard that exposes a Data storage of each type. */
+export const API_STANDARD_BY_DATASINK_TYPE: Record<DataSinkType, ApiStandard> = {
+  [DATASINK_TYPES.FROST]: API_STANDARDS.STA,
+  [DATASINK_TYPES.POSTGIS]: API_STANDARDS.OWS,
+  [DATASINK_TYPES.NGSI_LD]: API_STANDARDS.NGSI_LD,
+}
+
+/** The API-type query parameter of the create-API route for a Data storage of each type. */
+export const API_TYPE_QUERY_BY_DATASINK_TYPE: Record<DataSinkType, ApiTypeQuery> = {
+  [DATASINK_TYPES.FROST]: API_TYPE_QUERY.SENSORTHINGS,
+  [DATASINK_TYPES.POSTGIS]: API_TYPE_QUERY.OWS,
+  [DATASINK_TYPES.NGSI_LD]: API_TYPE_QUERY.NGSI_LD,
+}
 
 /** A Data storage is active while it is not scheduled for deletion. */
 export const isActiveDataSink = (dataSink: DataSink): boolean =>
   dataSink.status !== DATASINK_STATUS.SCHEDULED_FOR_DELETION
+
+/** The named APIs that expose a Data storage: those with the storage type's API standard. */
+export const apisOfDataSink = (dataSink: DataSink, apis: NamedApi[]): NamedApi[] =>
+  apis.filter(api => api.standard === API_STANDARD_BY_DATASINK_TYPE[dataSink.dataSinkType])
 
 /**
  * The Data storage of a type, including one that is scheduled for deletion. A Dataset has at most

@@ -121,8 +121,10 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
   useGetDatasources: () => ({ data: { data: [] } }),
 }))
 
+const POSTGIS_STORAGE = { id: 'sink-1', dataSinkType: 'POSTGIS', status: 'CONFIGURED', name: 'Storage 1' }
+let mockDataSinks: unknown[] = [POSTGIS_STORAGE]
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useGetDataSinks: () => ({ data: { data: [{ id: 'sink-1', dataSinkType: 'POSTGIS', pipelineIds: [] }] } }),
+  useGetDataSinks: () => ({ data: { data: mockDataSinks } }),
 }))
 
 vi.mock('@/contexts/unsaved-changes/UnsavedChangesContext', () => ({
@@ -173,6 +175,7 @@ describe('DatasetOverview', () => {
     mockSearchParams = new URLSearchParams()
     mockVisualizationsQuery = { data: undefined, isError: false, refetch: mockRefetchVisualizations }
     mockCurrentUser([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
+    mockDataSinks = [POSTGIS_STORAGE]
   })
 
   const getStatusOption = (status: string) => screen.getByTestId(`statusOption-${status.toLowerCase()}`)
@@ -290,7 +293,8 @@ describe('DatasetOverview', () => {
 
   describe('Status availability and auto-revert', () => {
     describe('READY and AVAILABLE are disabled when canStage is false', () => {
-      it('when no pipelines are present', async () => {
+      it('when neither a pipeline, a storage nor a named API is present', async () => {
+        mockDataSinks = []
         renderComponent({
           dataset: makeDraftDataset({ pipelines: [] }),
           groupCount: 1,
@@ -331,21 +335,6 @@ describe('DatasetOverview', () => {
         expect(getStatusOption('READY')).toHaveAttribute('aria-disabled', 'true')
         expect(getStatusOption('AVAILABLE')).toHaveAttribute('aria-disabled', 'true')
       })
-
-      it('when only a named API is present (a named API is no distribution)', async () => {
-        renderComponent({
-          dataset: makeDraftDataset({
-            pipelines: [],
-            namedApis: [{ id: 'a1', name: 'My API', slug: 'my-api', standard: 'STA' }],
-          }),
-          groupCount: 1,
-          roleCount: 1,
-        })
-        clickEditButton()
-        await openStatusDropdown()
-        expect(getStatusOption('READY')).toHaveAttribute('aria-disabled', 'true')
-        expect(getStatusOption('AVAILABLE')).toHaveAttribute('aria-disabled', 'true')
-      })
     })
 
     describe('READY and AVAILABLE are enabled when canStage is true', () => {
@@ -361,7 +350,33 @@ describe('DatasetOverview', () => {
         expect(getStatusOption('AVAILABLE')).not.toHaveAttribute('aria-disabled', 'true')
       })
 
-      it('when only an NGSI-LD API is present (clients write through it)', async () => {
+      it('when only an active storage is present', async () => {
+        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'PROVISIONED', name: 'Storage 1' }]
+        renderComponent({
+          dataset: makeDraftDataset({ pipelines: [] }),
+          groupCount: 1,
+          roleCount: 1,
+        })
+        clickEditButton()
+        await openStatusDropdown()
+        expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
+        expect(getStatusOption('AVAILABLE')).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
+      it('when only a storage scheduled for deletion is present (releasing runs the deletion)', async () => {
+        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'SCHEDULED_FOR_DELETION', name: 'Storage 1' }]
+        renderComponent({
+          dataset: makeDraftDataset({ pipelines: [] }),
+          groupCount: 1,
+          roleCount: 1,
+        })
+        clickEditButton()
+        await openStatusDropdown()
+        expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
+      it('when only a named API is present', async () => {
+        mockDataSinks = []
         renderComponent({
           dataset: makeDraftDataset({
             pipelines: [],
@@ -1118,6 +1133,32 @@ describe('DatasetOverview', () => {
       renderComponent()
       expect(screen.getByText('overview.completion.accessManagement.title')).toBeInTheDocument()
     })
+
+    describe('data flow step completion', () => {
+      const dataFlowStep = () => {
+        const heading = screen.getByRole('heading', { name: 'overview.completion.dataFlow.title' })
+        return within(heading.closest('[data-testid="completionStep"]') as HTMLElement)
+      }
+
+      it('is completed with only an active storage', () => {
+        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'PROVISIONED', name: 'Storage 1' }]
+        renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
+        expect(dataFlowStep().getByTestId('circleCheck')).toBeInTheDocument()
+      })
+
+      it('is not completed with only a storage scheduled for deletion', () => {
+        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'SCHEDULED_FOR_DELETION', name: 'Storage 1' }]
+        renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
+        expect(dataFlowStep().getByTestId('circle')).toBeInTheDocument()
+        expect(dataFlowStep().queryByTestId('circleCheck')).not.toBeInTheDocument()
+      })
+
+      it('is not completed without a pipeline, a storage or a named API', () => {
+        mockDataSinks = []
+        renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
+        expect(dataFlowStep().getByTestId('circle')).toBeInTheDocument()
+      })
+    })
   })
 
   describe('Data flow gating: adding and editing apis and pipelines', () => {
@@ -1140,7 +1181,8 @@ describe('DatasetOverview', () => {
 
     const dataFlowStep = () => getCompletionStep('overview.completion.dataFlow.title')
     const visualizationsStep = () => getCompletionStep('overview.completion.visualizations.title')
-    const addApiButton = () => dataFlowStep().queryByRole('button', { name: 'addButton' })
+    // The API add moved into each storage card as a "create API" link; there is no API add button.
+    const createApiLink = () => dataFlowStep().queryByRole('link', { name: 'createApi' })
     const addPipelineLink = () => dataFlowStep().queryByRole('link', { name: 'addButton' })
     // The visualizations step is hidden without a dashboard right, so no add button exists then.
     const addVisualizationButton = () =>
@@ -1150,39 +1192,39 @@ describe('DatasetOverview', () => {
 
     const openApiCardMenu = () => userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
 
-    it('shows the add buttons for apis and pipelines on a DRAFT dataset for a user with all necessary permissions', () => {
+    it('shows the create API link and the pipeline add button on a DRAFT dataset for a user with all necessary permissions', () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent()
-      expect(addApiButton()).toBeInTheDocument()
+      expect(createApiLink()).toBeInTheDocument()
       expect(addPipelineLink()).toBeInTheDocument()
     })
 
     it.each([{ dataSetStatus: 'READY' as const }, { dataSetStatus: 'AVAILABLE' as const }])(
-      'hides the add buttons on a $dataSetStatus dataset, even with every permission',
+      'hides the add controls on a $dataSetStatus dataset, even with every permission',
       ({ dataSetStatus }) => {
         mockTenantPermissions(CONTENT_PERMISSIONS)
         renderComponent({ dataset: makeDraftDataset({ dataSetStatus }) })
-        expect(addApiButton()).not.toBeInTheDocument()
+        expect(createApiLink()).not.toBeInTheDocument()
         expect(addPipelineLink()).not.toBeInTheDocument()
         expect(addVisualizationButton()).not.toBeInTheDocument()
       },
     )
 
-    it('hides the add buttons as soon as a non-DRAFT status is selected but not yet saved', async () => {
+    it('hides the add controls as soon as a non-DRAFT status is selected but not yet saved', async () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent({ dataset: makeDraftDataset({ pipelines: [{ id: 'p1', name: 'Pipeline 1' }] }) })
-      expect(addApiButton()).toBeInTheDocument()
+      expect(createApiLink()).toBeInTheDocument()
 
       clickEditButton()
       await openStatusDropdown()
       await userEvent.click(getStatusOption('READY'))
 
-      expect(addApiButton()).not.toBeInTheDocument()
+      expect(createApiLink()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
       expect(addVisualizationButton()).not.toBeInTheDocument()
     })
 
-    it('keeps the add buttons hidden on a READY dataset even when DRAFT is selected', async () => {
+    it('keeps the add controls hidden on a READY dataset even when DRAFT is selected', async () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent({
         dataset: makeDraftDataset({ dataSetStatus: 'READY', pipelines: [{ id: 'p1', name: 'Pipeline 1' }] }),
@@ -1192,7 +1234,7 @@ describe('DatasetOverview', () => {
       await openStatusDropdown()
       await userEvent.click(getStatusOption('DRAFT'))
 
-      expect(addApiButton()).not.toBeInTheDocument()
+      expect(createApiLink()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
       expect(addVisualizationButton()).not.toBeInTheDocument()
     })
