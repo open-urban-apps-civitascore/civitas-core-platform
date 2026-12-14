@@ -17,7 +17,6 @@ import de.civitascore.portal.model.input.DataSinkEntityTypeInputDTO;
 import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
 import de.civitascore.portal.util.InvalidInputException;
-import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.List;
 import java.util.Map;
@@ -120,6 +119,22 @@ class DataSinkEntityTypeServiceTest {
     }
 
     @Test
+    @DisplayName("Rejects two new entries with one entity type")
+    void rejectsTwoNewEntriesWithOneType() {
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
+      stubSaveGivesId();
+
+      assertThatThrownBy(() ->
+              service.apply(
+                  sink,
+                  List.of(
+                      entry(null, "WeatherObserved", ELEMENT),
+                      entry(null, "WeatherObserved", OTHER_ELEMENT))))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessage("Two entries of the list name the entity type 'WeatherObserved'");
+    }
+
+    @Test
     @DisplayName("Rejects an entity type the storage already has")
     void rejectsADuplicate() {
       DataSinkEntityType weather = entityType("WeatherObserved");
@@ -198,12 +213,12 @@ class DataSinkEntityTypeServiceTest {
 
       assertThatThrownBy(
               () -> service.apply(sink, List.of(entry(weather.getId(), "Weather", ELEMENT))))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessageContaining("cannot change");
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("is not supported");
       assertThatThrownBy(() ->
               service.apply(
                   sink, List.of(entry(weather.getId(), "WeatherObserved", OTHER_ELEMENT))))
-          .isInstanceOf(ResourceInUseException.class);
+          .isInstanceOf(InvalidInputException.class);
     }
 
     @Test
@@ -213,8 +228,26 @@ class DataSinkEntityTypeServiceTest {
       when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of());
 
       assertThatThrownBy(() -> service.apply(sink, List.of()))
-          .isInstanceOf(ResourceInUseException.class)
-          .hasMessage("An entity type of the Data storage cannot be removed");
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessage(
+              "Removing an entity type is not supported; the list must keep entity type"
+                  + " 'WeatherObserved'");
+    }
+
+    @Test
+    @DisplayName("Rejects two entries with one id")
+    void rejectsTwoEntriesWithOneId() {
+      DataSinkEntityType weather = entityType("WeatherObserved");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(weather.getId(), ELEMENT));
+
+      assertThatThrownBy(() ->
+              service.apply(
+                  sink,
+                  List.of(
+                      entry(weather.getId(), "WeatherObserved", ELEMENT),
+                      entry(weather.getId(), "WeatherObserved", ELEMENT))))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessage("Two entries of the list name entity type '%s'".formatted(weather.getId()));
     }
 
     @Test

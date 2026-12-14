@@ -393,12 +393,12 @@ public class DataSetSagaPublisher {
   }
 
   private List<DataSinkPayload> tablesOf(DataSink sink) {
-    Map<String, String> elementByName = dataSinkDefinitions.elementsByName(sink);
+    Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
     return sink.getTables().stream()
         .filter(DataSinkTable::isActive)
         .sorted(Comparator.comparing(DataSinkTable::getName))
         .map(table -> {
-          String element = elementByName.get(table.getName());
+          String element = elements.get(table.getId());
           if (element == null) {
             throw new InvalidInputException(
                 "DataSinkTable",

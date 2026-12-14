@@ -121,9 +121,10 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
    * Resolves the parent dataset, the table, default Style, and alternative Styles from the input
    * DTO, and links the Layer to the dataset's API that publishes Layers.
    *
-   * @throws ResourceNotFoundException if the dataset, an active table of an active Data storage of
-   *     the dataset, or any referenced Style is not found
-   * @throws InvalidInputException if the dataset has no API that publishes Layers
+   * @throws ResourceNotFoundException if the dataset, a table of the dataset, or any referenced
+   *     Style is not found
+   * @throws InvalidInputException if the table is scheduled for deletion, or the dataset has no API
+   *     that publishes Layers
    */
   @Override
   protected Layer postConvertToEntity(Layer entity, LayerInputDTO input) {
@@ -139,12 +140,16 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
     DataSinkTable table =
         Optional.ofNullable(input.getTableId())
             .flatMap(dataSinkTableRepository::findById)
-            .filter(DataSinkTable::isActive)
-            .filter(found -> found.getDataSink().isActive())
             .filter(found -> entity.getDataSet().getId().equals(found.getDataSet().getId()))
             .orElseThrow(() ->
                 new ResourceNotFoundException(
                     DataSinkTable.class.getSimpleName(), input.getTableId()));
+    if (!table.isActive() || !table.getDataSink().isActive()) {
+      throw new InvalidInputException(
+          getEntityName(),
+          "tableId",
+          "Table '%s' is scheduled for deletion at the next release".formatted(table.getName()));
+    }
     entity.setTable(table);
     entity.setNamedApi(publishingApiOf(entity.getDataSet()));
 

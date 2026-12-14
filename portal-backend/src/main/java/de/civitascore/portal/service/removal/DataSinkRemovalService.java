@@ -3,12 +3,15 @@ package de.civitascore.portal.service.removal;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
+import de.civitascore.portal.service.DataSinkDefinitions;
+import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
@@ -39,6 +42,7 @@ public class DataSinkRemovalService {
   private final DataSinkRepository dataSinkRepository;
   private final LayerRepository layerRepository;
   private final ModelRegistryGateway modelRegistryGateway;
+  private final DataSinkDefinitions dataSinkDefinitions;
 
   /**
    * Checks the link change of a Pipeline. Writes nothing.
@@ -121,7 +125,8 @@ public class DataSinkRemovalService {
 
   /**
    * Deletes the PENDING_UNPROVISION Data sinks and tables of the Dataset once a release removed
-   * their resources.
+   * their resources. A dropped table also leaves the storage's definition, so its Data structure
+   * version is no longer in use.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void deleteUnprovisioned(DataSet dataSet) {
@@ -130,7 +135,17 @@ public class DataSinkRemovalService {
         .forEach(dataSinkRepository::delete);
     dataSinkRepository
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
-        .forEach(sink -> sink.getTables().removeIf(table -> !table.isActive()));
+        .forEach(sink -> {
+          if (sink.getTables().removeIf(table -> !table.isActive())) {
+            Set<UUID> kept =
+                sink.getTables().stream().map(DataSinkTable::getId).collect(Collectors.toSet());
+            List<TableDefinition> tables =
+                dataSinkDefinitions.tablesOf(sink).stream()
+                    .filter(table -> kept.contains(table.id()))
+                    .toList();
+            dataSinkDefinitions.store(sink, tables);
+          }
+        });
   }
 
   private List<DataSink> requireLinkable(Pipeline pipeline, Set<UUID> dataSinkIds) {
@@ -193,10 +208,10 @@ public class DataSinkRemovalService {
   }
 
   /**
-   * Detaches the Layer from both parents first: their {@code cascade = ALL} collections would
-   * persist it again on flush.
+   * Deletes the Layer. Detaches it from both parents first: their {@code cascade = ALL} collections
+   * would persist it again on flush.
    */
-  private void deleteLayer(Layer layer) {
+  public void deleteLayer(Layer layer) {
     layer.getTable().getLayers().remove(layer);
     layer.getDataSet().getLayers().remove(layer);
     layerRepository.delete(layer);

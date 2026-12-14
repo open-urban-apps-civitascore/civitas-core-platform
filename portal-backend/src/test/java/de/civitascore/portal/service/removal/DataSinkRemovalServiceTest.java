@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.model.embedded.ApiStandard;
@@ -22,6 +23,8 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
+import de.civitascore.portal.service.DataSinkDefinitions;
+import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
@@ -47,6 +50,7 @@ class DataSinkRemovalServiceTest {
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private LayerRepository layerRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
+  @Mock private DataSinkDefinitions dataSinkDefinitions;
 
   private DataSinkRemovalService service;
 
@@ -55,7 +59,9 @@ class DataSinkRemovalServiceTest {
 
   @BeforeEach
   void dataSetWithPipeline() {
-    service = new DataSinkRemovalService(dataSinkRepository, layerRepository, modelRegistryGateway);
+    service =
+        new DataSinkRemovalService(
+            dataSinkRepository, layerRepository, modelRegistryGateway, dataSinkDefinitions);
     dataSet = new DataSet();
     dataSet.setId(UUID.randomUUID());
     pipeline = new Pipeline();
@@ -327,7 +333,12 @@ class DataSinkRemovalServiceTest {
     pending.markPendingUnprovision();
     DataSink active = unlinkedSink(dataSet);
     DataSinkTable kept = table(active, "readings", true);
-    table(active, "dropped", true).markPendingUnprovision();
+    DataSinkTable dropped = table(active, "dropped", true);
+    dropped.markPendingUnprovision();
+    TableDefinition keptDefinition = new TableDefinition(kept.getId(), "readings", "element-1");
+    when(dataSinkDefinitions.tablesOf(active))
+        .thenReturn(
+            List.of(keptDefinition, new TableDefinition(dropped.getId(), "dropped", "element-2")));
     when(dataSinkRepository.findByDataSetIdAndState(
             dataSet.getId(), DataSinkState.PENDING_UNPROVISION))
         .thenReturn(List.of(pending));
@@ -339,6 +350,22 @@ class DataSinkRemovalServiceTest {
     verify(dataSinkRepository).delete(pending);
     verify(dataSinkRepository, never()).delete(active);
     assertThat(active.getTables()).containsExactly(kept);
+    verify(dataSinkDefinitions).store(active, List.of(keptDefinition));
+  }
+
+  @Test
+  void deleteUnprovisioned_leavesTheDefinitionOfAStorageWithoutDroppedTables() {
+    DataSink active = unlinkedSink(dataSet);
+    table(active, "readings", true);
+    when(dataSinkRepository.findByDataSetIdAndState(
+            dataSet.getId(), DataSinkState.PENDING_UNPROVISION))
+        .thenReturn(List.of());
+    when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
+        .thenReturn(List.of(active));
+
+    service.deleteUnprovisioned(dataSet);
+
+    verifyNoInteractions(dataSinkDefinitions);
   }
 
   private static DataSinkTable table(DataSink sink, String name, boolean provisioned) {

@@ -49,6 +49,7 @@ class MergeDataSinksMigrationIntegrationTest {
   private static final String ACTIVE_FROST_SINK = "91000000-0000-4000-8000-000000000002";
   private static final String LOST_POSTGIS_SINK = "91000000-0000-4000-8000-000000000003";
   private static final String LOST_PIPELINE_VERSION = "b5000000-0000-4000-8000-000000000001";
+  private static final String FOREIGN_PIPELINE_VERSION = "b6000000-0000-4000-8000-000000000001";
   private static final String POSTGIS_STORAGE = DATASINK + POSTGIS_SINK;
   private static final String FROST_STORAGE = DATASINK + FROST_SINK;
   private static final String NGSI_LD_STORAGE = DATASINK + NGSI_LD_SINK;
@@ -447,7 +448,8 @@ class MergeDataSinksMigrationIntegrationTest {
                     WHERE content_hash
                         <> encode(sha256(convert_to(content_jsonb::text, 'UTF8')), 'hex')
                       AND version_id NOT IN ('b1000000-0000-4000-8000-000000000001',
-                                             'b1000000-0000-4000-8000-000000000002')
+                                             'b1000000-0000-4000-8000-000000000002',
+                                             'b6000000-0000-4000-8000-000000000001')
                     """)
                 .query(Long.class)
                 .single())
@@ -478,6 +480,12 @@ class MergeDataSinksMigrationIntegrationTest {
                     + "\",\"name\":\"roads\",\"element\":\""
                     + WEATHER
                     + "\"}]}"));
+  }
+
+  @Test
+  void migrate_leavesASinkNodeOfAPipelineOfAnotherDatasetUnchanged() {
+    assertThat(node(FOREIGN_PIPELINE_VERSION, "toForeign"))
+        .isEqualTo(Map.of("sinkRef", DATASINK + MERGED_POSTGIS_SINK + ":1.0.0"));
   }
 
   @Test

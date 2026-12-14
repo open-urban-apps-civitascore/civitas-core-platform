@@ -121,24 +121,6 @@ class DataSinkDefinitionsTest {
   }
 
   @Nested
-  @DisplayName("elementsByName()")
-  class ElementsByName {
-
-    @Test
-    @DisplayName("elementsByName looks names up ignoring case")
-    void elementsByNameIgnoresCase() {
-      DataSink sink =
-          storedSink(Map.of("tables", List.of(Map.of("name", "Roads", "element", ELEMENT))));
-
-      Map<String, String> elements = dataSinkDefinitions.elementsByName(sink);
-
-      assertThat(elements.get("roads")).isEqualTo(ELEMENT);
-      assertThat(elements.get("ROADS")).isEqualTo(ELEMENT);
-      assertThat(elements).hasSize(1);
-    }
-  }
-
-  @Nested
   @DisplayName("entityTypesOf()")
   class EntityTypesOf {
 
@@ -259,7 +241,9 @@ class DataSinkDefinitionsTest {
     }
 
     @Test
-    @DisplayName("Overwrites the stored definition under its logical URN when it changed")
+    @DisplayName(
+        "Overwrites the stored definition under its logical URN when it changed, and marks the"
+            + " storage changed")
     void overwritesChangedDefinition() {
       stubStore();
       DataSink sink = sink(DataSinkType.POSTGIS);
@@ -269,6 +253,8 @@ class DataSinkDefinitionsTest {
           .thenReturn(false);
 
       dataSinkDefinitions.store(sink, List.of());
+
+      assertThat(sink.getModifiedAt()).isNotNull();
 
       verify(modelRegistryGateway)
           .storePayload(
@@ -330,6 +316,7 @@ class DataSinkDefinitionsTest {
           sink, List.of(new EntityTypeDefinition(null, "Station", ELEMENT)));
 
       verify(modelRegistryGateway, never()).storePayload(any(), any(), any(), any(), any(), any());
+      assertThat(sink.getModifiedAt()).isNull();
     }
 
     @Test

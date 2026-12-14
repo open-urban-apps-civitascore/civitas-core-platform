@@ -137,8 +137,8 @@ class LayerServiceTest {
     }
 
     @Test
-    @DisplayName("Should not find a table scheduled for deletion")
-    void shouldNotFindPendingTable() {
+    @DisplayName("Should reject a table scheduled for deletion")
+    void shouldRejectPendingTable() {
       UUID dataSetId = UUID.randomUUID();
       UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
@@ -149,12 +149,13 @@ class LayerServiceTest {
       when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
 
       assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
-          .isInstanceOf(ResourceNotFoundException.class);
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("scheduled for deletion");
     }
 
     @Test
-    @DisplayName("Should not find an active table of a storage scheduled for deletion")
-    void shouldNotFindTableOfPendingStorage() {
+    @DisplayName("Should reject an active table of a storage scheduled for deletion")
+    void shouldRejectTableOfPendingStorage() {
       UUID dataSetId = UUID.randomUUID();
       UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
@@ -169,8 +170,8 @@ class LayerServiceTest {
       when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
 
       assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
-          .isInstanceOf(ResourceNotFoundException.class)
-          .hasMessageContaining(DataSinkTable.class.getSimpleName());
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("scheduled for deletion");
     }
 
     @Test

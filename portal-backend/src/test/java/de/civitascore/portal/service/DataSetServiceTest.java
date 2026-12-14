@@ -102,6 +102,7 @@ class DataSetServiceTest {
   @Mock private DashboardCleanupService dashboardCleanupService;
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private LayerRepository layerRepository;
+  @Mock private DataSinkDefinitions dataSinkDefinitions;
   @Mock private DataSetMapper dataSetMapper;
   @Mock private DataPoolRepository dataPoolRepository;
   @Mock private DashboardRepository dashboardRepository;
@@ -150,7 +151,8 @@ class DataSetServiceTest {
         new DataSetMutationGuard(dataSetRepository),
         pipelineClosureValidator,
         new NgsiLdProperties(ngsiLdEnabled),
-        new DataSinkRemovalService(dataSinkRepository, layerRepository, modelRegistryGateway),
+        new DataSinkRemovalService(
+            dataSinkRepository, layerRepository, modelRegistryGateway, dataSinkDefinitions),
         dashboardAccessSyncService,
         dashboardCleanupService);
   }

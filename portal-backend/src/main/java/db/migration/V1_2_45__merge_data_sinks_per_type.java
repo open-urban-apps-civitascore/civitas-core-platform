@@ -446,22 +446,25 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
 
   /**
    * Points every sink node of a merged sink at its storage by {@code :latest} and gives it what its
-   * sink held, then derives the node edges again.
+   * sink held, then derives the node edges again. Only a Pipeline of the sink's Dataset changes.
    */
   private static void rewritePipelines(JdbcTemplate jdbc, Map<String, Target> targets) {
     Map<UUID, String> pipelineUrns = new HashMap<>();
+    Map<UUID, UUID> pipelineDataSets = new HashMap<>();
     List<Representation> pipelines =
         jdbc.query(
             """
-            SELECT r.id, r.version_id, r.content_jsonb::text, a.logical_urn
+            SELECT r.id, r.version_id, r.content_jsonb::text, a.logical_urn, p.dataset_id
             FROM model_forge.artifact a
               JOIN model_forge.artifact_version v ON v.artifact_id = a.id
               JOIN model_forge.artifact_representation r ON r.version_id = v.id
+              LEFT JOIN pipelines p ON p.model_logical_urn = a.logical_urn
             WHERE a.artifact_type = 'pipeline'
               AND jsonb_typeof(r.content_jsonb -> 'nodes') = 'array'
             """,
             (rs, row) -> {
               pipelineUrns.put(rs.getObject(2, UUID.class), rs.getString(4));
+              pipelineDataSets.put(rs.getObject(2, UUID.class), rs.getObject(5, UUID.class));
               return new Representation(
                   rs.getObject(1, UUID.class),
                   rs.getObject(2, UUID.class),
@@ -476,6 +479,15 @@ public class V1_2_45__merge_data_sinks_per_type extends BaseJavaMigration {
         }
         Target target = targets.get(logicalOf(text(object, "sinkRef")));
         if (target == null) {
+          continue;
+        }
+        if (!target.dataSetId().equals(pipelineDataSets.get(pipeline.versionId()))) {
+          log.warn(
+              "Dataset {}: sink node {} of Pipeline {} of another Dataset names a data sink of this"
+                  + " Dataset; it is left unchanged",
+              target.dataSetId(),
+              Encode.forJava(text(object, "id")),
+              Encode.forJava(pipelineUrns.get(pipeline.versionId())));
           continue;
         }
         if (target.storageLogicalUrn() == null) {

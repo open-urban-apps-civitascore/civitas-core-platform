@@ -249,7 +249,14 @@ class DataSetSagaPublisherTest {
             "postgis",
             "tables",
             sink.getTables().stream()
-                .map(table -> Map.of("name", table.getName(), "element", elementUrn))
+                .map(table ->
+                    Map.of(
+                        "id",
+                        table.getId().toString(),
+                        "name",
+                        table.getName(),
+                        "element",
+                        elementUrn))
                 .toList()));
   }
 
@@ -419,8 +426,8 @@ class DataSetSagaPublisherTest {
       String stationsElement =
           "urn:core:platform:civitas:element:common:6d2e9f1a-3b4c-8d5e-9f6a-7b8c9d0e1f2a:1.0.0";
       DataSink sink = storage(UUID.randomUUID(), DataSinkType.POSTGIS);
-      table(sink, "stations");
-      table(sink, "readings");
+      DataSinkTable stations = table(sink, "stations");
+      DataSinkTable readings = table(sink, "readings");
       table(sink, "dropped").markPendingUnprovision();
       stubSinkConfiguration(
           sink,
@@ -429,8 +436,20 @@ class DataSetSagaPublisherTest {
               "postgis",
               "tables",
               List.of(
-                  Map.of("name", "readings", "element", readingsElement),
-                  Map.of("name", "Stations", "element", stationsElement))));
+                  Map.of(
+                      "id",
+                      readings.getId().toString(),
+                      "name",
+                      "readings",
+                      "element",
+                      readingsElement),
+                  Map.of(
+                      "id",
+                      stations.getId().toString(),
+                      "name",
+                      "stations",
+                      "element",
+                      stationsElement))));
       when(modelRegistryGateway.fetchInlinedModel(readingsElement))
           .thenReturn(Optional.of(Map.of("title", "Reading")));
       when(modelRegistryGateway.fetchInlinedModel(stationsElement))

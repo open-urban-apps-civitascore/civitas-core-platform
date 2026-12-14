@@ -19,9 +19,9 @@ import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSinkTableRepository;
-import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.service.SinkNodes.SinkNode;
+import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
 import de.civitascore.portal.service.removal.UnconfirmedRemoval;
 import de.civitascore.portal.util.InvalidInputException;
@@ -51,7 +51,7 @@ class DataSinkTableServiceTest {
       "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.1.0";
 
   @Mock private DataSinkTableRepository dataSinkTableRepository;
-  @Mock private LayerRepository layerRepository;
+  @Mock private DataSinkRemovalService dataSinkRemovalService;
   @Mock private DataSinkDefinitions dataSinkDefinitions;
   @Mock private DataStructureReferences dataStructureReferences;
   @Mock private SinkNodes sinkNodes;
@@ -377,20 +377,21 @@ class DataSinkTableServiceTest {
 
       assertThat(definition).isEmpty();
       assertThat(sink.getTables()).isEmpty();
-      assertThat(dataSet.getLayers()).isEmpty();
-      verify(layerRepository).delete(layer);
+      verify(dataSinkRemovalService).deleteLayer(layer);
       verify(dataSinkTableRepository).delete(roads);
     }
 
     @Test
-    @DisplayName("Keeps a confirmed provisioned table as pending until the next release")
+    @DisplayName(
+        "Keeps a confirmed provisioned table as pending until the next release, in the definition")
     void schedulesAProvisionedTable() {
       DataSinkTable roads = table("roads", ELEMENT);
       roads.setProvisioned(true);
       stubElements(Map.of(roads.getId(), ELEMENT));
 
-      service.apply(sink, List.of(), true);
+      List<TableDefinition> definition = service.apply(sink, List.of(), true);
 
+      assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
       assertThat(roads.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
       assertThat(sink.getTables()).containsExactly(roads);
       verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
@@ -411,13 +412,16 @@ class DataSinkTableServiceTest {
       assertThatThrownBy(() -> service.apply(sink, List.of(), false))
           .isInstanceOfSatisfying(
               RemovalNotConfirmedException.class,
-              e ->
-                  assertThat(e.getRemoval().layers())
-                      .extracting(UnconfirmedRemoval.RemovedLayer::layerName)
-                      .containsExactly("roads"));
+              e -> {
+                assertThat(e.getRemoval().tables())
+                    .containsExactly(new UnconfirmedRemoval.RemovedTable(roads.getId(), "roads"));
+                assertThat(e.getRemoval().layers())
+                    .extracting(UnconfirmedRemoval.RemovedLayer::layerName)
+                    .containsExactly("roads");
+              });
       assertThat(roads.getState()).isEqualTo(DataSinkState.ACTIVE);
       assertThat(roads.getLayers()).containsExactly(layer);
-      verify(layerRepository, never()).delete(any(Layer.class));
+      verify(dataSinkRemovalService, never()).deleteLayer(any(Layer.class));
     }
 
     @Test
@@ -435,15 +439,17 @@ class DataSinkTableServiceTest {
     }
 
     @Test
-    @DisplayName("Leaves a table that already waits for deletion alone")
+    @DisplayName("Leaves a table that already waits for deletion alone, in the definition")
     void leavesAPendingTableAlone() {
-      DataSinkTable old = table("old_roads", null);
+      DataSinkTable old = table("old_roads", ELEMENT);
       old.setProvisioned(true);
       old.markPendingUnprovision();
-      stubElements(Map.of());
+      stubElements(Map.of(old.getId(), ELEMENT));
 
-      service.apply(sink, List.of(), false);
+      List<TableDefinition> definition = service.apply(sink, List.of(), false);
 
+      assertThat(definition)
+          .containsExactly(new TableDefinition(old.getId(), "old_roads", ELEMENT));
       assertThat(sink.getTables()).containsExactly(old);
       verifyNoInteractions(sinkNodes);
     }

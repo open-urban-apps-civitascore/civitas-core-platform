@@ -7,7 +7,6 @@ import de.civitascore.portal.model.input.DataSinkEntityTypeInputDTO;
 import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
 import de.civitascore.portal.util.InvalidInputException;
-import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -71,8 +70,8 @@ public class DataSinkEntityTypeService {
    *
    * @return the entity types of the definition to store, in the order of the list
    * @throws InvalidInputException if an entry names an entity type the storage does not have, two
-   *     entries share an id, or the entity type or element is not valid
-   * @throws ResourceInUseException if an entry changes an entity type or the list leaves one out
+   *     entries share an id, the entity type or element is not valid, an entry changes an entity
+   *     type, or the list leaves one out
    * @throws UniqueConstraintViolationException if the storage has the entity type
    */
   public List<EntityTypeDefinition> apply(DataSink sink, List<DataSinkEntityTypeInputDTO> entries) {
@@ -110,8 +109,11 @@ public class DataSinkEntityTypeService {
         .filter(type -> !kept.contains(type.getId()))
         .findFirst()
         .ifPresent(type -> {
-          throw new ResourceInUseException(
-              ENTITY, type.getId(), "An entity type of the Data storage cannot be removed");
+          throw new InvalidInputException(
+              ENTITY,
+              type.getId(),
+              "Removing an entity type is not supported; the list must keep entity type '%s'"
+                  .formatted(type.getEntityType()));
         });
     return definition;
   }
@@ -132,10 +134,11 @@ public class DataSinkEntityTypeService {
     }
     if (!type.getEntityType().equals(entry.getEntityType())
         || !Objects.equals(element, entry.getElement())) {
-      throw new ResourceInUseException(
+      throw new InvalidInputException(
           ENTITY,
           type.getId(),
-          "An entity type and its Data structure version cannot change; add a new entity type");
+          "Changing an entity type or its Data structure version is not supported; add a new"
+              + " entity type");
     }
     return type;
   }

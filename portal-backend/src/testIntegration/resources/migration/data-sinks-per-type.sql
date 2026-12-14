@@ -60,9 +60,11 @@ VALUES ('53000000-0000-4000-8000-000000000001', now(), '50000000-0000-4000-8000-
        ('53000000-0000-4000-8000-000000000002', now(), '50000000-0000-4000-8000-000000000001',
         '51000000-0000-4000-8000-000000000002', 'layer_t2');
 
-INSERT INTO pipelines (id, name, created_at, dataset_id)
-VALUES ('52000000-0000-4000-8000-000000000001', 'Weather import', now(), '50000000-0000-4000-8000-000000000001'),
-       ('52000000-0000-4000-8000-000000000002', 'Parking import', now(), '50000000-0000-4000-8000-000000000001');
+INSERT INTO pipelines (id, name, created_at, dataset_id, model_logical_urn)
+VALUES ('52000000-0000-4000-8000-000000000001', 'Weather import', now(), '50000000-0000-4000-8000-000000000001',
+        'urn:core:platform:civitas:pipeline:common:52000000-0000-4000-8000-000000000001'),
+       ('52000000-0000-4000-8000-000000000002', 'Parking import', now(), '50000000-0000-4000-8000-000000000001',
+        'urn:core:platform:civitas:pipeline:common:52000000-0000-4000-8000-000000000002');
 
 INSERT INTO pipeline_data_sinks (pipeline_id, data_sink_id)
 VALUES ('52000000-0000-4000-8000-000000000001', '51000000-0000-4000-8000-000000000001'),
@@ -244,8 +246,9 @@ VALUES ('93000000-0000-4000-8000-000000000001', now(), '90000000-0000-4000-8000-
 INSERT INTO layer_alternative_styles (layer_id, style_id)
 VALUES ('93000000-0000-4000-8000-000000000001', '94000000-0000-4000-8000-000000000001');
 
-INSERT INTO pipelines (id, name, created_at, dataset_id)
-VALUES ('92000000-0000-4000-8000-000000000001', 'Lost import', now(), '90000000-0000-4000-8000-000000000001');
+INSERT INTO pipelines (id, name, created_at, dataset_id, model_logical_urn)
+VALUES ('92000000-0000-4000-8000-000000000001', 'Lost import', now(), '90000000-0000-4000-8000-000000000001',
+        'urn:core:platform:civitas:pipeline:common:92000000-0000-4000-8000-000000000001');
 
 INSERT INTO pipeline_data_sinks (pipeline_id, data_sink_id)
 VALUES ('92000000-0000-4000-8000-000000000001', '91000000-0000-4000-8000-000000000003');
@@ -273,3 +276,20 @@ VALUES ('ab000000-0000-4000-8000-000000000001', now() - interval '2 hours', 'NGS
         'a0000000-0000-4000-8000-000000000001', true, 'PENDING_UNPROVISION', NULL, NULL, NULL),
        ('ab000000-0000-4000-8000-000000000002', now() - interval '1 hours', 'NGSI_LD',
         'a0000000-0000-4000-8000-000000000001', true, 'PENDING_UNPROVISION', NULL, NULL, NULL);
+
+-- A Pipeline of Dataset B whose sink node names a merged sink of Dataset A.
+INSERT INTO pipelines (id, name, created_at, dataset_id, model_logical_urn)
+VALUES ('62000000-0000-4000-8000-000000000001', 'Foreign import', now(), '60000000-0000-4000-8000-000000000001',
+        'urn:core:platform:civitas:pipeline:common:62000000-0000-4000-8000-000000000001');
+
+INSERT INTO model_forge.artifact (id, logical_urn, artifact_type, name, current_version, created_at, updated_at)
+VALUES ('a6000000-0000-4000-8000-000000000001', 'urn:core:platform:civitas:pipeline:common:62000000-0000-4000-8000-000000000001', 'pipeline', 'Foreign import', '1.0.0', now(), now());
+
+INSERT INTO model_forge.artifact_version (id, artifact_id, version, primary_format, created_at)
+VALUES ('b6000000-0000-4000-8000-000000000001', 'a6000000-0000-4000-8000-000000000001', '1.0.0', 'core-json', now());
+
+INSERT INTO model_forge.artifact_representation (id, version_id, format, content_type, content_jsonb, content_hash, created_at)
+VALUES ('c6000000-0000-4000-8000-000000000001', 'b6000000-0000-4000-8000-000000000001', 'core-json', 'application/json',
+        '{"nodes": [{"id": "toForeign", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:51000000-0000-4000-8000-000000000002:1.0.0"}],
+          "edges": []}',
+        'fixture', now());

@@ -425,7 +425,8 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
-    @DisplayName("removing a provisioned table schedules it for deletion")
+    @DisplayName(
+        "removing a provisioned table schedules it for deletion and keeps its version in use")
     void schedulesAProvisionedTable() {
       String road = element("Road");
       UUID storageId = createdPostgis(List.of(table(null, "roads", road)));
@@ -442,7 +443,11 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
       assertThat(
               removed.getBody().get("configuration").get("tables").get(0).get("status").asString())
           .isEqualTo("SCHEDULED_FOR_DELETION");
-      assertThat(definedParts(storageId, "tables", "name")).isEmpty();
+      assertThat(
+              removed.getBody().get("configuration").get("tables").get(0).get("element").asString())
+          .isEqualTo(road);
+      assertThat(definedParts(storageId, "tables", "name"))
+          .containsEntry(roads.toString(), "roads");
     }
 
     @Test
@@ -537,7 +542,7 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
-    @DisplayName("removing or changing an entity type answers 409")
+    @DisplayName("removing or changing an entity type answers 400, not supported")
     void rejectsARemovalOrChange() {
       UUID storageId = ngsiLdStorage();
       String weather = element("WeatherObserved");
@@ -550,12 +555,12 @@ class DataSinkConfigurationIntegrationTest extends BaseKeycloakIntegrationTest {
 
       assertProblem(
           replace(storageId, "NGSI_LD", "entityTypes", List.of()),
-          HttpStatus.CONFLICT,
-          RESOURCE_IN_USE);
+          HttpStatus.BAD_REQUEST,
+          INVALID_INPUT);
       assertProblem(
           replace(storageId, "NGSI_LD", "entityTypes", List.of(entityType(id, "Weather", weather))),
-          HttpStatus.CONFLICT,
-          RESOURCE_IN_USE);
+          HttpStatus.BAD_REQUEST,
+          INVALID_INPUT);
       assertThat(storedEntityTypes(storageId)).containsExactly("WeatherObserved");
     }
 

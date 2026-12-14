@@ -4,6 +4,7 @@ import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -67,13 +67,6 @@ public class DataSinkDefinitions {
         .stream()
         .filter(entry -> entry.id() != null)
         .forEach(entry -> elements.put(entry.id(), entry.element()));
-    return elements;
-  }
-
-  /** The Data structure version of each table by name, matched as PostgreSQL matches names. */
-  public Map<String, String> elementsByName(DataSink sink) {
-    Map<String, String> elements = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-    tablesOf(sink).forEach(table -> elements.put(table.name(), table.element()));
     return elements;
   }
 
@@ -137,6 +130,8 @@ public class DataSinkDefinitions {
       sink.setConfigurationLogicalUrn(pin.logicalUrn());
     }
     sink.setConfigurationUrn(pin.versionedUrn());
+    // The pin can stay the same, so mark the storage changed for its modification time.
+    sink.setModifiedAt(LocalDateTime.now());
   }
 
   private record Entry(UUID id, String name, String element) {}

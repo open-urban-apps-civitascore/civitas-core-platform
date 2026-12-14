@@ -3,18 +3,20 @@ package de.civitascore.portal.service;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSinkTable;
-import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSinkTableRepository;
-import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
+import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.removal.RemovalNotConfirmedException;
 import de.civitascore.portal.service.removal.UnconfirmedRemoval;
 import de.civitascore.portal.service.removal.UnconfirmedRemoval.RemovedLayer;
+import de.civitascore.portal.service.removal.UnconfirmedRemoval.RemovedTable;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -42,7 +44,7 @@ public class DataSinkTableService {
   private static final String ENTITY = DataSinkTable.class.getSimpleName();
 
   private final DataSinkTableRepository dataSinkTableRepository;
-  private final LayerRepository layerRepository;
+  private final DataSinkRemovalService dataSinkRemovalService;
   private final DataSinkDefinitions dataSinkDefinitions;
   private final DataStructureReferences dataStructureReferences;
   private final SinkNodes sinkNodes;
@@ -51,7 +53,8 @@ public class DataSinkTableService {
    * Applies the tables of the storage's configuration to its rows: an entry with an id changes that
    * table, an entry without one adds a table, and an active table the list leaves out is removed.
    *
-   * @return the tables of the definition to store, in the order of the list
+   * @return the tables of the definition to store: those of the list in its order, then the tables
+   *     scheduled for deletion, which keep their Data structure version in use until the release
    * @throws InvalidInputException if an entry names a table the storage does not have, two entries
    *     share an id or a name, or a Data structure version is not usable
    * @throws ResourceInUseException if an entry changes a provisioned table or names a table
@@ -89,12 +92,21 @@ public class DataSinkTableService {
         tables.put(entry, add(sink, entry));
       }
     }
-    return entries.stream()
-        .map(entry -> {
-          DataSinkTable table = tables.get(entry);
-          return new TableDefinition(table.getId(), table.getName(), entry.getElement());
-        })
-        .toList();
+    List<TableDefinition> definition =
+        new ArrayList<>(
+            entries.stream()
+                .map(entry -> {
+                  DataSinkTable table = tables.get(entry);
+                  return new TableDefinition(table.getId(), table.getName(), entry.getElement());
+                })
+                .toList());
+    rows.values().stream()
+        .filter(table -> !table.isActive() && elements.get(table.getId()) != null)
+        .sorted(Comparator.comparing(DataSinkTable::getName))
+        .map(table ->
+            new TableDefinition(table.getId(), table.getName(), elements.get(table.getId())))
+        .forEach(definition::add);
+    return definition;
   }
 
   /** The ids the entries keep, after checking that names and ids are distinct and known. */
@@ -171,7 +183,7 @@ public class DataSinkTableService {
    * provisioned one keeps its data and its name until the next release drops it.
    */
   private void remove(DataSink sink, DataSinkTable table) {
-    List.copyOf(table.getLayers()).forEach(layer -> deleteLayer(table, layer));
+    List.copyOf(table.getLayers()).forEach(dataSinkRemovalService::deleteLayer);
     if (table.isProvisioned()) {
       table.markPendingUnprovision();
     } else {
@@ -185,10 +197,6 @@ public class DataSinkTableService {
         sink.getDataSet().getId());
   }
 
-  /**
-   * The dataset's tables share one PostGIS schema, and PostgreSQL folds unquoted names to lower
-   * case. A table that waits for its drop keeps its name until the release.
-   */
   private void requireUniqueName(DataSink sink, String name, UUID ownId) {
     dataSinkTableRepository
         .findByDataSetIdAndNameIgnoreCase(sink.getDataSet().getId(), name)
@@ -217,7 +225,13 @@ public class DataSinkTableService {
             .toList();
     throw new RemovalNotConfirmedException(
         sink.getDataSet().getId(),
-        new UnconfirmedRemoval(List.of(), layers, List.of()),
+        new UnconfirmedRemoval(
+            List.of(),
+            provisioned.stream()
+                .map(table -> new RemovedTable(table.getId(), table.getName()))
+                .toList(),
+            layers,
+            List.of()),
         "This request deletes the stored data of the tables "
             + String.join(", ", provisioned.stream().map(DataSinkTable::getName).toList())
             + "; set confirmDataLoss=true to proceed");
@@ -242,15 +256,5 @@ public class DataSinkTableService {
               .formatted(table.getName()),
           selecting);
     }
-  }
-
-  /**
-   * Detaches the Layer from both parents first: their {@code cascade = ALL} collections would
-   * persist it again on flush.
-   */
-  private void deleteLayer(DataSinkTable table, Layer layer) {
-    table.getLayers().remove(layer);
-    layer.getDataSet().getLayers().remove(layer);
-    layerRepository.delete(layer);
   }
 }

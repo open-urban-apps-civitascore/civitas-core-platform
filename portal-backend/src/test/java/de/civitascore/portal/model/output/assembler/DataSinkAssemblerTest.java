@@ -58,8 +58,6 @@ class DataSinkAssemblerTest {
     dataSet = new DataSet();
     dataSet.setId(UUID.randomUUID());
     dataSet.setName("ds");
-    // The case-insensitive lookup is the real one over the stubbed table list.
-    lenient().when(dataSinkDefinitions.elementsByName(any())).thenCallRealMethod();
     // The mapper copies the plain fields; the assembler adds everything else.
     lenient()
         .when(dataSinkTableMapper.toOutput(any(DataSinkTable.class)))
