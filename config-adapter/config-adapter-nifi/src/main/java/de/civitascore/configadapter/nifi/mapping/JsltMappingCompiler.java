@@ -42,8 +42,9 @@ import java.util.UUID;
  * record instead of its target records. The marker holds only {@link #ERROR_FIELD}: the operation,
  * the target field and the reason, never the value.
  *
- * <p>With a source Data structure, the expression first reduces the record to the declared fields,
- * and a source path that reads an undeclared field is rejected.
+ * <p>With a source Data structure, the expression first reduces the record to the declared fields
+ * that the rules read, and a source path that reads an undeclared field is rejected. A field that
+ * no rule reads is dropped without a check of its shape.
  */
 public final class JsltMappingCompiler {
 
@@ -221,7 +222,9 @@ public final class JsltMappingCompiler {
     private String render(MappingConfig mapping, ForkPlan fork, boolean tableRows)
         throws FatalAdapterException {
       TargetNode target = targetTree(mapping);
-      String root = project(sourceSchema, ".", quote("$"));
+      List<ReadPath> reads = new ArrayList<>();
+      collectReadPaths(target, reads);
+      String root = project(readPart(sourceSchema, reads), ".", quote("$"));
       String rows =
           fork.required()
               ? "let rows = flatten("
@@ -608,6 +611,67 @@ public final class JsltMappingCompiler {
       throw reject("a whole-number Literal exceeds 64 bits");
     }
     return number.toPlainString();
+  }
+
+  /** A source path that a rule reads, with its segments. */
+  private record ReadPath(String path, List<String> segments) {}
+
+  private static void collectReadPaths(TargetNode node, List<ReadPath> found)
+      throws FatalAdapterException {
+    if (node.value != null) {
+      for (String path : node.value.sourcePaths()) {
+        found.add(new ReadPath(path, parse(path).segments()));
+      }
+    }
+    for (TargetNode child : node.children.values()) {
+      collectReadPaths(child, found);
+    }
+  }
+
+  /**
+   * The part of a schema that the paths read: the whole schema where a path ends, else only the
+   * declared fields that the paths go through.
+   */
+  private static Map<?, ?> readPart(Map<?, ?> schema, List<ReadPath> paths)
+      throws FatalAdapterException {
+    Map<?, ?> properties = child(schema, "properties");
+    if (properties.isEmpty() || paths.stream().anyMatch(read -> read.segments().isEmpty())) {
+      return schema;
+    }
+    Map<String, List<ReadPath>> fieldPaths = new LinkedHashMap<>();
+    Map<String, List<ReadPath>> itemPaths = new LinkedHashMap<>();
+    for (ReadPath read : paths) {
+      List<String> segments = read.segments();
+      int span = declaredSpan(schema, segments, 0, read.path());
+      List<String> names = new ArrayList<>(segments.subList(0, span));
+      names.set(span - 1, withoutSelector(names.getLast()));
+      String name = String.join(".", names);
+      ReadPath rest = new ReadPath(read.path(), segments.subList(span, segments.size()));
+      boolean selectsAnElement = !selectorOf(segments.get(span - 1)).isEmpty();
+      fieldPaths.computeIfAbsent(name, ignored -> new ArrayList<>());
+      (selectsAnElement ? itemPaths : fieldPaths)
+          .computeIfAbsent(name, ignored -> new ArrayList<>())
+          .add(rest);
+    }
+    Map<String, Object> fields = new LinkedHashMap<>();
+    for (Map.Entry<String, List<ReadPath>> field : fieldPaths.entrySet()) {
+      Map<?, ?> declared = child(properties, field.getKey());
+      List<ReadPath> below = field.getValue();
+      List<ReadPath> elements = itemPaths.getOrDefault(field.getKey(), List.of());
+      if (below.stream().anyMatch(read -> read.segments().isEmpty())) {
+        fields.put(field.getKey(), declared);
+        continue;
+      }
+      Map<Object, Object> part =
+          new LinkedHashMap<>(below.isEmpty() ? declared : readPart(declared, below));
+      if (!elements.isEmpty()) {
+        part.put("items", readPart(child(declared, "items"), elements));
+      }
+      fields.put(field.getKey(), part);
+    }
+    Map<Object, Object> part = new LinkedHashMap<>(schema);
+    part.put("properties", fields);
+    return part;
   }
 
   /** The number of path segments that form one declared field name, starting at {@code index}. */

@@ -539,11 +539,40 @@ class JsltMappingCompilerTest {
       })
   void namesTheSourceFieldWhoseShapeDiffersFromTheDataStructure(String record, String reason)
       throws Exception {
-    JsltMapping mapping = compile(READINGS_SCHEMA, "{\"$.station\": \"$.stationId\"}", WKT);
+    JsltMapping mapping =
+        compile(
+            READINGS_SCHEMA,
+            "{\"$.city\": \"$.address.city\", \"$.ts\": \"$.readings[].ts\"}",
+            WKT);
 
     JsonNode rows = apply(mapping, record);
 
     assertEquals(reason, rows.get(0).get(JsltMappingCompiler.ERROR_FIELD).asText());
+  }
+
+  @Test
+  void aRuleThatALaterSpellingOfItsTargetReplacesReadsNothing() throws Exception {
+    assertEquals(
+        "[{\"out\":\"A\"}]",
+        run(
+                READINGS_SCHEMA,
+                "{\"$.out\": \"$.missing\", \"out\": \"$.stationId\"}",
+                "{\"stationId\": \"A\"}")
+            .toString());
+  }
+
+  @Test
+  void aFieldThatNoRuleReadsIsDroppedWhateverItsShape() throws Exception {
+    JsonNode rows =
+        run(
+            READINGS_SCHEMA,
+            "{\"$.station\": \"$.stationId\", \"$.all\": \"$.address\"}",
+            """
+            {"stationId": "A", "address": {"city": "Münster", "street": "x"},
+             "readings": {"ts": "Max Mustermann"}, "tags": "air", "pm2.5": []}
+            """);
+
+    assertEquals("[{\"station\":\"A\",\"all\":{\"city\":\"Münster\"}}]", rows.toString());
   }
 
   @Test
