@@ -1,4 +1,4 @@
--- Rows in the shape before V1_2_38: a Dataset can hold several Data sinks of one type, each with its own
+-- Rows in the shape before V1_2_44: a Dataset can hold several Data sinks of one type, each with its own
 -- Model Forge configuration; a POSTGIS sink holds one table.
 
 INSERT INTO model_forge.artifact (id, logical_urn, artifact_type, name, current_version, created_at, updated_at)
