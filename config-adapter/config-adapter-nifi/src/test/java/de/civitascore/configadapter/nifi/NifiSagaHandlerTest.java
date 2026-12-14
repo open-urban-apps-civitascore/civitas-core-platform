@@ -999,6 +999,61 @@ class NifiSagaHandlerTest {
     assertTrue(plans.getAllValues().get(1).snapshotJson().contains("\"Port\":\"Things\""));
   }
 
+  /** A Pipeline into a FROST and a POSTGIS storage, whose one sink node names {@code sinkRef}. */
+  private SagaCommandMessage twoStorageCommand(String dataSinkIds, String sinkNode)
+      throws Exception {
+    return SagaCommandMessage.fromMap(
+        map(
+            """
+            { "type": "EXECUTE_STEP", "sagaId": "saga-1", "stepId": "pipelines",
+              "adapter": "nifi", "operation": "DEPLOY_PIPELINES", "projectId": "5",
+              "artifacts": {
+                "ds-1": { "connectionType": "mqtt", "urls": ["tcp://m:1883"], "topics": ["t/+"] },
+                "sk-f": { "connectionType": "frost" },
+                "sk-1": { "connectionType": "postgis", "tables": [ { "id": "tbl-obs", "name": "obs_table", "element": "el-1" } ] },
+                "el-1": { "type": "object", "properties": { "id": { "type": "string" } },
+                  "required": ["id"] } },
+              "dataPipelines": [ { "id": "p-1", "version": "1", "action": "ADD",
+                "dataSourceIds": ["ds-1"], "dataSinkIds": %s,
+                "data": { "nodes": [
+                    { "id": "src", "kind": "source", "sourceRef": "ds-1" },
+                    %s ],
+                  "edges": [ { "id": "e1", "source": "src", "target": "sink" } ] } } ] }
+            """
+                .formatted(dataSinkIds, sinkNode)));
+  }
+
+  @Test
+  void aSinkNodeWritesIntoTheStorageItNamesAmongSeveral() throws Exception {
+    when(restClient.deployFlow(any())).thenReturn("pg-1");
+
+    SagaCommandResult result =
+        handler.handle(
+            twoStorageCommand(
+                "[\"sk-f\", \"sk-1\"]",
+                "{ \"id\": \"sink\", \"kind\": \"sink\", \"sinkRef\": \"sk-1\","
+                    + " \"tableId\": \"tbl-obs\" }"));
+
+    assertEquals("STEP_COMPLETED", result.type());
+    ArgumentCaptor<DeploymentPlan> plan = ArgumentCaptor.forClass(DeploymentPlan.class);
+    verify(restClient).deployFlow(plan.capture());
+    assertTrue(plan.getValue().snapshotJson().contains("obs_table"));
+    assertFalse(plan.getValue().snapshotJson().contains("\"Port\""));
+  }
+
+  @Test
+  void aSinkNodeOfAStorageMissingFromTheDataSinkIdsFailsBeforeDeploying() throws Exception {
+    SagaCommandResult result =
+        handler.handle(
+            twoStorageCommand(
+                "[\"sk-f\"]",
+                "{ \"id\": \"sink\", \"kind\": \"sink\", \"sinkRef\": \"sk-1\","
+                    + " \"tableId\": \"tbl-obs\" }"));
+
+    assertEquals("DEPLOY_PIPELINES failed: Unsupported pipeline combination", result.error());
+    verify(restClient, never()).deployFlow(any());
+  }
+
   @Test
   void deployResolvesFrostSinkNodeAndScopesFlowToProject() throws Exception {
     when(restClient.deployFlow(any())).thenReturn("pg-frost");

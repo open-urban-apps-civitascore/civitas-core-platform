@@ -72,9 +72,6 @@ public class SinkNodeValidator {
 
   /** A storage scheduled for deletion has no definition any more, so no node can name it. */
   private static DataSink requireStorage(SinkNode node, List<DataSink> storages) {
-    if (!node.sinkRef().endsWith(LATEST)) {
-      throw nodeError(node, "sinkRef must name the Data storage in its ':latest' form");
-    }
     DataSink storage =
         storages.stream()
             .filter(DataSink::isActive)

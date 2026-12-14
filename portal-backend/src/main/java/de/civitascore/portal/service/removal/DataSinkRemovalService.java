@@ -12,7 +12,6 @@ import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
-import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
 import java.util.Set;
@@ -48,13 +47,13 @@ public class DataSinkRemovalService {
    * Checks the link change of a Pipeline. Writes nothing.
    *
    * @param pipeline the Pipeline, already carrying its id
-   * @param dataSinkIds the full new set of linked Data sinks; empty when the Pipeline is deleted
-   * @throws InvalidInputException if a requested Data sink id is unknown, not active or of another
-   *     Dataset
+   * @param dataSinkIds the full new set of linked Data sinks, which the sink node check of the
+   *     Pipeline accepts in the same transaction; empty when the Pipeline is deleted
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public PreparedDataSinkChange prepareLinks(Pipeline pipeline, Set<UUID> dataSinkIds) {
-    List<DataSink> requested = requireLinkable(pipeline, dataSinkIds);
+    List<DataSink> requested =
+        dataSinkIds.isEmpty() ? List.of() : dataSinkRepository.findAllById(dataSinkIds);
     List<DataSink> linked = dataSinkRepository.findByPipelinesId(pipeline.getId());
     List<DataSink> linksToAdd =
         requested.stream().filter(sink -> !isLinkedTo(sink, pipeline.getId())).toList();
@@ -146,28 +145,6 @@ public class DataSinkRemovalService {
             dataSinkDefinitions.store(sink, tables);
           }
         });
-  }
-
-  private List<DataSink> requireLinkable(Pipeline pipeline, Set<UUID> dataSinkIds) {
-    if (dataSinkIds.isEmpty()) {
-      return List.of();
-    }
-    List<DataSink> requested =
-        dataSinkRepository.findAllById(dataSinkIds).stream().filter(DataSink::isActive).toList();
-    if (requested.size() != dataSinkIds.size()) {
-      throw new InvalidInputException(
-          "Pipeline", "dataSinkIds", "One or more DataSink IDs not found");
-    }
-    UUID dataSetId = pipeline.getDataSet().getId();
-    for (DataSink sink : requested) {
-      if (!dataSetId.equals(sink.getDataSet().getId())) {
-        throw new InvalidInputException(
-            "Pipeline",
-            "dataSinkIds",
-            "DataSink " + sink.getId() + " belongs to a different DataSet");
-      }
-    }
-    return requested;
   }
 
   private static boolean isLinkedTo(DataSink sink, UUID pipelineId) {

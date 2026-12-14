@@ -25,7 +25,6 @@ import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
-import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
 import java.util.Set;
@@ -195,38 +194,6 @@ class DataSinkRemovalServiceTest {
 
     assertThat(prepared.linksToAdd()).isEmpty();
     assertThat(prepared.linksToRemove()).isEmpty();
-  }
-
-  @Test
-  void prepare_linkPipeline_unknownDataSinkId_isRejected() {
-    UUID unknown = UUID.randomUUID();
-
-    assertThatThrownBy(() -> service.prepareLinks(pipeline, Set.of(unknown)))
-        .isInstanceOf(InvalidInputException.class)
-        .hasMessageContaining("One or more DataSink IDs not found");
-  }
-
-  @Test
-  void prepare_linkPipeline_pendingDataSink_isRejected() {
-    DataSink pending = unlinkedSink(dataSet);
-    pending.markPendingUnprovision();
-    when(dataSinkRepository.findAllById(Set.of(pending.getId()))).thenReturn(List.of(pending));
-
-    assertThatThrownBy(() -> service.prepareLinks(pipeline, Set.of(pending.getId())))
-        .isInstanceOf(InvalidInputException.class)
-        .hasMessageContaining("One or more DataSink IDs not found");
-  }
-
-  @Test
-  void prepare_linkPipeline_dataSinkOfAnotherDataSet_isRejected() {
-    DataSet other = new DataSet();
-    other.setId(UUID.randomUUID());
-    DataSink foreign = unlinkedSink(other);
-    when(dataSinkRepository.findAllById(Set.of(foreign.getId()))).thenReturn(List.of(foreign));
-
-    assertThatThrownBy(() -> service.prepareLinks(pipeline, Set.of(foreign.getId())))
-        .isInstanceOf(InvalidInputException.class)
-        .hasMessageContaining("different DataSet");
   }
 
   @ParameterizedTest

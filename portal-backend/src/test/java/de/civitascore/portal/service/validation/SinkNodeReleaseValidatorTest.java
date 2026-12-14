@@ -12,16 +12,20 @@ import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSinkEntityType;
 import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.DataSinkDefinitions.EntityTypeDefinition;
+import de.civitascore.portal.service.GoverningVersionLookup;
 import de.civitascore.portal.service.SinkNodes;
 import de.civitascore.portal.service.SinkNodes.SinkNode;
 import de.civitascore.portal.util.InvalidInputException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,15 +48,18 @@ class SinkNodeReleaseValidatorTest {
   @Mock private DataStructureVersionRepository dataStructureVersionRepository;
   @Mock private SinkNodes sinkNodes;
   @Mock private DataSinkDefinitions dataSinkDefinitions;
+  @Mock private GoverningVersionLookup governingVersions;
 
   @InjectMocks private SinkNodeReleaseValidator validator;
 
   private final DataSet dataSet = new DataSet();
   private final List<DataSink> activeStorages = new ArrayList<>();
+  private final Map<DataSink, Map<UUID, String>> tableElements = new HashMap<>();
 
   @BeforeEach
   void setUp() {
     dataSet.setId(UUID.randomUUID());
+    available(VERSION_1_0, true);
     lenient()
         .when(dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE))
         .thenReturn(activeStorages);
@@ -68,12 +75,20 @@ class SinkNodeReleaseValidatorTest {
     return sink;
   }
 
+  /** A table of the POSTGIS storage whose definition entry names an AVAILABLE version. */
   private DataSinkTable table(DataSink sink, String name) {
+    return table(sink, name, VERSION_1_0);
+  }
+
+  private DataSinkTable table(DataSink sink, String name, String element) {
     DataSinkTable table = new DataSinkTable();
     table.setId(UUID.randomUUID());
     table.setDataSink(sink);
     table.setName(name);
     sink.getTables().add(table);
+    Map<UUID, String> elements = tableElements.computeIfAbsent(sink, storage -> new HashMap<>());
+    elements.put(table.getId(), element);
+    lenient().when(dataSinkDefinitions.elementsById(sink)).thenReturn(elements);
     return table;
   }
 
@@ -118,6 +133,12 @@ class SinkNodeReleaseValidatorTest {
             dataStructureVersionRepository.existsByModelUrnAndDataStructureVersionStatus(
                 urn, DataStructureVersionStatus.AVAILABLE))
         .thenReturn(available);
+    DataStructureVersion record = new DataStructureVersion();
+    record.setDataStructureVersionStatus(
+        available ? DataStructureVersionStatus.AVAILABLE : DataStructureVersionStatus.DRAFT);
+    lenient()
+        .when(governingVersions.governingAll(List.of(urn)))
+        .thenReturn(Map.of(urn, List.of(record)));
   }
 
   @Test
@@ -298,6 +319,56 @@ class SinkNodeReleaseValidatorTest {
         .isInstanceOf(InvalidInputException.class)
         .hasMessageContaining("ParkingSpot")
         .hasMessageContaining("not AVAILABLE");
+  }
+
+  @Test
+  @DisplayName("Should reject an active table whose data structure version is not AVAILABLE")
+  void rejectsTableOnUnavailableVersion() {
+    DataSink postgis = storage(DataSinkType.POSTGIS);
+    DataSinkTable spots = table(postgis, "spots");
+    table(postgis, "zones", VERSION_1_1);
+    table(postgis, "dropped", VERSION_1_1).markPendingUnprovision();
+    available(VERSION_1_1, false);
+    pipeline(
+        "Parking", new SinkNode("s1", latest(postgis), spots.getId().toString(), null, null, null));
+
+    assertThatThrownBy(() -> validator.validate(dataSet))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("The table 'zones' of the Geospatial Data storage")
+        .hasMessageContaining("not AVAILABLE")
+        .hasMessageNotContaining("dropped")
+        .hasMessageNotContaining("Pipeline 'Parking'");
+  }
+
+  @Test
+  @DisplayName("Should pass a table whose version no data structure governs")
+  void passesTableOfUngovernedVersion() {
+    DataSink postgis = storage(DataSinkType.POSTGIS);
+    DataSinkTable spots = table(postgis, "spots", VERSION_1_1);
+    lenient().when(governingVersions.governingAll(List.of(VERSION_1_1))).thenReturn(Map.of());
+    pipeline(
+        "Parking", new SinkNode("s1", latest(postgis), spots.getId().toString(), null, null, null));
+
+    assertThatCode(() -> validator.validate(dataSet)).doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Should name every incomplete node and every unavailable version at once")
+  void namesEveryProblem() {
+    DataSink frost = storage(DataSinkType.FROST);
+    DataSink ngsiLd = storage(DataSinkType.NGSI_LD);
+    entityTypes(ngsiLd, new EntityTypeDefinition(null, "ParkingSpot", VERSION_1_1));
+    available(VERSION_1_1, false);
+    pipeline("Parking", new SinkNode("s1", latest(frost), null, null, null, null));
+    pipeline("Weather", new SinkNode("s2", latest(ngsiLd), null, null, null, null));
+
+    assertThatThrownBy(() -> validator.validate(dataSet))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(
+            "Sink node 's1' of Pipeline 'Parking' is not complete: it selects no port")
+        .hasMessageContaining(
+            "Sink node 's2' of Pipeline 'Weather' is not complete: it selects no entity type")
+        .hasMessageContaining("The entity type 'ParkingSpot'");
   }
 
   @Test

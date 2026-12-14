@@ -7,6 +7,7 @@ import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
+import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
@@ -137,15 +138,18 @@ public class InfraTestDataFactory {
 
   /**
    * Creates a mapping pipeline that writes into the POSTGIS storage of the dataset, and adds a
-   * table whose data-structure version carries the given JSON Schema {@code model}. The dataset has
-   * one POSTGIS storage, so geo pipelines of one dataset share it. The saga publisher reads this
-   * persisted model and ships it on the table payload at release.
+   * table whose released data-structure version carries the given JSON Schema {@code model}. The
+   * dataset has one POSTGIS storage, so geo pipelines of one dataset share it. The saga publisher
+   * reads this persisted model and ships it on the table payload at release.
    */
   public Pipeline createGeoPipeline(
       DataSet dataSet, DataSource dataSource, String tableName, Map<String, Object> model) {
     Pipeline pipeline = createMappingPipeline(dataSet, dataSource, "geo");
     var dataStructure = portalData.dataStructure();
-    var version = portalData.dataStructureVersion(dataStructure);
+    var version =
+        portalData.dataStructureVersion(
+            dataStructure,
+            builder -> builder.dataStructureVersionStatus(DataStructureVersionStatus.AVAILABLE));
     portalData.attachModel(version, model);
     DataSink sink =
         postgisStorageOf(dataSet)
