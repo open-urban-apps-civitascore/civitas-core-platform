@@ -21,7 +21,6 @@ import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.FreeAttrib
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.FrostCompilation;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.KeyAttribute;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.StaProperties;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.UpdateRecordProperty;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaEntity;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaJsonType;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaTarget;
@@ -51,7 +50,7 @@ class FrostMappingCompilerTest {
   private static final StaProperties KEYS =
       StaProperties.ofKeys(List.of("reference"), List.of("reference"));
 
-  private final FrostMappingCompiler compiler = new FrostMappingCompiler(new RecordPathCompiler());
+  private final FrostMappingCompiler compiler = new FrostMappingCompiler();
 
   private static MappingConfig mapping(Object... pathsAndValues) {
     Map<String, ValueNode> fields = new LinkedHashMap<>();
@@ -1035,53 +1034,43 @@ class FrostMappingCompilerTest {
 
     FrostCompilation compilation = compiler.compile(mapping, KEYS, SinkPort.THING_TREE);
 
-    assertEquals("/measurements[*]/measuredValues", compilation.fork().recordPath());
-    // The array-sourced fields read the forked element directly; the root-level one stays absolute.
-    // Keyed on the rendered value rather than the flat key, whose index is an internal detail.
-    List<String> values =
-        compilation.flatProperties().stream().map(UpdateRecordProperty::value).toList();
-    assertTrue(values.contains("/ts"), "the timestamp must read the forked element: " + values);
-    assertTrue(
-        values.contains("/__core_parent_0"),
-        "the root-level reference must read its copy from ahead of the fork: " + values);
-    assertEquals("/ref", compilation.fork().parentCopies().getFirst().value());
+    assertEquals(
+        List.of("measurements[]", "measuredValues[]"),
+        ForkPlan.forMapping(compilation.flatMapping()).forkedArray());
   }
 
   @Test
   void independentSiblingArraysAreRejectedOnTheFrostRouteToo() throws Exception {
-    // FROST disables the target-side veto, so MORE rules reach the array-context collection than on
-    // the record-shaped route — which makes sibling arrays strictly more likely here, not less. The
-    // rejection must not live only on the PostGIS path.
+    // Every FROST target is flat, so no target-side veto applies and MORE rules reach the
+    // array-context collection than on the record-shaped route. The rejection must not live only on
+    // the PostGIS path.
     MappingConfig mapping =
         mapping(
             "$.properties.reference", new CopyNode("$.ref"),
+            "$.datastreams[].properties.reference", new CopyNode("$.ref"),
             "$.datastreams[].observations[].phenomenonTime", new CopyNode("$.measurements[].ts"),
             "$.datastreams[].observations[].result", new CopyNode("$.alarms[].code"));
+    MappingConfig flat = compiler.compile(mapping, KEYS, SinkPort.THING_TREE).flatMapping();
 
     FatalAdapterException error =
-        assertThrows(
-            FatalAdapterException.class,
-            () -> compiler.compile(mapping, KEYS, SinkPort.THING_TREE));
+        assertThrows(FatalAdapterException.class, () -> ForkPlan.forMapping(flat));
 
     assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, error.getErrorCode());
+    assertTrue(error.getMessage().contains("independent source arrays"), error.getMessage());
   }
 
   @Test
-  void anArrayOfScalarsIsRejectedOnTheFrostRouteToo() throws Exception {
-    // The natural user error on this route: pointing an Observation result at a bare scalar array.
-    // ForkRecord's extract mode emits only RECORD elements and skips values silently, so accepting
-    // this would deploy a flow that runs clean and writes nothing.
+  void anArrayOfScalarsFansOutOnTheFrostRouteToo() throws Exception {
     MappingConfig mapping =
         mapping(
             "$.properties.reference", new CopyNode("$.ref"),
+            "$.datastreams[].properties.reference", new CopyNode("$.ref"),
             "$.datastreams[].observations[].result", new CopyNode("$.temps[]"));
 
-    FatalAdapterException error =
-        assertThrows(
-            FatalAdapterException.class,
-            () -> compiler.compile(mapping, KEYS, SinkPort.THING_TREE));
-
-    assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, error.getErrorCode());
+    assertEquals(
+        List.of("temps[]"),
+        ForkPlan.forMapping(compiler.compile(mapping, KEYS, SinkPort.THING_TREE).flatMapping())
+            .forkedArray());
   }
 
   @Test
@@ -1128,8 +1117,14 @@ class FrostMappingCompilerTest {
     assertEquals(
         List.of("sta_0_reference", "sta_1_reference", "sta_2_result", "sta_3_phenomenontime"),
         compilation.plan().flatKeys());
-    assertEquals(4, compilation.flatProperties().size());
-    assertEquals("/sta_0_reference", compilation.flatProperties().getFirst().recordPath());
+    Map<String, ValueNode> flatFields = compilation.flatMapping().fields();
+    assertEquals(
+        compilation.plan().flatKeys().stream().map(key -> "$." + key).toList(),
+        List.copyOf(flatFields.keySet()));
+    assertEquals(
+        new ConvertNode(ConversionOp.TO_FLOAT, new CopyNode("$.temp"), null),
+        flatFields.get("$.sta_2_result"));
+    assertEquals(new CopyNode("$.ts"), flatFields.get("$.sta_3_phenomenontime"));
   }
 
   // ─── Validation ─────────────────────────────────────────────────────────────
@@ -1152,7 +1147,8 @@ class FrostMappingCompilerTest {
             SinkPort.THING_TREE);
 
     assertEquals(List.of("sta_0_reference", "sta_1_sensor"), compilation.plan().flatKeys());
-    assertEquals("/sta_1_sensor", compilation.flatProperties().get(1).recordPath());
+    assertEquals(
+        new CopyNode("$.sensor"), compilation.flatMapping().fields().get("$.sta_1_sensor"));
   }
 
   @Test

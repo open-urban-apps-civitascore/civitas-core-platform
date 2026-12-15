@@ -23,16 +23,16 @@ import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkStage;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.StaProperties;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class MappingNodeTypeTest {
 
-  private final MappingNodeType mappingNodeType =
-      new MappingNodeType(new MappingConfigParser(), new RecordPathCompiler());
+  private final MappingNodeType mappingNodeType = new MappingNodeType(new MappingConfigParser());
   private final FrostSinkStage envelopeSink =
       new FrostSinkStage("https://frost.example/FROST", FrostSinkAuth.basicAuth("frost", "secret"));
 
@@ -263,6 +263,64 @@ class MappingNodeTypeTest {
             artifacts);
 
     assertEquals(1, compilation.units().size());
+  }
+
+  @Test
+  void aFanOutThatLeavesTheKeyColumnUnmappedIsRejected() {
+    FatalAdapterException ex =
+        assertThrows(
+            FatalAdapterException.class,
+            () ->
+                compileChainIntoKey(
+                    "readingid",
+                    Map.of("$.stationid", "$.stationid", "$.value", "$.readings[].value")));
+
+    assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
+    assertTrue(ex.getMessage().contains("every primary-key column"), ex.getMessage());
+  }
+
+  @Test
+  void aChainWhoseLaterNodeMapsTheKeyFromAnElementOfTheEarlierFanOutCompiles() throws Exception {
+    var compilation =
+        compileChainIntoKey(
+            "readingid",
+            Map.of("$.rid", "$.readings[].id", "$.value", "$.readings[].value"),
+            Map.of("$.readingid", "$.rid", "$.value", "$.value"));
+
+    assertEquals(2, compilation.units().size());
+  }
+
+  @Test
+  void aChainWhoseLaterNodeMapsTheKeyFromAParentFieldOfTheEarlierFanOutIsRejected() {
+    // Every reading of the batch would carry the station's id as its key.
+    FatalAdapterException ex =
+        assertThrows(
+            FatalAdapterException.class,
+            () ->
+                compileChainIntoKey(
+                    "readingid",
+                    Map.of("$.rid", "$.stationid", "$.value", "$.readings[].value"),
+                    Map.of("$.readingid", "$.rid", "$.value", "$.value")));
+
+    assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
+    assertTrue(ex.getMessage().contains("every primary-key column"), ex.getMessage());
+  }
+
+  @SafeVarargs
+  private MappingNodeType.Compilation compileChainIntoKey(
+      String keyColumn, Map<String, Object>... fieldsPerNode) throws FatalAdapterException {
+    List<String> refs = List.of(REF_1, REF_2, REF_3);
+    Map<String, Map<String, Object>> artifacts = new HashMap<>();
+    List<GraphNode> nodes = new ArrayList<>();
+    for (int i = 0; i < fieldsPerNode.length; i++) {
+      artifacts.put(refs.get(i), mappingDoc(fieldsPerNode[i]));
+      nodes.add(mappingNode("m" + i, refs.get(i)));
+    }
+    return mappingNodeType.compile(
+        nodes,
+        new PostgisSinkStage(null),
+        new PostgisSinkSpec("readings", List.of(keyColumn)),
+        artifacts);
   }
 
   private FatalAdapterException compileExpectingRejection(

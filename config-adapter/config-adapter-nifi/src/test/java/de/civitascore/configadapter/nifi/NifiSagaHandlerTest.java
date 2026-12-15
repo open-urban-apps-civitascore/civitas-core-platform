@@ -747,7 +747,9 @@ class NifiSagaHandlerTest {
 
     String snapshot = capturedSnapshot(SagaCommandMessage.fromMap(payload));
 
-    assertTrue(snapshot.contains("/renamed"), "the mapping's target path is compiled");
+    assertTrue(
+        snapshot.contains("\\\"renamed\\\": field($r, \\\"id\\\", \\\"$.id\\\")"),
+        "the mapping's target path is compiled");
   }
 
   /** Deploys the command and returns the flow snapshot handed to the REST client. */

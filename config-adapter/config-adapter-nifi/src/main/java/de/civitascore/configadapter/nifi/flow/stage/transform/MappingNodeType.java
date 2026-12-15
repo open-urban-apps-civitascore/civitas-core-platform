@@ -21,44 +21,35 @@ import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkSpec;
 import de.civitascore.configadapter.nifi.flow.stage.sink.SinkSpec;
 import de.civitascore.configadapter.nifi.graph.NodeKind;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
-import de.civitascore.configadapter.nifi.mapping.CompiledMapping;
 import de.civitascore.configadapter.nifi.mapping.CompiledTransform;
 import de.civitascore.configadapter.nifi.mapping.ForkPlan;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.MappingConfig;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler;
 import de.civitascore.configadapter.nifi.mapping.ValueNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The mapping node kind: resolves each node's {@code mappingRef} against the trigger's artifacts
- * and compiles the chain to RecordPath (directly for a records sink, or via the FROST mapping
- * compiler for a mapped FROST sink). For a FROST sink the intermediate mappings stay plain record
- * transforms while the LAST mapping targets the sink's Thing-shaped structure and compiles into
- * flat intermediate fields plus the entity plan the sink's build half turns into its find-or-create
- * chain.
+ * and compiles the chain to JSLT (directly for a records sink, or via the flat fields of the FROST
+ * mapping compiler for a mapped FROST sink). For a FROST sink the intermediate mappings stay plain
+ * record transforms while the LAST mapping targets the sink's Thing-shaped structure and compiles
+ * into flat intermediate fields plus the entity plan the sink's build half turns into its
+ * find-or-create chain.
  */
 public final class MappingNodeType implements TransformNodeType {
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final MappingConfigParser mappingConfigParser;
-  private final RecordPathCompiler recordPathCompiler;
   private final FrostMappingCompiler frostMappingCompiler;
 
-  /**
-   * Creates the mapping kind.
-   *
-   * @param mappingConfigParser the mapping parser
-   * @param recordPathCompiler the RecordPath compiler
-   */
-  public MappingNodeType(
-      MappingConfigParser mappingConfigParser, RecordPathCompiler recordPathCompiler) {
+  public MappingNodeType(MappingConfigParser mappingConfigParser) {
     this.mappingConfigParser = mappingConfigParser;
-    this.recordPathCompiler = recordPathCompiler;
-    this.frostMappingCompiler = new FrostMappingCompiler(recordPathCompiler);
+    this.frostMappingCompiler = new FrostMappingCompiler();
   }
 
   @Override
@@ -79,40 +70,55 @@ public final class MappingNodeType implements TransformNodeType {
           AdapterErrorCode.NIFI_TEMPLATE_ERROR, sink.mappingRejectionMessage());
     }
     requireChainedStructures(ownNodes, mappingConfigs);
-    List<CompiledTransform> units = new ArrayList<>();
     if (sink.mappingSupport() == MappingSupport.ENVELOPE) {
-      // The last mapping targets the sink's Thing-shaped structure; the ones before it are
-      // ordinary record transformations between structures.
-      if (!(sinkSpec instanceof FrostSinkSpec frost) || frost.staProperties() == null) {
-        throw new FatalAdapterException(
-            AdapterErrorCode.NIFI_TEMPLATE_ERROR,
-            "a mapped FROST pipeline requires the mapping's target data structure on the FROST"
-                + " datasink; re-publish the dataset");
-      }
-      List<MappingConfig> intermediate = mappingConfigs.subList(0, mappingConfigs.size() - 1);
-      for (MappingConfig config : intermediate) {
-        units.add(recordPathCompiler.compile(config, sink.geometryEncoding()));
-      }
-      FrostMappingCompiler.FrostCompilation compilation =
-          frostMappingCompiler.compile(
-              mappingConfigs.get(mappingConfigs.size() - 1), frost.staProperties(), frost.port());
-      units.add(compilation.mapping());
-      return new Compilation(units, compilation.plan());
+      return compileForFrost(mappingConfigs, sink, sinkSpec, artifacts);
     }
-    // Each node compiles in isolation, against the paths it was authored with: nothing here derives
-    // the shape its predecessor emits. So a second node deriving its own fan-out is blind to one an
-    // earlier node already applied, and its ForkRecord targets an array the record has lost. That
-    // shape is unreachable while both nodes declare structure URNs — a node that fans out has no
-    // array target, so its declared target is flat and the handover rule forces the next node's
-    // source to be that flat structure — but nothing enforces it on the undeclared path. It fails
-    // loudly there (ClassCastException onto the failure route), so it is left to the chain-shape
-    // refactoring rather than papered over with a third rule saying what two already imply.
-    for (MappingConfig config : mappingConfigs) {
-      CompiledMapping compiled = recordPathCompiler.compile(config, sink.geometryEncoding());
-      requireElementLevelKey(compiled, config, sinkSpec);
-      units.add(compiled);
+    List<CompiledTransform> units = new ArrayList<>();
+    // A node compiles against its own source paths, not against the shape its predecessor emits,
+    // so a later fan-out can read an array that an earlier node removed. When the later node
+    // declares its source Data structure, the compiler rejects a path that the structure does not
+    // declare; otherwise the fan-out finds no element and the record goes to the error sink.
+    int last = mappingConfigs.size() - 1;
+    for (int i = 0; i <= last; i++) {
+      MappingConfig config = mappingConfigs.get(i);
+      boolean tableRows = i == last && sinkSpec instanceof PostgisSinkSpec;
+      units.add(compiler(config, artifacts).compile(config, sink.geometryEncoding(), tableRows));
     }
+    requireElementLevelKey(mappingConfigs, sinkSpec);
     return new Compilation(units, null);
+  }
+
+  /**
+   * The last mapping targets the sink's Thing-shaped structure; the ones before it are ordinary
+   * record transformations between structures. The last one compiles to the flat fields that the
+   * sink's find-or-create chain reads.
+   */
+  private Compilation compileForFrost(
+      List<MappingConfig> mappingConfigs,
+      SinkStage<?> sink,
+      SinkSpec sinkSpec,
+      Map<String, Map<String, Object>> artifacts)
+      throws FatalAdapterException {
+    if (!(sinkSpec instanceof FrostSinkSpec frost) || frost.staProperties() == null) {
+      throw new FatalAdapterException(
+          AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+          "a mapped FROST pipeline requires the mapping's target data structure on the FROST"
+              + " datasink; re-publish the dataset");
+    }
+    List<CompiledTransform> units = new ArrayList<>();
+    for (MappingConfig config : mappingConfigs.subList(0, mappingConfigs.size() - 1)) {
+      units.add(compiler(config, artifacts).compile(config, sink.geometryEncoding(), false));
+    }
+    FrostMappingCompiler.FrostCompilation compilation =
+        frostMappingCompiler.compile(mappingConfigs.getLast(), frost.staProperties(), frost.port());
+    MappingConfig flat = compilation.flatMapping();
+    units.add(compiler(flat, artifacts).compile(flat, sink.geometryEncoding(), false));
+    return new Compilation(units, compilation.plan());
+  }
+
+  private static JsltMappingCompiler compiler(
+      MappingConfig config, Map<String, Map<String, Object>> artifacts) {
+    return new JsltMappingCompiler(config.source() == null ? null : artifacts.get(config.source()));
   }
 
   /**
@@ -122,33 +128,51 @@ public final class MappingNodeType implements TransformNodeType {
    * winning, with no failure route and no error — the batching is what keeps Postgres from raising
    * its usual "cannot affect row a second time".
    *
-   * <p>A key column is element-level when its rule reads a source below the forked array, see
-   * {@link ForkPlan#readsAnElement}.
+   * <p>A key column is element-level when its value comes from below the forked array, see {@link
+   * ForkPlan#readsAnElement}. The node that fans out can come before the node that writes the key,
+   * so the key column is traced back through the rules of the later nodes to the node that fans
+   * out.
    */
-  private static void requireElementLevelKey(
-      CompiledMapping compiled, MappingConfig config, SinkSpec sinkSpec)
+  private static void requireElementLevelKey(List<MappingConfig> chain, SinkSpec sinkSpec)
       throws FatalAdapterException {
-    if (!compiled.fork().required() || !(sinkSpec instanceof PostgisSinkSpec postgis)) {
+    if (!(sinkSpec instanceof PostgisSinkSpec postgis) || postgis.primaryKeyColumns().isEmpty()) {
       return;
     }
     List<String> keyColumns = postgis.primaryKeyColumns();
-    if (keyColumns.isEmpty()
-        || keyColumns.stream().anyMatch(key -> readsAnElement(compiled.fork(), config, key))) {
-      return;
+    for (int node = 0; node < chain.size(); node++) {
+      ForkPlan fork = ForkPlan.forMapping(chain.get(node));
+      int forkingNode = node;
+      if (fork.required()
+          && keyColumns.stream().noneMatch(key -> readsAnElement(fork, chain, forkingNode, key))) {
+        throw new FatalAdapterException(
+            AdapterErrorCode.NIFI_MAPPING_ERROR,
+            "the fan-out over '"
+                + fork.describe()
+                + "' writes one row per element, but every primary-key column ("
+                + String.join(", ", keyColumns)
+                + ") is mapped from outside that array, so all rows would share one key and"
+                + " overwrite each other down to one; map a field from below the array onto a key"
+                + " column");
+      }
     }
-    throw new FatalAdapterException(
-        AdapterErrorCode.NIFI_MAPPING_ERROR,
-        "the fan-out over '"
-            + compiled.fork().recordPath()
-            + "' writes one row per element, but every primary-key column ("
-            + String.join(", ", keyColumns)
-            + ") is mapped from outside that array, so all rows would share one key and overwrite"
-            + " each other down to one; map a field from below the array onto a key column");
   }
 
-  private static boolean readsAnElement(ForkPlan fork, MappingConfig config, String column) {
-    ValueNode rule = config.fields().get("$." + column);
-    return rule != null && fork.readsAnElement(rule);
+  private static boolean readsAnElement(
+      ForkPlan fork, List<MappingConfig> chain, int forkingNode, String column) {
+    List<String> paths = List.of("$." + column);
+    for (int node = chain.size() - 1; node > forkingNode; node--) {
+      Map<String, ValueNode> fields = chain.get(node).fields();
+      paths =
+          paths.stream()
+              .map(fields::get)
+              .filter(Objects::nonNull)
+              .flatMap(rule -> rule.sourcePaths().stream())
+              .toList();
+    }
+    Map<String, ValueNode> fields = chain.get(forkingNode).fields();
+    return paths.stream()
+        .map(fields::get)
+        .anyMatch(rule -> rule != null && fork.readsAnElement(rule));
   }
 
   /**

@@ -1,6 +1,6 @@
 {
-  "name": "RouteExists",
-  "comments": "Routes an entity FlowFile by whether the find lookup resolved an @iot.id: a matching dynamic relationship (e.g. 'exists') vs. 'unmatched' (new). The dynamic relationship/expression is set per instance by the flow builder.",
+  "name": "RouteOnAttribute",
+  "comments": "",
   "position": {
     "x": 0.0,
     "y": 200.0

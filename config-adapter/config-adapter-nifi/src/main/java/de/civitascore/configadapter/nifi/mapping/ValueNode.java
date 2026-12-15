@@ -11,11 +11,12 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 /**
  * A single target-field rule in a CORE Mapping. A value is either a copy of a source path, a
- * constant, a concatenation, or a type conversion. The sealed hierarchy lets the RecordPath
- * compiler exhaustively pattern-match over the rule kinds.
+ * constant, a concatenation, or a type conversion. The sealed hierarchy lets the JSLT compiler
+ * exhaustively pattern-match over the rule kinds.
  */
 public sealed interface ValueNode
     permits ValueNode.CopyNode,
@@ -23,6 +24,20 @@ public sealed interface ValueNode
         ValueNode.ConcatNode,
         ValueNode.ConvertNode,
         ValueNode.GeoPointNode {
+
+  /** The source paths that this rule reads, in rule order; empty for a Literal. */
+  default List<String> sourcePaths() {
+    return switch (this) {
+      case CopyNode copy -> List.of(copy.sourcePath());
+      case ConstNode ignored -> List.of();
+      case ConcatNode concat ->
+          concat.inputs().stream().flatMap(input -> input.sourcePaths().stream()).toList();
+      case ConvertNode convert -> convert.input().sourcePaths();
+      case GeoPointNode point ->
+          Stream.concat(point.lon().sourcePaths().stream(), point.lat().sourcePaths().stream())
+              .toList();
+    };
+  }
 
   /**
    * Copies the value at {@code sourcePath} (a source JSONPath) into the target field. This is also
@@ -68,7 +83,7 @@ public sealed interface ValueNode
    * non-blank pattern, which this constructor enforces. The converse half — a non-date op must not
    * carry a pattern — is enforced upstream by {@code MappingConfigParser}, which rejects a stray
    * pattern (with a user-facing error) before this node is constructed; together they keep an
-   * illegal combination from reaching the RecordPath compiler.
+   * illegal combination from reaching the JSLT compiler.
    *
    * @param op the conversion operation
    * @param input the value to convert
