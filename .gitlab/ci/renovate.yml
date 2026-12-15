@@ -2,7 +2,7 @@
 # Ensures renovate.json is valid before merging changes
 
 validate-renovate-config:
-  image: node:22-alpine
+  image: node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
   stage: lint
   needs: []
   rules:

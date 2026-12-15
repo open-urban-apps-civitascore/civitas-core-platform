@@ -33,6 +33,8 @@
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_COMMIT_BRANCH == "develop"
+    # Mirrors .only-backend-changes, which builds the backend in every MR to a release branch.
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^release-/
     # Mirrors .only-backend-changes: every pipeline that builds portal-backend must also
     # publish Model Forge for that branch, since the backend jobs require it.
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -50,7 +52,7 @@
 # - develop: snapshot version (e.g., 0.1.0-SNAPSHOT)
 # - MR: merge request version (e.g., 0.1.0-MR-123-SNAPSHOT)
 setup-version-model-forge:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: .pre
   variables:
     MAVEN_OPTS: '-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository'
@@ -85,7 +87,7 @@ setup-version-model-forge:
 # Always runs (own rules, no `changes`) so the scanner has the graph even when the
 # build job is skipped because nothing changed.
 generate-graph-model-forge:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs:
     - job: setup-version-model-forge
@@ -215,7 +217,7 @@ validate-schemas-model-forge:
 # the Testcontainers-based tests (admin-ui boot test against a real PostgreSQL).
 test-model-forge:
   extends: .only-model-forge-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: build-package
   needs:
     - job: setup-version-model-forge
@@ -255,7 +257,7 @@ test-model-forge:
 # The admin UI sets maven.deploy.skip, so the console is not published.
 publish-model-forge:
   extends: .only-model-forge-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: deploy-package
   needs:
     - job: setup-version-model-forge

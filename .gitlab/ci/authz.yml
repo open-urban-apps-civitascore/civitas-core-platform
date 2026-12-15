@@ -120,7 +120,7 @@ bundle-authz-rego:
 # This must always run (needs: []) to ensure dependency scanning has the graph
 # even when the build job is skipped due to no changes
 generate-graph-authz:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   rules:
     # Always run on the nightly scheduled pipeline
@@ -155,7 +155,7 @@ generate-graph-authz:
 
 lint-authz:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   variables:
     MAVEN_OPTS: '-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository'
@@ -173,7 +173,7 @@ lint-authz:
 
 dependency-prune-authz:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: test
   needs:
     - job: setup-version-portal-model
@@ -195,7 +195,7 @@ dependency-prune-authz:
 
 test-authz:
   extends: .only-authz-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: test
   needs:
     - job: build-authz
@@ -236,7 +236,7 @@ test-authz:
 
 build-authz:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: build
   needs:
     - job: setup-version

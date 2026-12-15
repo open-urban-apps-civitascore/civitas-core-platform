@@ -23,7 +23,7 @@ public final class TestContainerImages {
   public static final String KAFKA = "confluentinc/cp-kafka:7.5.3";
 
   // renovate: datasource=docker
-  public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.6.4";
+  public static final String KEYCLOAK = "quay.io/keycloak/keycloak:26.8.2";
 
   // renovate: datasource=docker
   public static final String MAILPIT = "axllent/mailpit:v1.30";
@@ -48,13 +48,13 @@ public final class TestContainerImages {
   public static final String GEOSERVER_CLOUD_REST = "geoservercloud/geoserver-cloud-rest:3.0.1.1";
 
   // renovate: datasource=docker
-  public static final String FROST = "fraunhoferiosb/frost-server-http:2.7.3";
+  public static final String FROST = "fraunhoferiosb/frost-server-http:2.7.4";
 
   // renovate: datasource=docker
   public static final String RABBITMQ = "rabbitmq:4.1.3-alpine";
 
   // renovate: datasource=docker
-  public static final String NIFI = "apache/nifi:2.9.0";
+  public static final String NIFI = "apache/nifi:2.12.0";
 
   // renovate: datasource=docker
   public static final String MOSQUITTO = "eclipse-mosquitto:2.0";

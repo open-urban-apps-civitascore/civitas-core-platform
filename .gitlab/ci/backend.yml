@@ -10,6 +10,10 @@
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "staging"
     - if: $CI_COMMIT_BRANCH == "develop"
+    # api-test-backend runs in every MR to a release branch (see .api-test-stack-changes). Without
+    # the backend JAR it falls back to the develop image, which does not match the Bruno collection
+    # of the release branch. So build the backend in these MRs as well.
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^release-/
     # Run on MR only when backend files change
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
@@ -26,7 +30,7 @@
 # This must always run (needs: []) to ensure dependency scanning has the graph
 # even when the build job is skipped due to no changes
 generate-graph-backend:
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs: []
   rules:
@@ -62,7 +66,7 @@ generate-graph-backend:
 
 lint-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: lint
   needs: []
   variables:
@@ -84,7 +88,7 @@ check-migrations-backend:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - .gitlab/ci/scripts/check-migrations.mjs
-  image: node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+  image: node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
   stage: lint
   needs: []
   before_script:
@@ -100,7 +104,7 @@ check-migrations-backend:
 
 dependency-prune-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: test
   needs:
     - job: setup-version-portal-model
@@ -128,7 +132,7 @@ dependency-prune-backend:
 
 test-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: test
   needs:
     - job: build-backend
@@ -174,7 +178,7 @@ test-backend:
 
 integration-test-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: test
   needs:
     - job: build-backend
@@ -227,7 +231,7 @@ integration-test-backend:
 #  pipeline-engine migration to NiFi still pending, see WI 1622).
 # Auto-runs on main/develop, manual trigger on MRs (heavy: ~2 min, 6+ containers).
 saga-e2e-test-backend:
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: test
   needs:
     - job: build-backend
@@ -292,7 +296,7 @@ saga-e2e-test-backend:
 # extensions change, and the API test would then lose its FROST Pipelines in every other MR.
 build-frost-nar-api-test:
   extends: .api-test-stack-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: build-package
   needs: []
   variables:
@@ -319,8 +323,7 @@ build-frost-nar-api-test:
 # complementing the Maven-based unit and integration tests.
 # Auto-runs on main/develop, manual on MRs.
 api-test-backend:
-  tags:
-    - saas-linux-medium-amd64 # 4 cores, 16 GB memory
+  tags: [$HEAVY_JOB_RUNNER_TAG] # 4 cores, 16 GB memory; see .gitlab-ci.yml
   extends: .api-test-stack-changes
   image: docker:27
   stage: test # runs after build jobs provide JAR artifacts
@@ -388,7 +391,7 @@ api-test-backend:
     # Provision the NiFi parameter context the MQTT-TLS flows resolve their truststore password from
     - docker compose -p api-test $COMPOSE_FILES run --rm nifi-parameter-contexts
     # Run Bruno API tests from a container on the same Compose network
-    - docker run -d --name bruno-runner --network api-test-net node:22-alpine sleep infinity
+    - docker run -d --name bruno-runner --network api-test-net node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 sleep infinity
     - docker cp api/portal-backend/bruno-api/. bruno-runner:/tests/
     # The NiFi + GeoServer adapters are wired into the CI stack, so the dataset-saga Bruno
     # lifecycles run as the end-to-end acceptance gate.
@@ -429,7 +432,7 @@ api-test-backend:
 
 report-test-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25
+  image: maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7
   stage: test
   dependencies:
     - build-backend
@@ -454,7 +457,7 @@ report-test-backend:
 
 build-backend:
   extends: .only-backend-changes
-  image: maven:3.9-eclipse-temurin-25-alpine
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:485fc0351ce32c6f3aa1dd79bd89590e505604f7fc669ed79c9af53cc99ce31a
   stage: build
   needs:
     - job: setup-version
