@@ -7,11 +7,19 @@ import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
+import { cn } from '@/lib/utils'
 import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
 import { NamedApi } from '@/types/namedApis'
 import { API_TYPE_QUERY_BY_DATASINK_TYPE, apisOfDataSink, isActiveDataSink } from '@/utils/dataStorages'
 
 import { ApiCard } from './ApiCard'
+
+// The line of the first API starts at the heading, the line of any other API at the API before.
+const apiLineClassName = (isFirst: boolean, isLast: boolean): string => {
+  if (!isLast) return cn('bottom-0', isFirst ? 'top-[-2rem]' : 'top-[-0.75rem]')
+  if (isFirst) return 'top-[-2rem] h-[calc(50%+2rem)] rounded-bl-md border-b'
+  return 'top-[-0.75rem] h-[calc(50%+0.75rem)] rounded-bl-md border-b'
+}
 
 interface DataStorageCardProps {
   datasetId: string
@@ -78,14 +86,19 @@ export const DataStorageCard = ({
       <div className="py-4 pl-5 pr-4">
         {storageApis.length > 0 ? (
           <div className="flex flex-col gap-3">
-            <span className="text-sm font-normal text-muted-foreground">{t('apiOfStorage')}</span>
-            {storageApis.map(api => (
+            <span className="pl-10 text-sm font-normal text-muted-foreground">{t('apiOfStorage')}</span>
+            {storageApis.map((api, index) => (
               <div key={api.slug} className="relative pl-10">
-                {/* L-shaped line that links the API to the storage above (plan: Verbindungslinie). */}
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute left-2 top-[-0.75rem] h-[calc(50%+0.75rem)] w-5 rounded-bl-md border-b border-l"
+                  className={cn(
+                    'pointer-events-none absolute left-2 w-5 border-l',
+                    apiLineClassName(index === 0, index === storageApis.length - 1),
+                  )}
                 />
+                {index < storageApis.length - 1 && (
+                  <span aria-hidden className="pointer-events-none absolute left-2 top-1/2 w-5 border-b" />
+                )}
                 <ApiCard
                   api={api}
                   datasetId={datasetId}

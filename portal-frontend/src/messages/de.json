@@ -1754,8 +1754,20 @@
       "entityTypeName": "Entitätstyp",
       "entityTypeNamePlaceholder": "z. B. WeatherObserved",
       "addEntityType": "+ Weiteren Entitätstyp erstellen",
-      "removeEntityType": "Entitätstyp entfernen",
-      "entityTypesRequired": "Mindestens einen Entitätstyp anlegen."
+      "removeEntityType": "Entitätstyp {number} entfernen",
+      "entityTypesRequired": "Mindestens einen Entitätstyp anlegen.",
+      "tables": "Tabellen",
+      "tablesHint": "Die Tabellen werden aus der gewählten Datenstruktur erzeugt.",
+      "tableBlockTitle": "Tabellen aus Datenstruktur",
+      "mainTableName": "Name Haupttabelle",
+      "mainTableNamePlaceholder": "Name der Haupttabelle",
+      "mainTableNameHint": "Nur a–z, 0–9 und _",
+      "mainTableNameInvalid": "Nur Kleinbuchstaben a–z, Ziffern 0–9 und _. Das erste Zeichen darf keine Ziffer sein.",
+      "mainTableNameTaken": "Diesen Tabellennamen gibt es in diesem Datensatz schon.",
+      "tablesRequired": "Mindestens eine Tabelle anlegen.",
+      "previewTitle": "Erzeugte Tabellen (Vorschau) · {count}",
+      "addTable": "+ Weitere Tabelle erstellen",
+      "removeTable": "Tabelle {number} entfernen"
     },
     "messages": {
       "createSuccess": "Datenspeicher wurde erstellt.",

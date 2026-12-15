@@ -151,7 +151,15 @@ const renderModal = (
     </QueryClientProvider>,
   )
 
-const nameField = () => screen.getByRole('textbox', { name: /^Name/ })
+const removeEntityTypeButtonName = (number: number) => texts.modal.removeEntityType.replace('{number}', String(number))
+const removeTableButtonName = (number: number) => texts.modal.removeTable.replace('{number}', String(number))
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false)
+  Element.prototype.scrollIntoView = vi.fn()
+})
+
+const nameField = () => screen.getByRole('textbox', { name: /^Name\s*\*$/ })
 const descriptionField = () => screen.getByRole('textbox', { name: /^Beschreibung/ })
 const createButton = () => screen.getByRole('button', { name: texts.modal.create })
 const cancelButton = () => screen.getByRole('button', { name: 'Abbrechen' })
@@ -373,17 +381,11 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     queryClient = new QueryClient()
   })
 
-  // The Data structure picker is a Radix dialog with a table; jsdom has no pointer capture.
-  beforeAll(() => {
-    Element.prototype.hasPointerCapture = vi.fn(() => false)
-    Element.prototype.scrollIntoView = vi.fn()
-  })
-
   it('starts an NGSI-LD storage with one empty entity type block and no remove button', () => {
     renderModal(DATASINK_TYPES.NGSI_LD)
     expect(screen.getByRole('heading', { name: new RegExp(`^${texts.modal.entityTypes}`) })).toBeInTheDocument()
     expect(entityTypeFields()).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: texts.modal.removeEntityType })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: removeEntityTypeButtonName(1) })).not.toBeInTheDocument()
   })
 
   it('shows no entity type section for a sensor storage', () => {
@@ -396,7 +398,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     await userEvent.click(screen.getByRole('button', { name: texts.modal.addEntityType }))
     expect(entityTypeFields()).toHaveLength(2)
 
-    await userEvent.click(screen.getAllByRole('button', { name: texts.modal.removeEntityType })[1])
+    await userEvent.click(screen.getByRole('button', { name: removeEntityTypeButtonName(2) }))
     expect(entityTypeFields()).toHaveLength(1)
   })
 
@@ -406,7 +408,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     await userEvent.click(addButton)
     await waitFor(() => expect(dataStructureButtons()[1]).toHaveFocus())
 
-    await userEvent.click(screen.getAllByRole('button', { name: texts.modal.removeEntityType })[1])
+    await userEvent.click(screen.getByRole('button', { name: removeEntityTypeButtonName(2) }))
     expect(addButton).toHaveFocus()
   })
 
@@ -533,6 +535,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     expect(entityTypeFields()[0]).toHaveAccessibleDescription(
       expect.stringContaining(texts.messages.entityTypeCoreTerm),
     )
+    expect(entityTypeFields()[0]).toHaveFocus()
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -563,7 +566,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
       expect(entityTypeFields()).toHaveLength(1)
       expect(entityTypeFields()[0]).toHaveValue('ParkingSpot')
       expect(entityTypeFields()[0]).toBeDisabled()
-      expect(screen.queryByRole('button', { name: texts.modal.removeEntityType })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: removeEntityTypeButtonName(1) })).not.toBeInTheDocument()
       expect(dataStructureButtons()[0]).toBeDisabled()
       expect(dataStructureButtons()[0]).not.toHaveAccessibleName(
         expect.stringContaining(messages.dataStructurePicker.select),
@@ -650,6 +653,305 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
 
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(texts.messages.updateError))
       expect(onClose).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('DataStorageModal — Geospatial tables', () => {
+  const dataStructureButtons = () =>
+    screen.getAllByRole('button', { name: new RegExp(`^${messages.dataStructurePicker.label} `) })
+  const tableNameFields = () => screen.getAllByRole('textbox', { name: new RegExp(`^${texts.modal.mainTableName}`) })
+  const saveButton = () => screen.getByRole('button', { name: texts.modal.saveChanges })
+
+  const pickWeather = async (blockIndex = 0) => {
+    await userEvent.click(dataStructureButtons()[blockIndex])
+    const picker = await screen.findByRole('dialog', { name: messages.dataStructurePicker.select })
+    await userEvent.click(within(picker).getAllByTestId('expanderCell')[0].querySelector('button')!)
+    await userEvent.click(within(picker).getByRole('checkbox', { name: 'Select datastructure Version 1.0' }))
+    await userEvent.click(within(picker).getByTestId('confirmButton'))
+    await waitFor(() => expect(within(picker).queryByTestId('confirmButton')).not.toBeInTheDocument())
+  }
+
+  const fillTable = async (blockIndex: number, name: string) => {
+    await pickWeather(blockIndex)
+    await userEvent.type(tableNameFields()[blockIndex], name)
+  }
+
+  const table = (id: string, name: string, status: DataSink['status'] = 'PROVISIONED') => ({
+    id,
+    dataSetId: DATASET_ID,
+    dataSinkId: 'sink-geo',
+    name,
+    element: `urn:test:element:${name}` as string | undefined,
+    status,
+    inUseByLayer: false,
+    createdAt: '2026-01-01',
+    modifiedAt: '2026-01-01',
+  })
+
+  const savedGeoStorage = (): DataSink =>
+    ({
+      id: 'sink-geo',
+      dataSetId: DATASET_ID,
+      name: 'Test Storage 1',
+      pipelineIds: [],
+      dataSinkType: DATASINK_TYPES.POSTGIS,
+      status: 'PROVISIONED',
+      inUseByPipeline: false,
+      inUseByLayer: false,
+      configuration: {
+        tables: [table('table-1', 'roads'), table('table-gone', 'rivers', 'SCHEDULED_FOR_DELETION')],
+        entityTypes: [],
+      },
+      createdAt: '2026-01-01',
+      modifiedAt: '2026-01-01',
+    }) as DataSink
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockMutationState.isPending = false
+    mockMutateAsync.mockResolvedValue({ data: { id: 'sink-geo' } })
+    mockUpdateAsync.mockResolvedValue({ data: { id: 'sink-geo' } })
+    queryClient = new QueryClient()
+  })
+
+  it('starts a Geospatial storage with one empty table block and no remove button', () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    expect(screen.getByRole('heading', { name: new RegExp(`^${texts.modal.tables}\\s*\\*$`) })).toBeInTheDocument()
+    expect(screen.getByText(texts.modal.tableBlockTitle)).toBeInTheDocument()
+    expect(tableNameFields()).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: removeTableButtonName(1) })).not.toBeInTheDocument()
+  })
+
+  it('names the block after the chosen Data structure', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await pickWeather()
+    expect(await screen.findByRole('heading', { name: 'Weather' })).toBeInTheDocument()
+  })
+
+  it('previews the main table once its name is valid', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await userEvent.type(tableNameFields()[0], 'Stations')
+    expect(screen.queryByTestId('tablePreview')).not.toBeInTheDocument()
+
+    await userEvent.clear(tableNameFields()[0])
+    await userEvent.type(tableNameFields()[0], 'stations')
+    const preview = screen.getByTestId('tablePreview')
+    expect(preview).toHaveTextContent('Erzeugte Tabellen (Vorschau) · 1')
+    expect(preview).toHaveTextContent('stations')
+  })
+
+  it('rejects a name that breaks the rule for main table names', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await userEvent.type(nameField(), 'Test Storage 1')
+    await fillTable(0, '1stations')
+    await userEvent.click(createButton())
+
+    expect(await screen.findByText(texts.modal.mainTableNameInvalid)).toBeInTheDocument()
+    expect(mockMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('rejects a name that another block of the modal has', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await userEvent.type(nameField(), 'Test Storage 1')
+    await fillTable(0, 'stations')
+    await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+    await fillTable(1, 'stations')
+    await userEvent.click(createButton())
+
+    expect(await screen.findByText(texts.modal.mainTableNameTaken)).toBeInTheDocument()
+    expect(tableNameFields()[1]).toHaveAccessibleDescription(expect.stringContaining(texts.modal.mainTableNameTaken))
+    expect(mockMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('creates the storage with all its tables in one request', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await userEvent.type(nameField(), 'Test Storage 1')
+    await fillTable(0, 'stations')
+    await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+    await fillTable(1, 'sensors')
+    await userEvent.click(createButton())
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1))
+    expect(mockMutateAsync).toHaveBeenCalledWith({
+      datasetId: DATASET_ID,
+      data: {
+        dataSinkType: DATASINK_TYPES.POSTGIS,
+        name: 'Test Storage 1',
+        description: undefined,
+        configuration: {
+          tables: [
+            { name: 'stations', element: WEATHER_URN },
+            { name: 'sensors', element: WEATHER_URN },
+          ],
+        },
+      },
+    })
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'two tables of the list with one name',
+      mockApiError(400, "Two tables of the list are named 'stations'", 'urn:civitas:error:INVALID_INPUT'),
+    ],
+    [
+      'a name the dataset already has',
+      mockApiError(409, "This dataset already has a table 'stations'", 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'),
+    ],
+  ])('shows the refusal of %s at the block and stays open', async (_case, error) => {
+    mockMutateAsync.mockRejectedValue(error)
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await userEvent.type(nameField(), 'Test Storage 1')
+    await fillTable(0, 'stations')
+    await userEvent.click(createButton())
+
+    expect(await screen.findByText(texts.modal.mainTableNameTaken)).toBeInTheDocument()
+    expect(tableNameFields()[0]).toHaveAccessibleDescription(expect.stringContaining(texts.modal.mainTableNameTaken))
+    expect(tableNameFields()[0]).toHaveFocus()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('reports the created storage once to onCreated', async () => {
+    const createdStorage = { id: 'sink-geo', dataSinkType: DATASINK_TYPES.POSTGIS, name: 'Test Storage 1' } as DataSink
+    mockMutateAsync.mockResolvedValue({ data: createdStorage })
+    const onCreated = vi.fn()
+    renderModal(DATASINK_TYPES.POSTGIS, onCreated)
+    await userEvent.type(nameField(), 'Test Storage 1')
+    await fillTable(0, 'stations')
+    await userEvent.click(createButton())
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(onCreated).toHaveBeenCalledTimes(1)
+    expect(onCreated).toHaveBeenCalledWith(createdStorage)
+  })
+
+  it('offers a remove button on each block while there is more than one, and removes the chosen block', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await userEvent.type(tableNameFields()[0], 'stations')
+    await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+    await userEvent.type(tableNameFields()[1], 'sensors')
+    expect(screen.getByRole('button', { name: removeTableButtonName(1) })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: removeTableButtonName(2) })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(1) }))
+    expect(tableNameFields()).toHaveLength(1)
+    expect(tableNameFields()[0]).toHaveValue('sensors')
+    expect(screen.queryByRole('button', { name: removeTableButtonName(1) })).not.toBeInTheDocument()
+  })
+
+  it('moves the focus into a new block and back to the add button after a removal', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    const addButton = screen.getByRole('button', { name: texts.modal.addTable })
+    await userEvent.click(addButton)
+    await waitFor(() => expect(dataStructureButtons()[1]).toHaveFocus())
+
+    await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(2) }))
+    expect(addButton).toHaveFocus()
+  })
+
+  it('sends nothing when the user cancels', async () => {
+    renderModal(DATASINK_TYPES.POSTGIS)
+    await fillTable(0, 'stations')
+    await userEvent.click(cancelButton())
+    expect(onClose).toHaveBeenCalled()
+    expect(mockMutateAsync).not.toHaveBeenCalled()
+  })
+
+  describe('edit mode', () => {
+    it('shows the active saved tables read-only and leaves out the ones scheduled for deletion', () => {
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage() })
+      expect(tableNameFields()).toHaveLength(1)
+      expect(tableNameFields()[0]).toHaveValue('roads')
+      expect(tableNameFields()[0]).toBeDisabled()
+      expect(dataStructureButtons()[0]).toBeDisabled()
+      expect(screen.getByRole('button', { name: texts.modal.addTable })).toBeEnabled()
+    })
+
+    it('keeps the name of a table scheduled for deletion reserved', async () => {
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage() })
+      await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+      await fillTable(1, 'rivers')
+      await userEvent.click(saveButton())
+
+      expect(await screen.findByText(texts.modal.mainTableNameTaken)).toBeInTheDocument()
+      expect(mockUpdateAsync).not.toHaveBeenCalled()
+    })
+
+    it('saves the active saved tables by id and the new one without, and no table scheduled for deletion', async () => {
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage() })
+      await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+      await fillTable(1, 'stations')
+      await userEvent.click(saveButton())
+
+      await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+      expect(mockUpdateAsync.mock.calls[0][0].data.configuration).toEqual({
+        tables: [
+          { id: 'table-1', name: 'roads', element: 'urn:test:element:roads' },
+          { name: 'stations', element: WEATHER_URN },
+        ],
+        entityTypes: [],
+      })
+    })
+
+    it('offers a remove button only on a new block, also when it is the only new one', async () => {
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage() })
+      await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+      expect(screen.queryByRole('button', { name: removeTableButtonName(1) })).not.toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(2) }))
+      expect(tableNameFields()).toHaveLength(1)
+      expect(tableNameFields()[0]).toHaveValue('roads')
+    })
+
+    it('rejects a new name that an active saved table has, ignoring case', async () => {
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage() })
+      await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+      await fillTable(1, 'roads')
+      await userEvent.click(saveButton())
+
+      expect(await screen.findByText(texts.modal.mainTableNameTaken)).toBeInTheDocument()
+      expect(tableNameFields()[1]).toHaveAccessibleDescription(expect.stringContaining(texts.modal.mainTableNameTaken))
+      expect(mockUpdateAsync).not.toHaveBeenCalled()
+    })
+
+    it('starts a storage without tables with no block and saves it without tables', async () => {
+      const dataSink = savedGeoStorage()
+      dataSink.configuration.tables = []
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink })
+      expect(screen.queryByRole('textbox', { name: new RegExp(`^${texts.modal.mainTableName}`) })).toBeNull()
+      expect(screen.getByRole('heading', { name: new RegExp(`^${texts.modal.tables}$`) })).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+      await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(1) }))
+      expect(screen.queryByRole('textbox', { name: new RegExp(`^${texts.modal.mainTableName}`) })).toBeNull()
+      await userEvent.click(saveButton())
+
+      await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+      expect(mockUpdateAsync.mock.calls[0][0].data.configuration).toEqual({ tables: [], entityTypes: [] })
+    })
+
+    it('lets the user choose a Data structure for a saved table without one and sends it with the id', async () => {
+      const dataSink = savedGeoStorage()
+      dataSink.configuration.tables = [{ ...table('table-1', 'roads'), element: undefined }]
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink })
+      expect(tableNameFields()[0]).toBeDisabled()
+      expect(dataStructureButtons()[0]).toBeEnabled()
+      expect(dataStructureButtons()[0]).toHaveAccessibleName(
+        `${messages.dataStructurePicker.label} * ${messages.dataStructurePicker.select}`,
+      )
+
+      await userEvent.click(saveButton())
+      expect(await screen.findByText(messages.common.errors.required)).toBeInTheDocument()
+      expect(dataStructureButtons()[0]).toHaveFocus()
+      expect(mockUpdateAsync).not.toHaveBeenCalled()
+
+      await pickWeather()
+      await userEvent.click(saveButton())
+      await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+      expect(mockUpdateAsync.mock.calls[0][0].data.configuration.tables).toEqual([
+        { id: 'table-1', name: 'roads', element: WEATHER_URN },
+      ])
     })
   })
 })

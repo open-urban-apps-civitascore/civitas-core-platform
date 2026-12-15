@@ -30,12 +30,11 @@ import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH } from '@/types/common'
 import {
   DataSink,
   DATASINK_TYPES,
-  type DataSinkEntityTypeFormData,
-  type DataSinkEntityTypeInput,
   DataSinkType,
   dataStorageFormSchemaFor,
   type DataStorageFormValues,
 } from '@/types/datasinks'
+import { tableOfId } from '@/utils/dataStorages'
 import {
   isNgsiLdEntityTypeInvalidError,
   isNotDraftError,
@@ -43,9 +42,19 @@ import {
   isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeTaken,
+  takenTableName,
 } from '@/utils/errors'
 
+import {
+  emptyEntityType,
+  emptyTable,
+  initialFormValues,
+  reservedTableNamesOf,
+  toEntityTypeInputs,
+  toTableInputs,
+} from './dataStorageFormValues'
 import { EntityTypeBlock } from './EntityTypeBlock'
+import { GeoTableBlock } from './GeoTableBlock'
 
 interface DataStorageModalProps {
   datasetId: string
@@ -58,31 +67,6 @@ interface DataStorageModalProps {
 }
 
 const FORM_ITEM_PROPS = { className: 'flex flex-col gap-2' }
-
-const emptyEntityType = (): DataSinkEntityTypeFormData => ({ dataStructureVersionKey: '', element: '', entityType: '' })
-
-const savedEntityTypesOf = (dataSink: DataSink): DataSinkEntityTypeFormData[] =>
-  dataSink.configuration.entityTypes.map(({ id, entityType, element, dataStructureVersion }) => ({
-    id,
-    entityType,
-    element,
-    dataStructureVersionKey: dataStructureVersion
-      ? `${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`
-      : '',
-  }))
-
-const initialEntityTypes = (
-  dataSinkType: DataSinkType,
-  dataSink: DataSink | undefined,
-  isNewEntityTypeAppended: boolean,
-): DataSinkEntityTypeFormData[] => {
-  if (dataSinkType !== DATASINK_TYPES.NGSI_LD) return []
-  const saved = dataSink ? savedEntityTypesOf(dataSink) : []
-  return saved.length === 0 || isNewEntityTypeAppended ? [...saved, emptyEntityType()] : saved
-}
-
-const toEntityTypeInputs = (entityTypes: DataSinkEntityTypeFormData[]): DataSinkEntityTypeInput[] =>
-  entityTypes.map(({ id, entityType, element }) => (id ? { id, entityType, element } : { entityType, element }))
 
 export const DataStorageModal = (props: DataStorageModalProps) => {
   const {
@@ -106,26 +90,36 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const isEdit = dataSink !== undefined
   const isNgsiLd = dataSinkType === DATASINK_TYPES.NGSI_LD
   const typeName = t(`types.${dataSinkType}`)
+  const isPostgis = dataSinkType === DATASINK_TYPES.POSTGIS
   const addEntityTypeRef = useRef<HTMLButtonElement>(null)
+  const addTableRef = useRef<HTMLButtonElement>(null)
 
   const form = useForm<DataStorageFormValues>({
-    resolver: zodResolver(dataStorageFormSchemaFor(dataSinkType, isEdit)),
-    defaultValues: {
-      name: dataSink?.name ?? '',
-      description: dataSink?.description ?? '',
-      entityTypes: initialEntityTypes(dataSinkType, dataSink, isNewEntityTypeAppended),
-    },
+    resolver: zodResolver(
+      dataStorageFormSchemaFor(dataSinkType, { isEdit, reservedTableNames: reservedTableNamesOf(dataSink) }),
+    ),
+    defaultValues: initialFormValues({ dataSinkType, dataSink, isNewEntityTypeAppended }),
   })
   const entityTypeFields = useFieldArray({ control: form.control, name: 'entityTypes', keyName: '_key' })
+  const tableFields = useFieldArray({ control: form.control, name: 'tables', keyName: '_key' })
 
   const storageTitle = form.watch('name') || typeName
   const entityTypesErrors = form.formState.errors.entityTypes
   const entityTypesError = entityTypesErrors?.root?.message ?? entityTypesErrors?.message
+  const tablesErrors = form.formState.errors.tables
+  const tablesError = tablesErrors?.root?.message ?? tablesErrors?.message
 
   const removeEntityType = (index: number) => {
     entityTypeFields.remove(index)
     addEntityTypeRef.current?.focus()
   }
+
+  const removeTable = (index: number) => {
+    tableFields.remove(index)
+    addTableRef.current?.focus()
+  }
+
+  const isTableRemovable = (tableId: string | undefined) => !tableId && (isEdit || tableFields.fields.length > 1)
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen && !isPending) onClose()
@@ -135,11 +129,24 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     const index =
       entityType === null ? -1 : form.getValues('entityTypes').findIndex(et => et.entityType.trim() === entityType)
     if (index === -1) return false
-    form.setError(`entityTypes.${index}.entityType`, { message })
+    form.setError(`entityTypes.${index}.entityType`, { message }, { shouldFocus: true })
+    return true
+  }
+
+  const setTableError = (tableName: string | null): boolean => {
+    const name = tableName?.toLowerCase()
+    const index = form.getValues('tables').findLastIndex(table => table.name.trim().toLowerCase() === name)
+    if (index === -1) return false
+    form.setError(
+      `tables.${index}.name`,
+      { message: 'dataStorages.modal.mainTableNameTaken' satisfies MessageKey },
+      { shouldFocus: true },
+    )
     return true
   }
 
   const showSaveError = (error: unknown) => {
+    if (setTableError(takenTableName(error))) return
     if (setEntityTypeError(ngsiLdEntityTypeTaken(error), 'dataStorages.messages.entityTypeExists')) return
     if (setEntityTypeError(ngsiLdCoreTermEntityType(error), 'dataStorages.messages.entityTypeCoreTerm')) return
     if (isNgsiLdEntityTypeInvalidError(error)) {
@@ -156,14 +163,10 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     }
   }
 
-  const save = async ({ name, description, entityTypes }: DataStorageFormValues): Promise<DataSink> => {
+  const save = async ({ name, description, entityTypes, tables }: DataStorageFormValues): Promise<DataSink> => {
     const entityTypeInputs = toEntityTypeInputs(entityTypes)
+    const tableInputs = toTableInputs(tables)
     if (dataSink) {
-      const tables = dataSink.configuration.tables.map(({ id, name: tableName, element }) => ({
-        id,
-        name: tableName,
-        element,
-      }))
       const response = await updateDataSink.mutateAsync({
         datasetId,
         dataSinkId: dataSink.id,
@@ -171,7 +174,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           dataSinkType,
           name,
           description: description || undefined,
-          configuration: { tables, entityTypes: entityTypeInputs },
+          configuration: { tables: tableInputs, entityTypes: entityTypeInputs },
         },
       })
       return response.data
@@ -183,6 +186,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
         name,
         description: description || undefined,
         ...(isNgsiLd && { configuration: { entityTypes: entityTypeInputs } }),
+        ...(isPostgis && { configuration: { tables: tableInputs } }),
       },
     })
     return response.data
@@ -205,7 +209,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent
         data-testid="dataStorageModal"
-        className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader className="-mx-6 flex-row items-center gap-3 border-b px-6 pb-4 text-left">
@@ -279,6 +283,48 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                   }
                 >
                   {t('modal.addEntityType')}
+                </Button>
+              </section>
+            )}
+
+            {isPostgis && (
+              <section className="flex flex-col gap-3 border-t pt-4" aria-labelledby={`${formId}-tables`}>
+                <div className="flex flex-col gap-1">
+                  <h3 id={`${formId}-tables`} className="font-semibold">
+                    {t('modal.tables')}
+                    {!isEdit && <span className="ml-1 text-red-500">*</span>}
+                  </h3>
+                  {tablesError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {tMessages(tablesError as MessageKey)}
+                    </p>
+                  )}
+                </div>
+                {tableFields.fields.map((field, index) => (
+                  <GeoTableBlock
+                    key={field._key}
+                    form={form}
+                    index={index}
+                    isSaved={!!field.id}
+                    isDataStructureSaved={!!field.id && !!tableOfId(dataSink, field.id)?.element}
+                    isDisabled={isPending}
+                    storageTitle={storageTitle}
+                    onRemove={isTableRemovable(field.id) ? () => removeTable(index) : undefined}
+                  />
+                ))}
+                <Button
+                  ref={addTableRef}
+                  type="button"
+                  variant="link"
+                  className="self-start px-0"
+                  disabled={isPending}
+                  onClick={() =>
+                    tableFields.append(emptyTable(), {
+                      focusName: `tables.${tableFields.fields.length}.dataStructureVersionKey`,
+                    })
+                  }
+                >
+                  {t('modal.addTable')}
                 </Button>
               </section>
             )}

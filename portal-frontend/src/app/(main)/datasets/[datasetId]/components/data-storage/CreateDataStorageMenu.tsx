@@ -39,10 +39,12 @@ export const CreateDataStorageMenu = (props: CreateDataStorageMenuProps) => {
   const [selectedType, setSelectedType] = useState<DataSinkType | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
 
-  const canCreateNgsiLdStorage = isNgsiLdEnabled && canReadDatastructures
-  const offeredTypes: DataSinkType[] = canCreateNgsiLdStorage
-    ? [DATASINK_TYPES.FROST, DATASINK_TYPES.NGSI_LD]
-    : [DATASINK_TYPES.FROST]
+  // Geospatial and NGSI-LD storages need the right to read Data structures.
+  const offeredTypes: DataSinkType[] = [
+    DATASINK_TYPES.FROST,
+    ...(canReadDatastructures ? [DATASINK_TYPES.POSTGIS] : []),
+    ...(canReadDatastructures && isNgsiLdEnabled ? [DATASINK_TYPES.NGSI_LD] : []),
+  ]
   const types = creatableDataSinkTypes(dataSinks, offeredTypes)
   const hasTypes = types.length > 0
 

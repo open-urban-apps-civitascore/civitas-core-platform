@@ -26,6 +26,7 @@ import {
   isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeTaken,
+  takenTableName,
   toConnectionTestProblem,
   unreachableModelMembers,
 } from './errors'
@@ -623,5 +624,37 @@ describe('getCqlFilterApiError', () => {
     ['an error that is not an axios error', new Error('plain error')],
   ])('returns null for %s', (_case, error) => {
     expect(getCqlFilterApiError(error)).toBeNull()
+  })
+})
+
+describe('takenTableName', () => {
+  const INVALID_INPUT = 'urn:civitas:error:INVALID_INPUT'
+  const UNIQUE = 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'
+
+  it('gives the name that two tables of the list share', () => {
+    expect(takenTableName(mockApiError(400, "Two tables of the list are named 'stations'", INVALID_INPUT))).toBe(
+      'stations',
+    )
+  })
+
+  it('gives the name that the dataset already has', () => {
+    expect(takenTableName(mockApiError(409, "This dataset already has a table 'stations'", UNIQUE))).toBe('stations')
+  })
+
+  it('gives the name of a table scheduled for deletion', () => {
+    const detail =
+      "A table 'stations' of this dataset is scheduled for deletion; choose another name or release the dataset first"
+    expect(takenTableName(mockApiError(409, detail, UNIQUE))).toBe('stations')
+  })
+
+  it('gives null for another error', () => {
+    expect(takenTableName(mockApiError(409, 'This dataset already has a POSTGIS Data storage', UNIQUE))).toBeNull()
+    expect(takenTableName(mockApiError(400, "entityType 'Feature' is a term", INVALID_INPUT))).toBeNull()
+    expect(
+      takenTableName(
+        mockApiError(409, "This dataset already has a table 'stations'", 'urn:civitas:error:RESOURCE_IN_USE'),
+      ),
+    ).toBeNull()
+    expect(takenTableName(new Error('boom'))).toBeNull()
   })
 })

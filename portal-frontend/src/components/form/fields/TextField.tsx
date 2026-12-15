@@ -16,6 +16,7 @@ interface TextFieldProps<T extends FieldValues> extends InputPropsWithoutForm {
   placeholder?: string
   label: string
   hint?: string
+  isHintBelowInput?: boolean
   // eslint-disable-next-line react/boolean-prop-naming
   required?: boolean
   formItemProps?: DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>
@@ -36,6 +37,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
     placeholder,
     label,
     hint,
+    isHintBelowInput = false,
     required = false,
     formItemProps,
     disabled,
@@ -76,7 +78,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
               formItemProps?.className,
             )}
           >
-            {isHintShown ? (
+            {isHintShown && !isHintBelowInput ? (
               <div>
                 {renderFormLabel(isFieldErrorHidden)}
                 <FormDescription data-testid={`${name}Hint`} className="mt-1">
@@ -122,6 +124,11 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
                     <FormMessage data-testid={`${name}ManualFormMessage`} className="mt-2">
                       {manualError}
                     </FormMessage>
+                  )}
+                  {isHintShown && isHintBelowInput && (
+                    <FormDescription data-testid={`${name}Hint`} className="mt-2">
+                      {hint}
+                    </FormDescription>
                   )}
                 </div>
                 {hasCharacterCount && maxLength && !disabled && (

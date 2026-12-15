@@ -84,13 +84,15 @@ describe('CreateDataStorageMenu', () => {
     mockMutateAsync.mockResolvedValue({ data: { id: 'sink-1' } })
   })
 
-  it('offers the sensor and the NGSI type with their subtitles while the Dataset has no storage', async () => {
+  it('offers every type with its subtitle, in this order, while the Dataset has no storage', async () => {
     renderMenu()
     await openMenu()
     expect(screen.getByText(texts.selectType)).toBeInTheDocument()
-    expect(menuItem(DATASINK_TYPES.FROST)).toHaveTextContent(texts.typeSubtitles.FROST)
-    expect(menuItem(DATASINK_TYPES.NGSI_LD)).toHaveTextContent(texts.typeSubtitles.NGSI_LD)
-    expect(menuItem(DATASINK_TYPES.POSTGIS)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+      `${texts.types.FROST}${texts.typeSubtitles.FROST}`,
+      `${texts.types.POSTGIS}${texts.typeSubtitles.POSTGIS}`,
+      `${texts.types.NGSI_LD}${texts.typeSubtitles.NGSI_LD}`,
+    ])
   })
 
   it('offers only the types the Dataset has no storage of', async () => {
@@ -114,21 +116,22 @@ describe('CreateDataStorageMenu', () => {
     expect(menuItem(DATASINK_TYPES.NGSI_LD)).not.toBeInTheDocument()
   })
 
-  it('offers the NGSI type only with the right to read Data structures', async () => {
+  it('offers the Geospatial and the NGSI type only with the right to read Data structures', async () => {
     mockCanReadDatastructures = false
     renderMenu()
     await openMenu()
     expect(menuItem(DATASINK_TYPES.FROST)).toBeInTheDocument()
+    expect(menuItem(DATASINK_TYPES.POSTGIS)).not.toBeInTheDocument()
     expect(menuItem(DATASINK_TYPES.NGSI_LD)).not.toBeInTheDocument()
   })
 
   it('hides the button when no type is left', () => {
-    renderMenu([storage(DATASINK_TYPES.FROST), storage(DATASINK_TYPES.NGSI_LD)])
+    renderMenu([storage(DATASINK_TYPES.FROST), storage(DATASINK_TYPES.POSTGIS), storage(DATASINK_TYPES.NGSI_LD)])
     expect(menuButton()).not.toBeInTheDocument()
   })
 
-  it('hides the button when the only offered type exists and the NGSI-LD feature is off', () => {
-    mockNgsiLdEnabled = false
+  it('hides the button when the only offered type exists and Data structures may not be read', () => {
+    mockCanReadDatastructures = false
     renderMenu([storage(DATASINK_TYPES.FROST)])
     expect(menuButton()).not.toBeInTheDocument()
   })
@@ -144,7 +147,7 @@ describe('CreateDataStorageMenu', () => {
   })
 
   it('moves the focus to the fallback when the last type was created and the button disappears', async () => {
-    mockNgsiLdEnabled = false
+    mockCanReadDatastructures = false
     const { rerender } = renderMenu()
     await openMenu()
     await userEvent.click(menuItem(DATASINK_TYPES.FROST)!)
@@ -159,7 +162,7 @@ describe('CreateDataStorageMenu', () => {
   })
 
   it('moves the focus to the fallback when the modal closes after the button disappeared', async () => {
-    mockNgsiLdEnabled = false
+    mockCanReadDatastructures = false
     const { rerender } = renderMenu()
     await openMenu()
     await userEvent.click(menuItem(DATASINK_TYPES.FROST)!)

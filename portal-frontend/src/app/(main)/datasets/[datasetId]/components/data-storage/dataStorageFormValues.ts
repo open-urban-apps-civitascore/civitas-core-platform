@@ -1,0 +1,80 @@
+import {
+  type DataSink,
+  DATASINK_STATUS,
+  DATASINK_TYPES,
+  type DataSinkEntityTypeFormData,
+  type DataSinkEntityTypeInput,
+  type DataSinkTableInput,
+  type DataSinkType,
+  type DataStorageFormValues,
+  type GeoTableFormData,
+} from '@/types/datasinks'
+import type { DatastructureVersionSummary } from '@/types/datastructures'
+import { activeTablesOf } from '@/utils/dataStorages'
+
+const compositeKeyOf = (version: DatastructureVersionSummary | undefined) =>
+  version ? `${version.dataStructureId}/${version.id}` : ''
+
+export const emptyEntityType = (): DataSinkEntityTypeFormData => ({
+  dataStructureVersionKey: '',
+  element: '',
+  entityType: '',
+})
+
+export const emptyTable = (): GeoTableFormData => ({ dataStructureVersionKey: '', element: '', name: '' })
+
+export const reservedTableNamesOf = (dataSink: DataSink | undefined): string[] => {
+  const scheduledTables = (dataSink?.configuration.tables ?? []).filter(
+    table => table.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION,
+  )
+  return scheduledTables.map(table => table.name)
+}
+
+interface InitialValuesOptions {
+  dataSinkType: DataSinkType
+  dataSink: DataSink | undefined
+  isNewEntityTypeAppended: boolean
+}
+
+const initialEntityTypes = (options: InitialValuesOptions): DataSinkEntityTypeFormData[] => {
+  const { dataSinkType, dataSink, isNewEntityTypeAppended } = options
+  if (dataSinkType !== DATASINK_TYPES.NGSI_LD) return []
+  const savedEntityTypes: DataSinkEntityTypeFormData[] = (dataSink?.configuration.entityTypes ?? []).map(
+    ({ id, entityType, element, dataStructureVersion }) => ({
+      id,
+      entityType,
+      element,
+      dataStructureVersionKey: compositeKeyOf(dataStructureVersion),
+    }),
+  )
+  if (savedEntityTypes.length === 0 || isNewEntityTypeAppended) return [...savedEntityTypes, emptyEntityType()]
+  return savedEntityTypes
+}
+
+const initialTables = (options: InitialValuesOptions): GeoTableFormData[] => {
+  const { dataSinkType, dataSink } = options
+  if (dataSinkType !== DATASINK_TYPES.POSTGIS) return []
+  if (!dataSink) return [emptyTable()]
+  return activeTablesOf(dataSink).map(({ id, name, element, dataStructureVersion }) => ({
+    id,
+    name,
+    element: element ?? '',
+    dataStructureVersionKey: compositeKeyOf(dataStructureVersion),
+  }))
+}
+
+export const initialFormValues = (options: InitialValuesOptions): DataStorageFormValues => {
+  const { dataSink } = options
+  return {
+    name: dataSink?.name ?? '',
+    description: dataSink?.description ?? '',
+    entityTypes: initialEntityTypes(options),
+    tables: initialTables(options),
+  }
+}
+
+export const toEntityTypeInputs = (entityTypes: DataSinkEntityTypeFormData[]): DataSinkEntityTypeInput[] =>
+  entityTypes.map(({ id, entityType, element }) => (id ? { id, entityType, element } : { entityType, element }))
+
+export const toTableInputs = (tables: GeoTableFormData[]): DataSinkTableInput[] =>
+  tables.map(({ id, name, element }) => (id ? { id, name, element } : { name, element }))

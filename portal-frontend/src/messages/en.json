@@ -1754,8 +1754,20 @@
       "entityTypeName": "Entity type",
       "entityTypeNamePlaceholder": "e.g. WeatherObserved",
       "addEntityType": "+ Create another entity type",
-      "removeEntityType": "Remove entity type",
-      "entityTypesRequired": "Create at least one entity type."
+      "removeEntityType": "Remove entity type {number}",
+      "entityTypesRequired": "Create at least one entity type.",
+      "tables": "Tables",
+      "tablesHint": "The tables are created from the selected Data structure.",
+      "tableBlockTitle": "Tables from Data structure",
+      "mainTableName": "Main table name",
+      "mainTableNamePlaceholder": "Name of the main table",
+      "mainTableNameHint": "Only a–z, 0–9 and _",
+      "mainTableNameInvalid": "Only lowercase letters a–z, digits 0–9 and _. The first character must not be a digit.",
+      "mainTableNameTaken": "This table name already exists in this Dataset.",
+      "tablesRequired": "Create at least one table.",
+      "previewTitle": "Generated tables (preview) · {count}",
+      "addTable": "+ Create another table",
+      "removeTable": "Remove table {number}"
     },
     "messages": {
       "createSuccess": "Data storage was created.",

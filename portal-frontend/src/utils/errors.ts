@@ -49,6 +49,17 @@ export const ngsiLdEntityTypeTaken = (error: unknown): string | null => {
   return /already has the entity type '([A-Za-z][A-Za-z0-9_]*)'/.exec(problem.detail)?.[1] ?? null
 }
 
+/** The table name that the list repeats or that the dataset already has, else null */
+export const takenTableName = (error: unknown): string | null => {
+  const listProblem = problemWithStatus(error, 400)
+  if (listProblem && hasErrorType(listProblem, 'INVALID_INPUT')) {
+    return /Two tables of the list are named '([A-Za-z0-9_]+)'/.exec(listProblem.detail)?.[1] ?? null
+  }
+  const datasetProblem = problemWithStatus(error, 409)
+  if (!datasetProblem || !hasErrorType(datasetProblem, 'UNIQUE_CONSTRAINT_VIOLATION')) return null
+  return /(?:already has a table|A table) '([A-Za-z0-9_]+)'/.exec(datasetProblem.detail)?.[1] ?? null
+}
+
 /** The backend refuses an entity type name that breaks the naming rule */
 export const isNgsiLdEntityTypeInvalidError = (error: unknown): boolean => {
   const problem = problemWithStatus(error, 400)

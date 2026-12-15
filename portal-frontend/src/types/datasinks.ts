@@ -33,8 +33,8 @@ export type DataSinkTable = {
   dataSinkId: string
   /** Name of the PostGIS table. */
   name: string
-  /** Versioned CORE URN of the Data structure version of the rows. */
-  element: string
+  /** Versioned CORE URN of the Data structure version of the rows; unset for a migrated table without one. */
+  element?: string
   /** The Data structure version that `element` pins; unset if none is stored. */
   dataStructureVersion?: DatastructureVersionSummary
   status: DataSinkStatus
@@ -164,28 +164,93 @@ export type DataSinkEntityTypeFormData = z.infer<typeof DataSinkEntityTypeFormSc
 
 const EntityTypesSchema = z.array(DataSinkEntityTypeFormSchema)
 
+// The UI rule for a main table name is stricter than the backend rule.
+export const MAX_MAIN_TABLE_NAME_LENGTH = 30
+const MAIN_TABLE_NAME_PATTERN = /^[a-z_][a-z0-9_]*$/
+
+export const isValidMainTableName = (name: string): boolean =>
+  name.length <= MAX_MAIN_TABLE_NAME_LENGTH && MAIN_TABLE_NAME_PATTERN.test(name)
+
+export const GeoTableFormSchema = z
+  .object({
+    id: z.string().optional(),
+    /** "datastructureId/versionId" composite key of the Data structure version */
+    dataStructureVersionKey: z.string(),
+    element: z.string(),
+    name: z.string().trim(),
+  })
+  .superRefine(({ id, dataStructureVersionKey, element, name }, context) => {
+    const isDataStructureSaved = !!id && element !== ''
+    if (!isDataStructureSaved && !dataStructureVersionKey) {
+      context.addIssue({
+        code: 'custom',
+        path: ['dataStructureVersionKey'],
+        message: 'common.errors.required' satisfies MessageKey,
+      })
+    }
+    if (id) return
+    if (name === '') {
+      context.addIssue({ code: 'custom', path: ['name'], message: 'common.errors.required' satisfies MessageKey })
+    } else if (!isValidMainTableName(name)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['name'],
+        message: 'dataStorages.modal.mainTableNameInvalid' satisfies MessageKey,
+      })
+    }
+  })
+
+export type GeoTableFormData = z.infer<typeof GeoTableFormSchema>
+
+const TablesSchema = z.array(GeoTableFormSchema)
+
 // Name and description are locked in the edit mode and not checked.
 const LockedNameAndDescriptionSchema = z.object({ name: z.string(), description: z.string() })
 
-export const dataStorageFormSchemaFor = (dataSinkType: DataSinkType, isEdit = false) =>
+interface DataStorageFormSchemaOptions {
+  isEdit?: boolean
+  reservedTableNames?: string[]
+}
+
+export const dataStorageFormSchemaFor = (
+  dataSinkType: DataSinkType,
+  { isEdit = false, reservedTableNames = [] }: DataStorageFormSchemaOptions = {},
+) =>
   (isEdit ? LockedNameAndDescriptionSchema : DataStorageFormSchema)
     .extend({
       entityTypes:
         dataSinkType === DATASINK_TYPES.NGSI_LD
           ? EntityTypesSchema.min(1, 'dataStorages.modal.entityTypesRequired' satisfies MessageKey)
           : EntityTypesSchema,
+      tables:
+        dataSinkType === DATASINK_TYPES.POSTGIS && !isEdit
+          ? TablesSchema.min(1, 'dataStorages.modal.tablesRequired' satisfies MessageKey)
+          : TablesSchema,
     })
-    .superRefine(({ entityTypes }, context) => {
-      const seen = new Set<string>()
+    .superRefine(({ entityTypes, tables }, context) => {
+      const entityTypeNames = new Set<string>()
       entityTypes.forEach(({ entityType }, index) => {
-        if (seen.has(entityType)) {
+        if (entityTypeNames.has(entityType)) {
           context.addIssue({
             code: 'custom',
             path: ['entityTypes', index, 'entityType'],
             message: 'dataStorages.messages.entityTypeExists' satisfies MessageKey,
           })
         }
-        seen.add(entityType)
+        entityTypeNames.add(entityType)
+      })
+      // Table names are unique in the Dataset ignoring case.
+      const tableNames = new Set(reservedTableNames.map(name => name.toLowerCase()))
+      tables.forEach(({ name }, index) => {
+        const key = name.toLowerCase()
+        if (tableNames.has(key)) {
+          context.addIssue({
+            code: 'custom',
+            path: ['tables', index, 'name'],
+            message: 'dataStorages.modal.mainTableNameTaken' satisfies MessageKey,
+          })
+        }
+        tableNames.add(key)
       })
     })
 

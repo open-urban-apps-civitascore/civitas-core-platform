@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH } from './common'
-import { DATASINK_TYPES, DataStorageFormSchema, dataStorageFormSchemaFor } from './datasinks'
+import {
+  DATASINK_TYPES,
+  DataStorageFormSchema,
+  dataStorageFormSchemaFor,
+  MAX_MAIN_TABLE_NAME_LENGTH,
+} from './datasinks'
 
 describe('DATASINK_TYPES', () => {
   it('offers exactly the FROST, PostGIS and NGSI-LD sink templates', () => {
@@ -50,7 +55,12 @@ describe('dataStorageFormSchemaFor', () => {
     entityType: 'WeatherObserved',
   }
   const parse = (dataSinkType: keyof typeof DATASINK_TYPES, entityTypes: unknown[]) =>
-    dataStorageFormSchemaFor(dataSinkType).safeParse({ name: 'Test Storage 1', description: '', entityTypes })
+    dataStorageFormSchemaFor(dataSinkType).safeParse({
+      name: 'Test Storage 1',
+      description: '',
+      entityTypes,
+      tables: [],
+    })
   const messagesOf = (result: ReturnType<typeof parse>) => result.error?.issues.map(issue => issue.message) ?? []
 
   it('accepts an NGSI-LD storage with one valid entity type', () => {
@@ -102,8 +112,9 @@ describe('dataStorageFormSchemaFor', () => {
       name: longName,
       description: 'b'.repeat(MAX_DESCRIPTION_LENGTH + 1),
       entityTypes: [NEW_ENTITY_TYPE],
+      tables: [],
     }
-    expect(dataStorageFormSchemaFor(DATASINK_TYPES.NGSI_LD, true).safeParse(values).success).toBe(true)
+    expect(dataStorageFormSchemaFor(DATASINK_TYPES.NGSI_LD, { isEdit: true }).safeParse(values).success).toBe(true)
     expect(dataStorageFormSchemaFor(DATASINK_TYPES.NGSI_LD).safeParse(values).success).toBe(false)
   })
 
@@ -116,5 +127,75 @@ describe('dataStorageFormSchemaFor', () => {
       }),
     ])
     expect(parse(DATASINK_TYPES.NGSI_LD, [{ ...withoutDataStructure, id: 'entity-type-1' }]).success).toBe(true)
+  })
+})
+
+describe('dataStorageFormSchemaFor — Geospatial tables', () => {
+  const NEW_TABLE = { dataStructureVersionKey: 'ds-1/v-1', element: 'urn:test:element:1', name: 'stations' }
+  const parse = (tables: unknown[], reservedTableNames: string[] = [], isEdit = false) =>
+    dataStorageFormSchemaFor(DATASINK_TYPES.POSTGIS, { isEdit, reservedTableNames }).safeParse({
+      name: 'Test Storage 1',
+      description: '',
+      entityTypes: [],
+      tables,
+    })
+  const issuesOf = (result: ReturnType<typeof parse>) =>
+    result.error?.issues.map(({ path, message }) => ({ path, message })) ?? []
+
+  it('accepts a Geospatial storage with one valid table', () => {
+    expect(parse([NEW_TABLE]).success).toBe(true)
+  })
+
+  it('needs at least one table when creating', () => {
+    expect(issuesOf(parse([]))).toEqual([{ path: ['tables'], message: 'dataStorages.modal.tablesRequired' }])
+  })
+
+  it('accepts a saved storage without tables', () => {
+    expect(parse([], [], true).success).toBe(true)
+  })
+
+  it.each([['Stations'], ['1stations'], ['stations-1'], ['a'.repeat(MAX_MAIN_TABLE_NAME_LENGTH + 1)]])(
+    'rejects the main table name %s',
+    name => {
+      expect(issuesOf(parse([{ ...NEW_TABLE, name }]))).toEqual([
+        { path: ['tables', 0, 'name'], message: 'dataStorages.modal.mainTableNameInvalid' },
+      ])
+    },
+  )
+
+  it('accepts a name of the maximum length with an underscore first', () => {
+    expect(parse([{ ...NEW_TABLE, name: `_${'a'.repeat(MAX_MAIN_TABLE_NAME_LENGTH - 1)}` }]).success).toBe(true)
+  })
+
+  it('rejects a name another table of the list has, ignoring case', () => {
+    const saved = { ...NEW_TABLE, id: 'table-1', name: 'Stations' }
+    expect(issuesOf(parse([saved, NEW_TABLE]))).toEqual([
+      { path: ['tables', 1, 'name'], message: 'dataStorages.modal.mainTableNameTaken' },
+    ])
+  })
+
+  it('rejects a name a table scheduled for deletion keeps, ignoring case', () => {
+    expect(issuesOf(parse([NEW_TABLE], ['STATIONS']))).toEqual([
+      { path: ['tables', 0, 'name'], message: 'dataStorages.modal.mainTableNameTaken' },
+    ])
+  })
+
+  it('needs a Data structure for a new table', () => {
+    expect(issuesOf(parse([{ ...NEW_TABLE, dataStructureVersionKey: '' }]))).toEqual([
+      { path: ['tables', 0, 'dataStructureVersionKey'], message: 'common.errors.required' },
+    ])
+  })
+
+  it('checks nothing of a saved table with a Data structure version', () => {
+    const saved = { id: 'table-1', dataStructureVersionKey: '', element: 'urn:test:element:1', name: 'Legacy-Table' }
+    expect(parse([saved]).success).toBe(true)
+  })
+
+  it('needs a Data structure for a saved table without a Data structure version', () => {
+    const saved = { id: 'table-1', dataStructureVersionKey: '', element: '', name: 'Legacy-Table' }
+    expect(issuesOf(parse([saved]))).toEqual([
+      { path: ['tables', 0, 'dataStructureVersionKey'], message: 'common.errors.required' },
+    ])
+    expect(parse([{ ...saved, dataStructureVersionKey: 'ds-1/v-1', element: 'urn:test:element:1' }]).success).toBe(true)
   })
 })
