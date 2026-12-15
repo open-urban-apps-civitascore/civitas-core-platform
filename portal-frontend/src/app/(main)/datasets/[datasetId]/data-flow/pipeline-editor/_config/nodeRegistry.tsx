@@ -40,6 +40,7 @@ import { NgsiLdPanel } from '../_components/inspector/panels/NgsiLdPanel'
 import { emptyMappingConfig } from '../_components/mapping-editor/_types'
 import { DataSourceSublabel } from '../_components/nodes/DataSourceSublabel'
 import { FrostSublabel } from '../_components/nodes/FrostSublabel'
+import { GeoPersistenceSublabel } from '../_components/nodes/GeoPersistenceSublabel'
 import { MappingSublabel } from '../_components/nodes/MappingSublabel'
 import { NgsiLdSublabel } from '../_components/nodes/NgsiLdSublabel'
 import { NODE_CATEGORIES, type NodeCategory } from '../_constants/nodeCategories'
@@ -269,6 +270,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     }),
     isData: (data): data is GeoPersistenceNodeData =>
       'entityType' in data && (data as GeoPersistenceNodeData).entityType === ENTITY_TYPES.Persistence,
+    SublabelComponent: GeoPersistenceSublabel,
     InspectorPanel: GeoPersistencePanel,
   },
 

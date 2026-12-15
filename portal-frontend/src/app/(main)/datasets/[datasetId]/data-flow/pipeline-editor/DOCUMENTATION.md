@@ -666,6 +666,8 @@ An NGSI-LD node picks one entity type of the storage by id (`entityTypeId`, `''`
 
 The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
 
+**Geospatial tables:** a Geospatial node picks one table of the Dataset's Geospatial Data storage by id (`tableId`). The `GeoPersistencePanel` offers the active tables, shows the Data structure of the picked one read-only, and ends the list with "+ Create another table": it opens the storage modal with an empty table block and leaves the node value as it is. After the save the storage list reloads and the new table is offered; it is not picked by itself. The node's sublabel is the table name (`GeoPersistenceSublabel`).
+
 ### Read-only Mode
 
 `PipelineEditorWrapper` sets the editor to read-only (`ReadOnlyProvider`) in two cases:

@@ -11,18 +11,22 @@
 import { useTranslations } from 'next-intl'
 import { useCallback } from 'react'
 
+import { DataStorageModal } from '@/app/(main)/datasets/[datasetId]/components/data-storage/DataStorageModal'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DATASINK_TYPES } from '@/types/datasinks'
 import { activeTablesOf, tableOfId } from '@/utils/dataStorages'
 import { getDatastructureVersionHref } from '@/utils/datastructures'
 
 import { useDatasetStorages } from '../../../_hooks/use-dataset-storages'
 import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
+import { useStorageModalFromSelect } from '../../../_hooks/use-storage-modal-from-select'
 import type { GeoPersistenceNodeData } from '../../../_types/nodes'
 import { EntityMetadata } from '../components/EntityMetadata'
+
+const CREATE_TABLE_OPTION = '__createTable__'
 
 interface GeoPersistencePanelProps {
   data: GeoPersistenceNodeData
@@ -36,6 +40,15 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
   const { activeDataSinkOfType } = useDatasetStorages()
 
   const storage = activeDataSinkOfType(DATASINK_TYPES.POSTGIS)
+  const {
+    datasetId,
+    canAddToStorage: canCreateTable,
+    isStorageModalOpen,
+    openStorageModal,
+    closeStorageModal,
+    selectTriggerRef,
+    handleModalCloseAutoFocus,
+  } = useStorageModalFromSelect({ hasStorage: !!storage, isLocked })
   const tables = activeTablesOf(storage)
   const selectedTable = data.tableId ? tableOfId(storage, data.tableId) : undefined
   const dataStructureVersion = selectedTable?.dataStructureVersion
@@ -50,10 +63,14 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
   } = useDatastructureVersionInfo(compositeKey)
 
   const handleTableChange = useCallback(
-    (tableId: string) => {
-      onUpdate({ tableId, configured: true })
+    (value: string) => {
+      if (value === CREATE_TABLE_OPTION) {
+        openStorageModal()
+        return
+      }
+      onUpdate({ tableId: value, configured: true })
     },
-    [onUpdate],
+    [onUpdate, openStorageModal],
   )
 
   return (
@@ -63,7 +80,7 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
           {t('geoPersistencePanel.table')} <span className="text-destructive">*</span>
         </Label>
         <Select value={data.tableId || ''} onValueChange={handleTableChange} disabled={isLocked} required>
-          <SelectTrigger id="geo-table" aria-invalid={!data.tableId} aria-required>
+          <SelectTrigger ref={selectTriggerRef} id="geo-table" aria-invalid={!data.tableId} aria-required>
             <SelectValue placeholder={t('geoPersistencePanel.tablePlaceholder')} />
           </SelectTrigger>
           <SelectContent>
@@ -72,6 +89,12 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
                 <span className="font-mono">{table.name}</span>
               </SelectItem>
             ))}
+            {canCreateTable && (
+              <>
+                {tables.length > 0 && <SelectSeparator />}
+                <SelectItem value={CREATE_TABLE_OPTION}>{t('geoPersistencePanel.createTable')}</SelectItem>
+              </>
+            )}
           </SelectContent>
         </Select>
         <p className="text-xs text-muted-foreground">{t('geoPersistencePanel.tableHint')}</p>
@@ -102,6 +125,17 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
             </Button>
           )}
         </>
+      )}
+
+      {isStorageModalOpen && storage && (
+        <DataStorageModal
+          datasetId={datasetId}
+          dataSinkType={DATASINK_TYPES.POSTGIS}
+          dataSink={storage}
+          isNewTableAppended
+          onClose={closeStorageModal}
+          onCloseAutoFocus={handleModalCloseAutoFocus}
+        />
       )}
     </div>
   )

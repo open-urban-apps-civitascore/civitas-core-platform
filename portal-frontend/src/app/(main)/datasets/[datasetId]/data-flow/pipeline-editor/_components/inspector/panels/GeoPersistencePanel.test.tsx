@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkStatus } from '@/types/datasinks'
 
@@ -12,6 +13,23 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+}))
+
+const { mockPermissions } = vi.hoisted(() => ({
+  mockPermissions: { canEditDataStorages: true, canReadDatastructures: true },
+}))
+vi.mock('@/hooks/use-dataset-permissions', () => ({
+  useDatasetPermissionsById: () => mockPermissions,
+}))
+
+vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
+  DATASINKS_QUERY_KEY: 'datasinks',
+  useCreateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/app/(main)/datasources/[datasourceId]/components/datastructure-tab/DataModelImportModal', () => ({
+  DataModelImportModal: () => null,
 }))
 
 const DATASTRUCTURE_ID = '6f1c2b8e-3a4d-4e5f-9a0b-1c2d3e4f5a6b'
@@ -66,8 +84,16 @@ vi.mock('../../../_hooks/use-dataset-storages', () => ({
 
 const mockVersionInfo = vi.fn().mockReturnValue({ name: 'Test Structure', versionNumber: '1.0.0', status: 'AVAILABLE' })
 vi.mock('../../../_hooks/use-datastructure-version-info', () => ({
+  parseCompositeKey: () => null,
   useDatastructureVersionInfo: (...args: unknown[]) => mockVersionInfo(...args),
 }))
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false)
+  Element.prototype.setPointerCapture = vi.fn()
+  Element.prototype.releasePointerCapture = vi.fn()
+  Element.prototype.scrollIntoView = vi.fn()
+})
 
 const nodeData: GeoPersistenceNodeData = {
   label: 'Geo Persistence',
@@ -87,11 +113,16 @@ const renderPanel = (
     </QueryClientProvider>,
   )
 
+const tableSelect = () => screen.getByRole('combobox')
+const openSelect = () => userEvent.click(tableSelect())
+
 describe('GeoPersistencePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockActiveDataSinkOfType.mockReturnValue(storage)
     mockVersionInfo.mockReturnValue({ name: 'Test Structure', versionNumber: '1.0.0', status: 'AVAILABLE' })
+    mockPermissions.canEditDataStorages = true
+    mockPermissions.canReadDatastructures = true
   })
 
   it('reads the Geospatial storage of the Dataset', () => {
@@ -143,5 +174,97 @@ describe('GeoPersistencePanel', () => {
   it('shows no details for a table that the storage no longer has', () => {
     renderPanel({ tableId: 'table-removed' })
     expect(screen.queryByText('geoPersistencePanel.details')).not.toBeInTheDocument()
+  })
+
+  it('offers the active tables and sets the id of the chosen one', async () => {
+    const onUpdate = vi.fn()
+    renderPanel({}, onUpdate)
+    await openSelect()
+    expect(screen.queryByRole('option', { name: 'archived' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('option', { name: 'rivers' }))
+
+    expect(onUpdate).toHaveBeenCalledWith({ tableId: 'table-2', configured: true })
+  })
+
+  describe('create another table', () => {
+    it('opens the edit modal of the storage with a new table block and keeps the node value', async () => {
+      const onUpdate = vi.fn()
+      renderPanel({ tableId: 'table-1', configured: true }, onUpdate)
+      await openSelect()
+      await userEvent.click(screen.getByRole('option', { name: 'geoPersistencePanel.createTable' }))
+
+      expect(screen.getByRole('heading', { name: 'modal.editTitle' })).toBeInTheDocument()
+      expect(screen.getAllByTestId(/^geoTableBlock-/)).toHaveLength(3)
+      expect(onUpdate).not.toHaveBeenCalled()
+    })
+
+    it('gives the focus back to the select when the modal closes', async () => {
+      renderPanel({ tableId: 'table-1', configured: true })
+      await openSelect()
+      await userEvent.click(screen.getByRole('option', { name: 'geoPersistencePanel.createTable' }))
+      await userEvent.click(screen.getByRole('button', { name: 'cancel' }))
+
+      await waitFor(() => expect(tableSelect()).toHaveFocus())
+    })
+
+    it('is set apart from the tables by a separator', async () => {
+      renderPanel()
+      await openSelect()
+      expect(document.querySelector('[data-slot="select-separator"]')).toBeInTheDocument()
+    })
+
+    it('is offered without a separator while the storage has no active table yet', async () => {
+      mockActiveDataSinkOfType.mockReturnValue({ ...storage, configuration: { tables: [], entityTypes: [] } })
+      renderPanel()
+      await openSelect()
+      expect(screen.getByRole('option', { name: 'geoPersistencePanel.createTable' })).toBeInTheDocument()
+      expect(document.querySelector('[data-slot="select-separator"]')).not.toBeInTheDocument()
+    })
+
+    it('offers a table that the storage gets later without choosing it', async () => {
+      const onUpdate = vi.fn()
+      const { rerender } = renderPanel({ tableId: 'table-1', configured: true }, onUpdate)
+      mockActiveDataSinkOfType.mockReturnValue({
+        ...storage,
+        configuration: {
+          ...storage.configuration,
+          tables: [...storage.configuration.tables, table('table-3', 'lakes')],
+        },
+      })
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <GeoPersistencePanel
+            data={{ ...nodeData, tableId: 'table-1', configured: true }}
+            onUpdate={onUpdate}
+            isLocked={false}
+          />
+        </QueryClientProvider>,
+      )
+      await openSelect()
+
+      expect(screen.getByRole('option', { name: 'lakes' })).toBeInTheDocument()
+      expect(onUpdate).not.toHaveBeenCalled()
+    })
+
+    it('is not offered without the right to edit storages', async () => {
+      mockPermissions.canEditDataStorages = false
+      renderPanel()
+      await openSelect()
+      expect(screen.queryByRole('option', { name: 'geoPersistencePanel.createTable' })).not.toBeInTheDocument()
+    })
+
+    it('is not offered without the right to read Data structures', async () => {
+      mockPermissions.canReadDatastructures = false
+      renderPanel()
+      await openSelect()
+      expect(screen.queryByRole('option', { name: 'geoPersistencePanel.createTable' })).not.toBeInTheDocument()
+    })
+
+    it('is not offered while the Dataset has no active Geospatial storage', async () => {
+      mockActiveDataSinkOfType.mockReturnValue(undefined)
+      renderPanel()
+      await openSelect()
+      expect(screen.queryByRole('option', { name: 'geoPersistencePanel.createTable' })).not.toBeInTheDocument()
+    })
   })
 })

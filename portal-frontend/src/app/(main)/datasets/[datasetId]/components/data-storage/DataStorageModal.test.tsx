@@ -135,7 +135,7 @@ let queryClient: QueryClient
 const renderModal = (
   dataSinkType: keyof typeof DATASINK_TYPES = DATASINK_TYPES.FROST,
   onCreated?: (dataSink: DataSink) => void,
-  editProps: { dataSink?: DataSink; isNewEntityTypeAppended?: boolean } = {},
+  editProps: { dataSink?: DataSink; isNewEntityTypeAppended?: boolean; isNewTableAppended?: boolean } = {},
 ) =>
   render(
     <QueryClientProvider client={queryClient}>
@@ -866,6 +866,14 @@ describe('DataStorageModal — Geospatial tables', () => {
       expect(tableNameFields()[0]).toBeDisabled()
       expect(dataStructureButtons()[0]).toBeDisabled()
       expect(screen.getByRole('button', { name: texts.modal.addTable })).toBeEnabled()
+    })
+
+    it('appends an empty table block when asked to', () => {
+      renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage(), isNewTableAppended: true })
+      expect(tableNameFields()).toHaveLength(2)
+      expect(tableNameFields()[1]).toBeEnabled()
+      expect(tableNameFields()[1]).toHaveValue('')
+      expect(dataStructureButtons()[1]).toBeEnabled()
     })
 
     it('keeps the name of a table scheduled for deletion reserved', async () => {

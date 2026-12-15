@@ -7,22 +7,21 @@
  * Data storage. The entity type's data structure is shown read-only.
  */
 
-import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback } from 'react'
 
 import { DataStorageModal } from '@/app/(main)/datasets/[datasetId]/components/data-storage/DataStorageModal'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { DATASINK_TYPES } from '@/types/datasinks'
 import { activeEntityTypesOf, entityTypeOfId } from '@/utils/dataStorages'
 import { getDatastructureVersionHref } from '@/utils/datastructures'
 
 import { useDatasetStorages } from '../../../_hooks/use-dataset-storages'
 import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
+import { useStorageModalFromSelect } from '../../../_hooks/use-storage-modal-from-select'
 import { isNgsiLdNodeConfigured } from '../../../_services/ngsiLdService'
 import type { NgsiLdNodeData } from '../../../_types/nodes'
 import { EntityMetadata } from '../components/EntityMetadata'
@@ -38,20 +37,24 @@ interface NgsiLdPanelProps {
 export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLocked }) => {
   const t = useTranslations('pipelineEditor')
   const tDataStructurePicker = useTranslations('dataStructurePicker')
-  const { datasetId } = useParams<{ datasetId: string }>()
-  const { canEditDataStorages, canReadDatastructures } = useDatasetPermissionsById(datasetId)
   const { activeDataSinkOfType } = useDatasetStorages()
-  const [isStorageModalOpen, setIsStorageModalOpen] = useState(false)
-  const selectTriggerRef = useRef<HTMLButtonElement>(null)
 
   const storage = activeDataSinkOfType(DATASINK_TYPES.NGSI_LD)
+  const {
+    datasetId,
+    canAddToStorage: canCreateEntityType,
+    isStorageModalOpen,
+    openStorageModal,
+    closeStorageModal,
+    selectTriggerRef,
+    handleModalCloseAutoFocus,
+  } = useStorageModalFromSelect({ hasStorage: !!storage, isLocked })
   const entityTypes = activeEntityTypesOf(storage)
   const selectedEntityType = data.entityTypeId ? entityTypeOfId(storage, data.entityTypeId) : undefined
   const dataStructureVersion = selectedEntityType?.dataStructureVersion
   const compositeKey = dataStructureVersion
     ? `${dataStructureVersion.dataStructureId}/${dataStructureVersion.id}`
     : undefined
-  const canCreateEntityType = !!storage && canEditDataStorages && canReadDatastructures && !isLocked
 
   const {
     name: dataStructureName,
@@ -62,19 +65,13 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
   const handleEntityTypeChange = useCallback(
     (value: string) => {
       if (value === CREATE_ENTITY_TYPE_OPTION) {
-        setIsStorageModalOpen(true)
+        openStorageModal()
         return
       }
       onUpdate({ entityTypeId: value, configured: isNgsiLdNodeConfigured({ entityTypeId: value }) })
     },
-    [onUpdate],
+    [onUpdate, openStorageModal],
   )
-
-  // The modal opens from a list item that is gone once it closes.
-  const handleModalCloseAutoFocus = (event: Event) => {
-    event.preventDefault()
-    selectTriggerRef.current?.focus()
-  }
 
   return (
     <div className="space-y-4 p-4">
@@ -140,7 +137,7 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
           dataSinkType={DATASINK_TYPES.NGSI_LD}
           dataSink={storage}
           isNewEntityTypeAppended
-          onClose={() => setIsStorageModalOpen(false)}
+          onClose={closeStorageModal}
           onCloseAutoFocus={handleModalCloseAutoFocus}
         />
       )}

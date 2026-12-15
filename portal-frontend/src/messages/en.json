@@ -1926,7 +1926,8 @@
       "dataStructureName": "Data structure",
       "versionNumber": "Version",
       "anonymousDataStructure": "Anonymous Data structure",
-      "status": "Status"
+      "status": "Status",
+      "createTable": "+ Create another table"
     },
     "mappingPanel": {
       "hint": "Define your data transformation mapping using YAML or JSON format.",

@@ -34,6 +34,7 @@ interface InitialValuesOptions {
   dataSinkType: DataSinkType
   dataSink: DataSink | undefined
   isNewEntityTypeAppended: boolean
+  isNewTableAppended: boolean
 }
 
 const initialEntityTypes = (options: InitialValuesOptions): DataSinkEntityTypeFormData[] => {
@@ -52,15 +53,19 @@ const initialEntityTypes = (options: InitialValuesOptions): DataSinkEntityTypeFo
 }
 
 const initialTables = (options: InitialValuesOptions): GeoTableFormData[] => {
-  const { dataSinkType, dataSink } = options
+  const { dataSinkType, dataSink, isNewTableAppended } = options
   if (dataSinkType !== DATASINK_TYPES.POSTGIS) return []
   if (!dataSink) return [emptyTable()]
-  return activeTablesOf(dataSink).map(({ id, name, element, dataStructureVersion }) => ({
-    id,
-    name,
-    element: element ?? '',
-    dataStructureVersionKey: compositeKeyOf(dataStructureVersion),
-  }))
+  const savedTables: GeoTableFormData[] = activeTablesOf(dataSink).map(
+    ({ id, name, element, dataStructureVersion }) => ({
+      id,
+      name,
+      element: element ?? '',
+      dataStructureVersionKey: compositeKeyOf(dataStructureVersion),
+    }),
+  )
+  if (isNewTableAppended) return [...savedTables, emptyTable()]
+  return savedTables
 }
 
 export const initialFormValues = (options: InitialValuesOptions): DataStorageFormValues => {

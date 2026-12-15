@@ -61,6 +61,7 @@ interface DataStorageModalProps {
   dataSinkType: DataSinkType
   dataSink?: DataSink
   isNewEntityTypeAppended?: boolean
+  isNewTableAppended?: boolean
   onClose: () => void
   onCloseAutoFocus?: (event: Event) => void
   onCreated?: (dataSink: DataSink) => void
@@ -74,6 +75,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     dataSinkType,
     dataSink,
     isNewEntityTypeAppended = false,
+    isNewTableAppended = false,
     onClose,
     onCloseAutoFocus,
     onCreated,
@@ -98,7 +100,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     resolver: zodResolver(
       dataStorageFormSchemaFor(dataSinkType, { isEdit, reservedTableNames: reservedTableNamesOf(dataSink) }),
     ),
-    defaultValues: initialFormValues({ dataSinkType, dataSink, isNewEntityTypeAppended }),
+    defaultValues: initialFormValues({ dataSinkType, dataSink, isNewEntityTypeAppended, isNewTableAppended }),
   })
   const entityTypeFields = useFieldArray({ control: form.control, name: 'entityTypes', keyName: '_key' })
   const tableFields = useFieldArray({ control: form.control, name: 'tables', keyName: '_key' })
