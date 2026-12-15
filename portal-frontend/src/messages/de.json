@@ -1620,7 +1620,7 @@
     "select": "Datenstruktur wählen",
     "change": "ändern",
     "apply": "Anwenden",
-    "selected": "{name} · Version {version}"
+    "versionSuffix": "· Version {version}"
   },
   "datastructures": {
     "title": "Übersicht: Datenstrukturen",
@@ -1752,12 +1752,11 @@
       "entityTypes": "Entitätstypen",
       "entityTypesHint": "Jeder Entitätstyp nutzt eine Datenstruktur. Gespeicherte Entitätstypen lassen sich nicht mehr ändern oder entfernen.",
       "entityTypeName": "Entitätstyp",
-      "entityTypeNamePlaceholder": "z. B. WeatherObserved",
+      "entityTypeNamePlaceholder": "Wird aus der Datenstruktur ausgelesen",
       "addEntityType": "+ Weiteren Entitätstyp erstellen",
       "entityTypesRequired": "Mindestens einen Entitätstyp anlegen.",
       "tables": "Tabellen",
       "tablesHint": "Die Tabellen werden aus der gewählten Datenstruktur erzeugt.",
-      "tableBlockTitle": "Tabellen aus Datenstruktur",
       "mainTableName": "Name Haupttabelle",
       "mainTableNamePlaceholder": "Name der Haupttabelle",
       "mainTableNameHint": "Nur a–z, 0–9 und _",
@@ -1783,7 +1782,13 @@
       "dataLossConfirm": "Entfernen und speichern",
       "layerLossTitle": "Tabellen mit API-Layern entfernen?",
       "layerLossText": "{count, plural, =0 {Die API-Layer der entfernten Tabellen werden beim Speichern gelöscht.} one {Der API-Layer {names} wird beim Speichern gelöscht.} other {Die API-Layer {names} werden beim Speichern gelöscht.}}",
-      "pipelinesLoadError": "Die Pipelines konnten nicht geladen werden. Gespeicherte Tabellen lassen sich deshalb gerade nicht entfernen."
+      "pipelinesLoadError": "Die Pipelines konnten nicht geladen werden. Gespeicherte Tabellen lassen sich deshalb gerade nicht entfernen.",
+      "newTableTitle": "Neue Tabelle",
+      "removeTable": "Tabelle {number} entfernen",
+      "removeEntityType": "Entitätstyp {number} entfernen",
+      "entityTypeDerivedHint": "Der Entitätstyp wird aus der gewählten Datenstruktur abgeleitet.",
+      "entityTypeNotDerivable": "Aus dieser Datenstruktur lässt sich kein gültiger Entitätstyp ableiten. Bitte eine andere Datenstruktur wählen.",
+      "dataStructureLoadError": "Die Datenstruktur konnte nicht geladen werden. Bitte erneut wählen oder später versuchen."
     },
     "messages": {
       "createSuccess": "Datenspeicher wurde erstellt.",

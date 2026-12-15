@@ -67,7 +67,27 @@ const { DATA_STRUCTURES } = vi.hoisted(() => {
         name: 'Parking',
         versionId: 'v-3',
         version: '3.0',
-        model: withRoot('Parking', 'ParkingSpot'),
+        model: {
+          title: 'ParkingSpot',
+          type: 'object',
+          properties: { value: { type: 'number' } },
+          $defs: { ParkingSpot: { title: 'ParkingSpot', type: 'object', properties: { value: { type: 'number' } } } },
+        },
+      },
+      {
+        id: 'ds-feature',
+        name: 'Feature',
+        versionId: 'v-4',
+        version: '4.0',
+        model: withRoot('Feature', 'Feature'),
+      },
+      {
+        id: 'ds-unloadable',
+        name: 'Unloadable',
+        versionId: 'v-5',
+        version: '5.0',
+        model: withRoot('Unloadable', 'Unloadable'),
+        isLoadFailing: true,
       },
     ],
   }
@@ -104,9 +124,12 @@ vi.mock('@/app/services/api/datastructures/clientRequests', () => ({
 vi.mock('@/app/services/api/datastructures/versions/clientRequests', () => ({
   useGetDatastructureVersion: ({ versionId, isEnabled }: { versionId: string; isEnabled: boolean }) => {
     const dataStructure = DATA_STRUCTURES.find(ds => ds.versionId === versionId)
+    const isLoadFailing = !!dataStructure && 'isLoadFailing' in dataStructure
     return {
+      isError: isEnabled && isLoadFailing,
+      refetch: vi.fn(),
       data:
-        isEnabled && dataStructure
+        isEnabled && dataStructure && !isLoadFailing
           ? {
               data: {
                 id: dataStructure.versionId,
@@ -170,6 +193,8 @@ const renderModal = (
 
 const entityTypeMenuName = (number: number) => texts.modal.entityTypeActions.replace('{number}', String(number))
 const tableMenuName = (number: number) => texts.modal.tableActions.replace('{number}', String(number))
+const removeEntityTypeButtonName = (number: number) => texts.modal.removeEntityType.replace('{number}', String(number))
+const removeTableButtonName = (number: number) => texts.modal.removeTable.replace('{number}', String(number))
 const removeVia = async (menuName: string) => {
   await userEvent.click(screen.getByRole('button', { name: menuName }))
   await userEvent.click(screen.getByRole('menuitem', { name: texts.modal.remove }))
@@ -412,7 +437,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     renderModal(DATASINK_TYPES.NGSI_LD)
     expect(screen.getByRole('heading', { name: new RegExp(`^${texts.modal.entityTypes}`) })).toBeInTheDocument()
     expect(entityTypeFields()).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: entityTypeMenuName(1) })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: removeEntityTypeButtonName(1) })).not.toBeInTheDocument()
   })
 
   it('shows no entity type section for a sensor storage', () => {
@@ -425,7 +450,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     await userEvent.click(screen.getByRole('button', { name: texts.modal.addEntityType }))
     expect(entityTypeFields()).toHaveLength(2)
 
-    await removeVia(entityTypeMenuName(2))
+    await userEvent.click(screen.getByRole('button', { name: removeEntityTypeButtonName(2) }))
     expect(entityTypeFields()).toHaveLength(1)
   })
 
@@ -435,7 +460,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     await userEvent.click(addButton)
     await waitFor(() => expect(dataStructureButtons()[1]).toHaveFocus())
 
-    await removeVia(entityTypeMenuName(2))
+    await userEvent.click(screen.getByRole('button', { name: removeEntityTypeButtonName(2) }))
     expect(addButton).toHaveFocus()
   })
 
@@ -479,13 +504,15 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     expect(await screen.findByText('in NGSI-Speicher')).toBeInTheDocument()
   })
 
-  it('keeps a name the user typed when a Data structure is chosen', async () => {
+  it('derives the entity type from the Data structure in a field that takes no focus', async () => {
     renderModal(DATASINK_TYPES.NGSI_LD)
-    await userEvent.type(entityTypeFields()[0], 'Station')
-    await pickWeatherDataStructure()
+    expect(entityTypeFields()[0]).toBeDisabled()
+    expect(entityTypeFields()[0]).toHaveAttribute('placeholder', texts.modal.entityTypeNamePlaceholder)
+    expect(screen.getByText(texts.modal.entityTypeDerivedHint)).toBeInTheDocument()
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /Weather · Version 1.0/ })).toBeInTheDocument())
-    expect(entityTypeFields()[0]).toHaveValue('Station')
+    await pickWeatherDataStructure()
+    await waitFor(() => expect(entityTypeFields()[0]).toHaveValue('WeatherObserved'))
+    expect(entityTypeFields()[0]).toBeDisabled()
   })
 
   it('creates the storage with its entity types', async () => {
@@ -529,18 +556,37 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
   })
 
   it.each([
-    ['a name that breaks the naming rule', '1Weather', texts.messages.entityTypeInvalid],
-    ['a term of the NGSI-LD core context', 'Feature', texts.messages.entityTypeCoreTerm],
-  ])('rejects %s before sending', async (_case, entityType, message) => {
+    ['without a valid root class', () => pickFlatDataStructure(), texts.modal.entityTypeNotDerivable],
+    [
+      'whose root class is a term of the NGSI-LD core context',
+      () => pickDataStructure(3, '4.0'),
+      texts.modal.entityTypeNotDerivable,
+    ],
+  ])('rejects a Data structure %s right away and before sending', async (_case, pick, message) => {
     renderModal(DATASINK_TYPES.NGSI_LD)
     await userEvent.type(nameField(), 'Test Storage 1')
-    await pickWeatherDataStructure()
-    await waitFor(() => expect(entityTypeFields()[0]).toHaveValue('WeatherObserved'))
-    await userEvent.clear(entityTypeFields()[0])
-    await userEvent.type(entityTypeFields()[0], entityType)
+    await pick()
+    expect(await screen.findByText(message)).toBeInTheDocument()
     await userEvent.click(createButton())
 
     expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(dataStructureButtons()[0]).toHaveAccessibleDescription(expect.stringContaining(message))
+    expect(dataStructureButtons()[0]).toHaveFocus()
+    expect(mockMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('says at the Data structure field when its version cannot be loaded', async () => {
+    renderModal(DATASINK_TYPES.NGSI_LD)
+    await userEvent.type(nameField(), 'Test Storage 1')
+    await pickDataStructure(4, '5.0')
+
+    expect(await screen.findByText(texts.modal.dataStructureLoadError)).toBeInTheDocument()
+    expect(screen.queryByText(texts.modal.entityTypeNotDerivable)).not.toBeInTheDocument()
+    await userEvent.click(createButton())
+    expect(dataStructureButtons()[0]).toHaveAccessibleDescription(
+      expect.stringContaining(texts.modal.dataStructureLoadError),
+    )
+    expect(dataStructureButtons()[0]).toHaveFocus()
     expect(mockMutateAsync).not.toHaveBeenCalled()
   })
 
@@ -562,7 +608,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     expect(entityTypeFields()[0]).toHaveAccessibleDescription(
       expect.stringContaining(texts.messages.entityTypeCoreTerm),
     )
-    expect(entityTypeFields()[0]).toHaveFocus()
+    expect(dataStructureButtons()[0]).toHaveFocus()
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -604,7 +650,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     it('appends an empty block when asked to', () => {
       renderModal(DATASINK_TYPES.NGSI_LD, undefined, { dataSink: savedNgsiLdStorage(), isNewEntityTypeAppended: true })
       expect(entityTypeFields()).toHaveLength(2)
-      expect(entityTypeFields()[1]).toBeEnabled()
+      expect(dataStructureButtons()[1]).toBeEnabled()
       expect(entityTypeFields()[1]).toHaveValue('')
     })
 
@@ -639,17 +685,17 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
       expect(onCreated).not.toHaveBeenCalled()
     })
 
-    it('shows an entity type that another user added meanwhile at its block, also with blanks around the name', async () => {
+    it('shows an entity type that another user added meanwhile at its block', async () => {
       mockUpdateAsync.mockRejectedValue(
         mockApiError(
           409,
-          "This Data storage already has the entity type 'Station'",
+          "This Data storage already has the entity type 'WeatherObserved'",
           'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
         ),
       )
       renderModal(DATASINK_TYPES.NGSI_LD, undefined, { dataSink: savedNgsiLdStorage(), isNewEntityTypeAppended: true })
-      await pickFlatDataStructure(1)
-      await userEvent.type(entityTypeFields()[1], '  Station  ')
+      await pickWeatherDataStructure(1)
+      await waitFor(() => expect(entityTypeFields()[1]).toHaveValue('WeatherObserved'))
       await userEvent.click(saveButton())
 
       expect(await screen.findByText(texts.messages.entityTypeExists)).toBeInTheDocument()
@@ -777,9 +823,9 @@ describe('DataStorageModal — Geospatial tables', () => {
   it('starts a Geospatial storage with one empty table block and no remove button', () => {
     renderModal(DATASINK_TYPES.POSTGIS)
     expect(screen.getByRole('heading', { name: new RegExp(`^${texts.modal.tables}\\s*\\*$`) })).toBeInTheDocument()
-    expect(screen.getByText(texts.modal.tableBlockTitle)).toBeInTheDocument()
+    expect(screen.getByText(texts.modal.newTableTitle)).toBeInTheDocument()
     expect(tableNameFields()).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: tableMenuName(1) })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: removeTableButtonName(1) })).not.toBeInTheDocument()
   })
 
   it('names the block after the chosen Data structure', async () => {
@@ -890,13 +936,13 @@ describe('DataStorageModal — Geospatial tables', () => {
     await userEvent.type(tableNameFields()[0], 'stations')
     await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
     await userEvent.type(tableNameFields()[1], 'sensors')
-    expect(screen.getByRole('button', { name: tableMenuName(1) })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: tableMenuName(2) })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: removeTableButtonName(1) })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: removeTableButtonName(2) })).toBeInTheDocument()
 
-    await removeVia(tableMenuName(1))
+    await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(1) }))
     expect(tableNameFields()).toHaveLength(1)
     expect(tableNameFields()[0]).toHaveValue('sensors')
-    expect(screen.queryByRole('button', { name: tableMenuName(1) })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: removeTableButtonName(1) })).not.toBeInTheDocument()
   })
 
   it('moves the focus into a new block and back to the add button after a removal', async () => {
@@ -905,7 +951,7 @@ describe('DataStorageModal — Geospatial tables', () => {
     await userEvent.click(addButton)
     await waitFor(() => expect(dataStructureButtons()[1]).toHaveFocus())
 
-    await removeVia(tableMenuName(2))
+    await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(2) }))
     expect(addButton).toHaveFocus()
   })
 
@@ -968,7 +1014,7 @@ describe('DataStorageModal — Geospatial tables', () => {
       renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: savedGeoStorage() })
       await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
 
-      await removeVia(tableMenuName(2))
+      await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(2) }))
       expect(tableNameFields()).toHaveLength(1)
       expect(tableNameFields()[0]).toHaveValue('roads')
     })
@@ -992,7 +1038,7 @@ describe('DataStorageModal — Geospatial tables', () => {
       expect(screen.getByRole('heading', { name: new RegExp(`^${texts.modal.tables}$`) })).toBeInTheDocument()
 
       await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
-      await removeVia(tableMenuName(1))
+      await userEvent.click(screen.getByRole('button', { name: removeTableButtonName(1) }))
       expect(screen.queryByRole('textbox', { name: new RegExp(`^${texts.modal.mainTableName}`) })).toBeNull()
       await userEvent.click(saveButton())
 

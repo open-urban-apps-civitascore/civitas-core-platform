@@ -5,7 +5,12 @@ import { servedModel, servedRootWithPart } from '@/test-support/datastructureFix
 import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement } from '../types/elements'
 import { exportToJsonSchema } from './jsonSchemaExportService'
-import { diagramFromJsonSchema, importFromJsonSchema, SchemaImportError } from './jsonSchemaImportService'
+import {
+  diagramFromJsonSchema,
+  importFromJsonSchema,
+  rootClassKeyOf,
+  SchemaImportError,
+} from './jsonSchemaImportService'
 
 type JsonSchemaObject = Record<string, unknown>
 
@@ -1080,5 +1085,64 @@ describe('an attribute with more than one type', () => {
     const imported = diagramFromJsonSchema(stationWith({ anyOf: [{ type: 'number' }, { type: 'null' }] }), 'Station')
 
     expect(imported.nodes).toHaveLength(1)
+  })
+})
+
+describe('rootClassKeyOf', () => {
+  const testClass = {
+    $id: 'urn:core:platform:civitas:element:common:9b17305a-51da-89c4-b518-c1e6609eb23a',
+    type: 'object',
+    title: 'TestClass',
+    required: ['attribut'],
+    properties: { attribut: { type: 'string' } },
+  }
+
+  it('finds the class that the served root copies, whatever the title of the Data structure', () => {
+    const model = {
+      $id: 'urn:core:platform:civitas:datastructure:common:8483e5ea-ebe5-4f23-afb6-61e494977d97',
+      type: 'object',
+      title: 'TitleTest',
+      required: ['attribut'],
+      properties: { attribut: { type: 'string' } },
+      $defs: { TestClass: testClass },
+    }
+    expect(rootClassKeyOf(model)).toBe('TestClass')
+  })
+
+  it('follows a root $ref and a wrapper root', () => {
+    expect(rootClassKeyOf({ $ref: '#/$defs/TestClass', $defs: { TestClass: testClass } })).toBe('TestClass')
+    expect(
+      rootClassKeyOf({
+        title: 'Wrapper',
+        properties: { item: { $ref: '#/$defs/TestClass' } },
+        $defs: { TestClass: testClass },
+      }),
+    ).toBe('TestClass')
+  })
+
+  it('finds the copied class also when another class refers back to it', () => {
+    const station = {
+      type: 'object',
+      title: 'Station',
+      properties: { name: { type: 'string' }, sensors: { type: 'array', items: { $ref: '#/$defs/Sensor' } } },
+    }
+    const sensor = {
+      type: 'object',
+      title: 'Sensor',
+      properties: { value: { type: 'number' }, station: { $ref: '#/$defs/Station' } },
+    }
+    const model = { title: 'Messnetz', properties: station.properties, $defs: { Station: station, Sensor: sensor } }
+    expect(rootClassKeyOf(model)).toBe('Station')
+  })
+
+  it('finds no class for a flat root that copies none', () => {
+    expect(rootClassKeyOf({ title: 'Flat', type: 'object', properties: { value: { type: 'number' } } })).toBeNull()
+    expect(
+      rootClassKeyOf({ title: 'Flat', properties: { value: { type: 'number' } }, $defs: { TestClass: testClass } }),
+    ).toBeNull()
+  })
+
+  it('finds no class for a reference to a missing class', () => {
+    expect(rootClassKeyOf({ $ref: '#/$defs/Missing', $defs: {} })).toBeNull()
   })
 })

@@ -1620,7 +1620,7 @@
     "select": "Select Data structure",
     "change": "change",
     "apply": "Apply",
-    "selected": "{name} · Version {version}"
+    "versionSuffix": "· Version {version}"
   },
   "datastructures": {
     "title": "Overview: Data structures",
@@ -1752,12 +1752,11 @@
       "entityTypes": "Entity types",
       "entityTypesHint": "Each entity type uses one Data structure. Saved entity types can no longer change or be removed.",
       "entityTypeName": "Entity type",
-      "entityTypeNamePlaceholder": "e.g. WeatherObserved",
+      "entityTypeNamePlaceholder": "Read from the Data structure",
       "addEntityType": "+ Create another entity type",
       "entityTypesRequired": "Create at least one entity type.",
       "tables": "Tables",
       "tablesHint": "The tables are created from the selected Data structure.",
-      "tableBlockTitle": "Tables from Data structure",
       "mainTableName": "Main table name",
       "mainTableNamePlaceholder": "Name of the main table",
       "mainTableNameHint": "Only a–z, 0–9 and _",
@@ -1783,7 +1782,13 @@
       "dataLossConfirm": "Remove and save",
       "layerLossTitle": "Remove tables with API Layers?",
       "layerLossText": "{count, plural, =0 {The API Layers of the removed tables are deleted when you save.} one {The API Layer {names} is deleted when you save.} other {The API Layers {names} are deleted when you save.}}",
-      "pipelinesLoadError": "The Pipelines could not be loaded, so saved tables cannot be removed right now."
+      "pipelinesLoadError": "The Pipelines could not be loaded, so saved tables cannot be removed right now.",
+      "newTableTitle": "New table",
+      "removeTable": "Remove table {number}",
+      "removeEntityType": "Remove entity type {number}",
+      "entityTypeDerivedHint": "The entity type is derived from the chosen Data structure.",
+      "entityTypeNotDerivable": "No valid entity type can be derived from this Data structure. Choose another Data structure.",
+      "dataStructureLoadError": "The Data structure could not be loaded. Choose it again or try later."
     },
     "messages": {
       "createSuccess": "Data storage was created.",

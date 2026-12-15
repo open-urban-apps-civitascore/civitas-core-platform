@@ -13,6 +13,7 @@ const tooltipContentVariants = cva(
       variant: {
         primary: 'bg-primary text-primary-foreground',
         secondary: 'bg-accent text-accent-foreground border',
+        inverse: 'bg-foreground text-background',
       },
     },
     defaultVariants: {
@@ -26,6 +27,7 @@ const tooltipArrowVariants = cva('z-50 size-2.5 translate-y-[calc(-50%_-_2px)] r
     variant: {
       primary: 'bg-primary fill-primary',
       secondary: 'bg-accent fill-accent',
+      inverse: 'bg-foreground fill-foreground',
     },
   },
   defaultVariants: {

@@ -133,7 +133,6 @@ export type DataStorageFormData = z.infer<typeof DataStorageFormSchema>
 
 // The naming rule of a new entity type, or null when the name is fine.
 const entityTypeNameIssue = (entityType: string): MessageKey | null => {
-  if (entityType === '') return 'common.errors.required' satisfies MessageKey
   if (isNgsiLdCoreTerm(entityType)) return 'dataStorages.messages.entityTypeCoreTerm' satisfies MessageKey
   if (!isValidNgsiLdEntityType(entityType)) return 'dataStorages.messages.entityTypeInvalid' satisfies MessageKey
   return null
@@ -146,8 +145,9 @@ export const DataSinkEntityTypeFormSchema = z
     dataStructureVersionKey: z.string(),
     element: z.string(),
     entityType: z.string().trim(),
+    isDataStructureLoadFailed: z.boolean().optional(),
   })
-  .superRefine(({ id, dataStructureVersionKey, entityType }, context) => {
+  .superRefine(({ id, dataStructureVersionKey, entityType, isDataStructureLoadFailed }, context) => {
     if (id) return
     if (!dataStructureVersionKey) {
       context.addIssue({
@@ -155,6 +155,23 @@ export const DataSinkEntityTypeFormSchema = z
         path: ['dataStructureVersionKey'],
         message: 'common.errors.required' satisfies MessageKey,
       })
+      return
+    }
+    if (isDataStructureLoadFailed) {
+      context.addIssue({
+        code: 'custom',
+        path: ['dataStructureVersionKey'],
+        message: 'dataStorages.modal.dataStructureLoadError' satisfies MessageKey,
+      })
+      return
+    }
+    if (entityType === '') {
+      context.addIssue({
+        code: 'custom',
+        path: ['dataStructureVersionKey'],
+        message: 'dataStorages.modal.entityTypeNotDerivable' satisfies MessageKey,
+      })
+      return
     }
     const nameIssue = entityTypeNameIssue(entityType)
     if (nameIssue) context.addIssue({ code: 'custom', path: ['entityType'], message: nameIssue })

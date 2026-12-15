@@ -1,6 +1,6 @@
 'use client'
 
-import { Link2, MoreVertical } from 'lucide-react'
+import { Link2, MoreVertical, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { type ReactNode, useId, useRef } from 'react'
 
@@ -18,13 +18,25 @@ interface StorageBlockHeaderProps {
   badges?: ReactNode
   usage?: BlockUsage
   menuLabel: string
+  removeLabel: string
+  isRemoveInMenu: boolean
   isDisabled: boolean
   isRemoveBlocked?: boolean
   onRemove?: () => void
 }
 
 export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
-  const { title, badges, usage, menuLabel, isDisabled, isRemoveBlocked = false, onRemove } = props
+  const {
+    title,
+    badges,
+    usage,
+    menuLabel,
+    removeLabel,
+    isRemoveInMenu,
+    isDisabled,
+    isRemoveBlocked = false,
+    onRemove,
+  } = props
   const t = useTranslations('dataStorages.modal')
   const usageId = useId()
   const isRemoveChosenRef = useRef(false)
@@ -43,22 +55,22 @@ export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
           <>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button
+                <button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6"
+                  className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   aria-label={t('inUse')}
                   aria-describedby={usageId}
                 >
                   <Link2 className="h-4 w-4" />
-                </Button>
+                </button>
               </TooltipTrigger>
-              <TooltipContent className="flex max-w-sm flex-col gap-1 text-sm">
+              <TooltipContent variant="inverse" className="flex max-w-sm flex-col gap-1 text-sm">
                 <span className="font-semibold">{t('inUse')}</span>
                 {usage.pipelineNames.length > 0 && (
                   <span>
-                    <span className="opacity-70">{t('usedByPipelines', { count: usage.pipelineNames.length })}</span>{' '}
+                    <span className="text-background/60">
+                      {t('usedByPipelines', { count: usage.pipelineNames.length })}
+                    </span>{' '}
                     {usage.pipelineNames.join(', ')}
                   </span>
                 )}
@@ -76,7 +88,20 @@ export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
         )}
         {badges}
       </div>
-      {onRemove && (
+      {onRemove && !isRemoveInMenu && (
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto gap-1 p-0"
+          aria-label={removeLabel}
+          disabled={isDisabled}
+          onClick={onRemove}
+        >
+          <X className="h-4 w-4" />
+          {t('remove')}
+        </Button>
+      )}
+      {onRemove && isRemoveInMenu && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button

@@ -25,7 +25,7 @@ export const ScheduledTableBlock = (props: ScheduledTableBlockProps) => {
       data-testid={`scheduledTableBlock-${table.id}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-sm font-semibold">{dataStructureName ?? t('modal.tableBlockTitle')}</h4>
+        <h4 className="text-sm font-semibold">{dataStructureName ?? table.name}</h4>
         <Badge variant="secondary">{t('status.SCHEDULED_FOR_DELETION')}</Badge>
       </div>
       <span className="font-mono text-sm text-muted-foreground">{table.name}</span>

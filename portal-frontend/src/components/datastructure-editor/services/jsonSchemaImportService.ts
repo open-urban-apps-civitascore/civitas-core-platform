@@ -626,19 +626,22 @@ const liftInlineObjects = (
 }
 
 // The served model holds the root as a copy at the document level.
+const copiedRootKeys = (document: JsonSchemaObject, defs: JsonSchemaObject, byUrn: Map<string, string>): string[] => {
+  if (!asObject(document.properties) && !Array.isArray(document.allOf)) return []
+  const copy = contentOf(document, byUrn)
+  return Object.keys(defs).filter(key => {
+    const member = asObject(defs[key])
+    return member && !Array.isArray(member.enum) && isDeepEqual(contentOf(member, byUrn), copy)
+  })
+}
+
 const servedRootKey = (
   document: JsonSchemaObject,
   defs: JsonSchemaObject,
   byUrn: Map<string, string>,
 ): string | null => {
-  if (!asObject(document.properties) && !Array.isArray(document.allOf)) return null
   const referenced = referencedKeys(defs, byUrn)
-  const copy = contentOf(document, byUrn)
-  const equal = Object.keys(defs).filter(key => {
-    const member = asObject(defs[key])
-    return member && !Array.isArray(member.enum) && !referenced.has(key) && isDeepEqual(contentOf(member, byUrn), copy)
-  })
-  return equal[0] ?? null
+  return copiedRootKeys(document, defs, byUrn).find(key => !referenced.has(key)) ?? null
 }
 
 const referencedKeys = (defs: JsonSchemaObject, byUrn: Map<string, string>): Set<string> => {
@@ -716,6 +719,16 @@ const pascal = (name: string): string =>
  * which a generated structure carries. The platform's own readers resolve both, so the import
  * does too.
  */
+/** The `$defs` key of the document's root class: the one it designates, else the one its root copies. */
+export const rootClassKeyOf = (document: JsonSchemaObject): string | null => {
+  const defs = asObject(document.$defs) ?? {}
+  const byUrn = memberUrns(defs)
+  const copies = copiedRootKeys(document, defs, byUrn)
+  const onlyCopy = copies.length === 1 ? copies[0] : null
+  const key = rootKeyOf(document, byUrn) ?? servedRootKey(document, defs, byUrn) ?? onlyCopy
+  return key && asObject(defs[key]) ? key : null
+}
+
 const rootKeyOf = (document: JsonSchemaObject, byUrn: Map<string, string>): string | null => {
   const direct = refKey(asString(document.$ref), byUrn)
   if (direct) return direct

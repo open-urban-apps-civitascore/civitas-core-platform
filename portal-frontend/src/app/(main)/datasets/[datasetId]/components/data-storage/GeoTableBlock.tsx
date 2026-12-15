@@ -7,6 +7,7 @@ import type { UseFormReturn } from 'react-hook-form'
 import { useDatastructureVersionInfo } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
 import { TextField } from '@/components/form/fields/TextField'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 import {
   DATASINK_STATUS,
   type DataSinkTable,
@@ -15,7 +16,12 @@ import {
   MAX_MAIN_TABLE_NAME_LENGTH,
 } from '@/types/datasinks'
 
-import { BLOCK_FORM_ITEM_CLASS_NAME, LOCKED_INPUT_CLASS_NAME } from './blockLayout'
+import {
+  BLOCK_FORM_ITEM_CLASS_NAME,
+  LOCKED_INPUT_CLASS_NAME,
+  NEW_BLOCK_CLASS_NAME,
+  SAVED_BLOCK_CLASS_NAME,
+} from './blockLayout'
 import { DataStructureField } from './DataStructureField'
 import { type BlockUsage, StorageBlockHeader } from './StorageBlockHeader'
 import { TablePreview } from './TablePreview'
@@ -64,11 +70,14 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
 
   return (
     <div
-      className="relative flex flex-col gap-4 rounded-md border border-primary/30 bg-primary/5 p-4"
+      className={cn(
+        'relative flex flex-col gap-4 rounded-md border p-4',
+        savedTable ? SAVED_BLOCK_CLASS_NAME : NEW_BLOCK_CLASS_NAME,
+      )}
       data-testid={`geoTableBlock-${index}`}
     >
       <StorageBlockHeader
-        title={dataStructureName ?? t('modal.tableBlockTitle')}
+        title={dataStructureName ?? savedTable?.name ?? t('modal.newTableTitle')}
         badges={
           isProvisioned && (
             <Badge variant="secondary" className="gap-1">
@@ -79,6 +88,8 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
         }
         usage={usage}
         menuLabel={t('modal.tableActions', { number: index + 1 })}
+        removeLabel={t('modal.removeTable', { number: index + 1 })}
+        isRemoveInMenu={!!savedTable}
         isDisabled={isDisabled}
         isRemoveBlocked={isRemoveBlocked}
         onRemove={onRemove}

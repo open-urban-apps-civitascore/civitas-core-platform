@@ -171,7 +171,8 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     const index =
       entityType === null ? -1 : form.getValues('entityTypes').findIndex(et => et.entityType.trim() === entityType)
     if (index === -1) return false
-    form.setError(`entityTypes.${index}.entityType`, { message }, { shouldFocus: true })
+    form.setError(`entityTypes.${index}.entityType`, { message })
+    form.setFocus(`entityTypes.${index}.dataStructureVersionKey`)
     return true
   }
 

@@ -117,6 +117,15 @@ describe('dataStorageFormSchemaFor', () => {
     expect(issues?.map(({ path }) => path)).toEqual([['name'], ['description']])
   })
 
+  it('reports a new entity type that its Data structure gives no valid name', () => {
+    expect(parse(DATASINK_TYPES.NGSI_LD, [{ ...NEW_ENTITY_TYPE, entityType: '' }]).error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['entityTypes', 0, 'dataStructureVersionKey'],
+        message: 'dataStorages.modal.entityTypeNotDerivable',
+      }),
+    ])
+  })
+
   it('needs a Data structure for a new entity type but not for a saved one', () => {
     const withoutDataStructure = { ...NEW_ENTITY_TYPE, dataStructureVersionKey: '' }
     expect(parse(DATASINK_TYPES.NGSI_LD, [withoutDataStructure]).error?.issues).toEqual([

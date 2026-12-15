@@ -40,7 +40,14 @@ export const DataStructureField = (props: DataStructureFieldProps) => {
   const dataStructureVersionKey = form.watch(keyPath)
 
   const { name, versionNumber } = useDatastructureVersionInfo(dataStructureVersionKey || undefined)
-  const label = name && versionNumber ? tPicker('selected', { name, version: versionNumber }) : name
+  const label = name && (
+    <>
+      {name}
+      {versionNumber && (
+        <span className="text-muted-foreground"> {tPicker('versionSuffix', { version: versionNumber })}</span>
+      )}
+    </>
+  )
 
   const handleSelectVersion = (selection: Record<string, boolean>, selectedVersion?: SelectedDatastructureVersion) => {
     const selectedKey = Object.keys(selection).find(key => selection[key])
@@ -71,7 +78,7 @@ export const DataStructureField = (props: DataStructureFieldProps) => {
                   variant="outline"
                   aria-labelledby={`${labelId} ${valueId}`}
                   className={cn(
-                    'justify-between disabled:bg-muted disabled:opacity-100',
+                    'justify-between disabled:border-input disabled:bg-muted disabled:font-normal disabled:text-muted-foreground disabled:opacity-100',
                     !dataStructureVersionKey && 'border-dashed',
                   )}
                   disabled={isLocked || isDisabled}

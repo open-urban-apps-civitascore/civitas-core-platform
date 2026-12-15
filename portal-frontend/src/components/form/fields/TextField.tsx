@@ -14,6 +14,7 @@ interface TextFieldProps<T extends FieldValues> extends InputPropsWithoutForm {
   form: UseFormReturn<T>
   name: Path<T>
   placeholder?: string
+  shouldShowPlaceholderWhenDisabled?: boolean
   label: string
   hint?: string
   isHintBelowInput?: boolean
@@ -35,6 +36,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
     form,
     name,
     placeholder,
+    shouldShowPlaceholderWhenDisabled = false,
     label,
     hint,
     isHintBelowInput = false,
@@ -97,7 +99,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
                   inputMode={inputMode}
                   autoComplete={autoComplete ?? (type === 'password' ? 'new-password' : undefined)}
                   className={cn(DISABLED_INPUT_CLASS_NAME, inputClassName)}
-                  placeholder={disabled ? undefined : placeholder}
+                  placeholder={disabled && !shouldShowPlaceholderWhenDisabled ? undefined : placeholder}
                   maxLength={maxLength}
                   {...field}
                   onChange={event => {
