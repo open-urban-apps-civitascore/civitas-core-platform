@@ -5,9 +5,9 @@ import de.civitascore.portal.model.entity.Pipeline;
 import java.util.List;
 
 /**
- * The link change of a Pipeline that {@link DataSinkRemovalService#prepareLinks} checked, ready for
- * {@link DataSinkRemovalService#apply}. Valid only in the transaction that prepared it: it holds
- * the managed entities that apply changes.
+ * The link change of a Pipeline that {@link DataSinkRemovalService#prepareLinks} computed, ready
+ * for {@link DataSinkRemovalService#apply}. Valid only in the transaction that prepared it: it
+ * holds the managed entities that apply changes.
  *
  * @param pipeline the Pipeline whose links change
  * @param linksToAdd the Data sinks that get a link to the Pipeline

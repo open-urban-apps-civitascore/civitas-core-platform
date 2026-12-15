@@ -2459,8 +2459,9 @@ class DataSetControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should refuse release when a data sink without a pipeline pins a draft")
-    void shouldRefuseReleaseWhenASinkWithoutAPipelinePinsADraft() {
+    @DisplayName(
+        "Should refuse release and name the table when a table without a pipeline pins a draft")
+    void shouldRefuseReleaseWhenATableWithoutAPipelinePinsADraft() {
       DataStructureVersion version =
           portalData.attachModel(
               portalData.dataStructureVersion(
@@ -2469,13 +2470,22 @@ class DataSetControllerIntegrationTest
               portalData.dataStructureVersionModel("Sensor"));
       DataSet dataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.READY));
       DataSink sink =
-          portalData.attachSinkConfiguration(
-              portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS)),
-              Map.of(
-                  "tables", List.of(Map.of("name", "readings", "element", version.getModelUrn()))));
+          portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+      portalData.table(sink, "readings", version.getModelUrn());
 
-      assertThat(assertReleaseRefused(dataSet).getProperties())
-          .containsEntry("offendingDataSinkIds", List.of(sink.getId().toString()));
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSet.getId() + "/release",
+              HttpMethod.POST,
+              createAuthHeaders(),
+              null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("The table 'readings' of the Geospatial Data storage")
+          .contains("not AVAILABLE");
+      assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getDataSetStatus())
+          .isEqualTo(DataSetStatus.READY);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package de.civitascore.portal.service;
 
+import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
@@ -29,6 +30,13 @@ public class GoverningVersionLookup {
 
   private final DataStructureVersionRepository dataStructureVersionRepository;
   private final ModelRegistryGateway modelRegistryGateway;
+
+  /** Whether a pinned model counts as released: one of its governing records is AVAILABLE. */
+  public static boolean anyReleased(Collection<DataStructureVersion> records) {
+    return records.stream()
+        .anyMatch(version ->
+            version.getDataStructureVersionStatus() == DataStructureVersionStatus.AVAILABLE);
+  }
 
   /** The record governing one pinned model, empty when the platform keeps none. */
   public Optional<DataStructureVersion> governing(String pinnedUrn) {

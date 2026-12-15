@@ -44,7 +44,7 @@ public class DataSinkRemovalService {
   private final DataSinkDefinitions dataSinkDefinitions;
 
   /**
-   * Checks the link change of a Pipeline. Writes nothing.
+   * Computes the link change of a Pipeline. Writes nothing.
    *
    * @param pipeline the Pipeline, already carrying its id
    * @param dataSinkIds the full new set of linked Data sinks, which the sink node check of the

@@ -140,16 +140,12 @@ public class SinkNodeReleaseValidator {
     }
     List<DataStructureVersion> records =
         governingVersions.governingAll(List.of(element)).get(element);
-    return records != null
-        && records.stream()
-            .noneMatch(version ->
-                version.getDataStructureVersionStatus() == DataStructureVersionStatus.AVAILABLE);
+    return records != null && !GoverningVersionLookup.anyReleased(records);
   }
 
   /** The broker, the guard plugin and the Pipelines load the context of this version. */
   private boolean isAvailable(String element) {
-    return element != null
-        && dataStructureVersionRepository.existsByModelUrnAndDataStructureVersionStatus(
-            element, DataStructureVersionStatus.AVAILABLE);
+    return dataStructureVersionRepository.existsByModelUrnAndDataStructureVersionStatus(
+        element, DataStructureVersionStatus.AVAILABLE);
   }
 }
