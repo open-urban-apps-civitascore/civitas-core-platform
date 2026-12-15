@@ -337,7 +337,7 @@ mvn_in_container() {
         -e "MAVEN_CONFIG=${CP}var/maven/.m2" \
         -e "MAVEN_OPTS=${MAVEN_CONTAINER_OPTS:--Xms256m -Xmx1280m -XX:MaxMetaspaceSize=384m}" \
         -w "${CP}project/$rel_path" \
-        maven:3.9-eclipse-temurin-25 \
+        maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7 \
         sh -c "
             chown -R $host_uid:$host_gid /var/maven/.m2 && \
             exec setpriv --reuid=$host_uid --regid=$host_gid --clear-groups \

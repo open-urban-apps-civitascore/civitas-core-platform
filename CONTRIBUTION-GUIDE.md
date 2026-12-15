@@ -98,7 +98,7 @@ Please create an issue (=ticket) in the repository the bug is related to. We app
 
 Also, please add the label `type::bug` to the bug issues that you create.
 
-> If you discover a security vulnerability, **do not** open an issue. Instead, please email us at [core@civitasconnect.digital](mailto:core@civitasconnect.digital) directly, so we can address it promptly and confidentially.
+> If you discover a security vulnerability, **do not** open an issue. Instead, please email us at [core-security@civitasconnect.digital](mailto:core-security@civitasconnect.digital) directly, so we can address it promptly and confidentially.
 
 ### How to Suggest a Feature or Enhancement
 
