@@ -226,6 +226,26 @@ class LayerServiceTest {
 
     @Test
     @DisplayName(
+        "Should not find a table of a different dataset that is scheduled for deletion, without"
+            + " naming it")
+    void shouldNotFindPendingTableFromWrongDataset() {
+      UUID dataSetId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
+      DataSet ds = dataSet(dataSetId);
+      DataSinkTable table = table(tableId, dataSet(UUID.randomUUID()));
+      table.setName("foreign_table");
+      table.markPendingUnprovision();
+      when(layerMapper.toEntity(any())).thenReturn(new Layer());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
+
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
+          .isInstanceOf(ResourceNotFoundException.class)
+          .hasMessageNotContaining("foreign_table");
+    }
+
+    @Test
+    @DisplayName(
         "Should throw ResourceNotFoundException when a referenced alternative Style is not found")
     void shouldThrowWhenAlternativeStyleNotFound() {
       UUID dataSetId = UUID.randomUUID();

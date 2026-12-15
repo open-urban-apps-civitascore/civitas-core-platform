@@ -335,6 +335,11 @@ class DataSinkRemovalIntegrationTest extends BaseKeycloakIntegrationTest {
           exchange(HttpMethod.PUT, sinkPath(surface.sink()), withoutTables());
 
       assertDataLossUnconfirmed(response);
+      JsonNode removedTables = response.getBody().get("removal").get("tables");
+      assertThat(removedTables).hasSize(1);
+      assertThat(removedTables.get(0).get("id").asString())
+          .isEqualTo(surface.table().getId().toString());
+      assertThat(removedTables.get(0).get("name").asString()).isEqualTo(surface.table().getName());
       assertThat(ids(response.getBody().get("removal"), "layers"))
           .containsExactly(surface.layer().getId().toString());
       assertThat(dataSinkTableRepository.findById(surface.table().getId()))

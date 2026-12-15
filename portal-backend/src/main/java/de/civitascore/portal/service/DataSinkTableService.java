@@ -15,6 +15,7 @@ import de.civitascore.portal.service.removal.UnconfirmedRemoval.RemovedTable;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -186,6 +187,9 @@ public class DataSinkTableService {
     List.copyOf(table.getLayers()).forEach(dataSinkRemovalService::deleteLayer);
     if (table.isProvisioned()) {
       table.markPendingUnprovision();
+      // The definition keeps the table until the release, so nothing else marks the storage
+      // changed.
+      sink.setModifiedAt(LocalDateTime.now());
     } else {
       sink.getTables().remove(table);
       dataSinkTableRepository.delete(table);

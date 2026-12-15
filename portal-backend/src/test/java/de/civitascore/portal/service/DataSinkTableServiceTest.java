@@ -393,6 +393,7 @@ class DataSinkTableServiceTest {
 
       assertThat(definition).containsExactly(new TableDefinition(roads.getId(), "roads", ELEMENT));
       assertThat(roads.getState()).isEqualTo(DataSinkState.PENDING_UNPROVISION);
+      assertThat(sink.getModifiedAt()).isNotNull();
       assertThat(sink.getTables()).containsExactly(roads);
       verify(dataSinkTableRepository, never()).delete(any(DataSinkTable.class));
     }
