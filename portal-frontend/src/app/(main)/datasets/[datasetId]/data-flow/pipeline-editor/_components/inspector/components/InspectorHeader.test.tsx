@@ -1,10 +1,16 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import { InspectorHeader } from './InspectorHeader'
 
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false)
+  Element.prototype.scrollIntoView = vi.fn()
+})
 
 describe('InspectorHeader', () => {
   it('shows the node type below a custom label', () => {
@@ -18,5 +24,26 @@ describe('InspectorHeader', () => {
     render(<InspectorHeader nodeType="mapping" label="nodeTypes.mapping" isConfigured />)
 
     expect(screen.getAllByText('nodeTypes.mapping')).toHaveLength(1)
+  })
+
+  it('shows the description below the label', () => {
+    render(<InspectorHeader nodeType="frost" label="Test Storage 1" description="Holds sensor data" isConfigured />)
+    expect(screen.getByText('Holds sensor data')).toBeInTheDocument()
+  })
+
+  it('offers to edit the Data storage in its menu', async () => {
+    const onEditDataStorage = vi.fn()
+    render(
+      <InspectorHeader nodeType="frost" label="Test Storage 1" isConfigured onEditDataStorage={onEditDataStorage} />,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'menuLabel' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'edit' }))
+
+    expect(onEditDataStorage).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows no menu without an edit action', () => {
+    render(<InspectorHeader nodeType="frost" label="Test Storage 1" isConfigured />)
+    expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
   })
 })

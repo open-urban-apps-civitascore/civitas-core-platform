@@ -23,6 +23,7 @@ import {
   isResourceInUseError,
   isSagaInFlightError,
   isStoredSecretRefusedError,
+  isTableSelectedBySinkNodeError,
   isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeTaken,
@@ -354,6 +355,27 @@ const RESOURCE_IN_USE = 'urn:civitas:error:RESOURCE_IN_USE'
 const REMOVAL_NOT_CONFIRMED = 'urn:civitas:error:REMOVAL_NOT_CONFIRMED'
 const UNCONFIRMED_REMOVAL_DETAIL =
   'Removing this deletes stored data, Layers or APIs; set confirmDataLoss=true to proceed'
+
+describe('isTableSelectedBySinkNodeError', () => {
+  it('detects a table that a sink node of a pipeline still selects', () => {
+    const error = mockApiError(
+      409,
+      'Cannot remove table roads: a sink node selects it; remove it from its Pipelines first',
+      RESOURCE_IN_USE,
+    )
+    expect(isTableSelectedBySinkNodeError(error)).toBe(true)
+  })
+
+  it('ignores other conflicts with a table', () => {
+    const provisioned = mockApiError(
+      409,
+      'The table is provisioned; its name and Data structure version can no longer change. Add a new table instead',
+      RESOURCE_IN_USE,
+    )
+    expect(isTableSelectedBySinkNodeError(provisioned)).toBe(false)
+    expect(isTableSelectedBySinkNodeError(mockApiError(500, 'a sink node selects it'))).toBe(false)
+  })
+})
 
 describe('isResourceInUseError', () => {
   it('returns true when a style is still referenced by layers', () => {

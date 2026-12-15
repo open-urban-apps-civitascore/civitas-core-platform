@@ -1267,6 +1267,18 @@ describe('DatasetOverview', () => {
       expect(screen.getByTestId('createDataStorageButton')).toBeInTheDocument()
     })
 
+    it('offers the storage menu on a DRAFT dataset with DATASET_UPDATE', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(screen.getByRole('button', { name: 'menuLabel' })).toBeInTheDocument()
+    })
+
+    it('offers no storage menu on a READY dataset', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent({ dataset: makeDraftDataset({ dataSetStatus: 'READY' }) })
+      expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
+    })
+
     it('hides the create storage menu on a READY dataset', () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent({ dataset: makeDraftDataset({ dataSetStatus: 'READY' }) })

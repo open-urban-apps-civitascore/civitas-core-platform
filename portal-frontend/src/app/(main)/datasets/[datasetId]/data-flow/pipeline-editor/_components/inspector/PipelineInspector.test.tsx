@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
 
@@ -17,6 +18,30 @@ vi.mock('next/navigation', () => ({
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
+
+const { mockPermissions, mockStorageOfNode } = vi.hoisted(() => ({
+  mockPermissions: { canEditDataStorages: true, canReadDatastructures: true },
+  mockStorageOfNode: { current: undefined as unknown },
+}))
+vi.mock('@/hooks/use-dataset-permissions', () => ({
+  useDatasetPermissionsById: () => mockPermissions,
+}))
+
+vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
+  DATASINKS_QUERY_KEY: 'datasinks',
+  useCreateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/app/services/api/pipelines/clientRequests', () => ({
+  PIPELINES_QUERY_KEY: 'pipelines',
+  useGetPipelines: () => ({ data: { data: [] } }),
+}))
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false)
+  Element.prototype.scrollIntoView = vi.fn()
+})
 
 const storage: DataSink = {
   id: 'sink-postgis',
@@ -50,9 +75,10 @@ const storage: DataSink = {
 // The GeoPersistencePanel reads the Dataset's storages and the chosen table's data structure; stub both
 // so the inspector can route to the real panel without the API layer.
 vi.mock('../../_hooks/use-dataset-storages', () => ({
-  useDatasetStorages: () => ({ activeDataSinkOfType: () => storage, dataSinkOfNode: () => undefined }),
+  useDatasetStorages: () => ({ activeDataSinkOfType: () => storage, dataSinkOfNode: () => mockStorageOfNode.current }),
 }))
 vi.mock('../../_hooks/use-datastructure-version-info', () => ({
+  parseCompositeKey: () => null,
   useDatastructureVersionInfo: () => ({ name: undefined, versionNumber: undefined, status: undefined }),
 }))
 
@@ -88,6 +114,11 @@ const renderInspector = (overrides: Partial<ActivePipelineContextValue> = {}, is
 }
 
 describe('PipelineInspector', () => {
+  beforeEach(() => {
+    mockPermissions.canEditDataStorages = true
+    mockStorageOfNode.current = undefined
+  })
+
   it('routes a selected sink node to its domain panel', () => {
     renderInspector()
     expect(screen.getByLabelText(/geoPersistencePanel.table/)).toBeInTheDocument()
@@ -117,7 +148,59 @@ describe('PipelineInspector', () => {
   })
 })
 
+describe('PipelineInspector Data storage of a sink node', () => {
+  beforeEach(() => {
+    mockPermissions.canEditDataStorages = true
+    mockStorageOfNode.current = { ...storage, description: 'Holds geodata' }
+  })
+
+  it('shows the description of the storage and opens its edit modal from the header menu', async () => {
+    renderInspector()
+    expect(screen.getByText('Holds geodata')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'menuLabel' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'edit' }))
+
+    expect(screen.getByRole('heading', { name: 'modal.editTitle' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /^modal\.name/ })).toHaveValue('Geo')
+  })
+
+  it('gives the focus back to the header menu when the edit modal closes', async () => {
+    renderInspector()
+    await userEvent.click(screen.getByRole('button', { name: 'menuLabel' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'edit' }))
+    await userEvent.click(screen.getByRole('button', { name: 'cancel' }))
+
+    expect(screen.getByRole('button', { name: 'menuLabel' })).toHaveFocus()
+  })
+
+  it.each([
+    ['in a read-only pipeline', () => renderInspector({}, true)],
+    [
+      'without the right to edit storages',
+      () => {
+        mockPermissions.canEditDataStorages = false
+        renderInspector()
+      },
+    ],
+    [
+      'for a storage scheduled for deletion',
+      () => {
+        mockStorageOfNode.current = { ...storage, status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }
+        renderInspector()
+      },
+    ],
+  ])('offers no edit %s', (_case, renderCase) => {
+    renderCase()
+    expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
+  })
+})
+
 describe('PipelineInspector edge properties', () => {
+  beforeEach(() => {
+    mockStorageOfNode.current = undefined
+  })
+
   const sourceNode = {
     ...selectedNode,
     id: 'geo-1',

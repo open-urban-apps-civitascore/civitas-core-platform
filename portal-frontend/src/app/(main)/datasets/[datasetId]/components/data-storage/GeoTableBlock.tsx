@@ -1,85 +1,118 @@
 'use client'
 
-import { X } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { UseFormReturn } from 'react-hook-form'
 
 import { useDatastructureVersionInfo } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
 import { TextField } from '@/components/form/fields/TextField'
-import { Button } from '@/components/ui/button'
-import { type DataStorageFormValues, isValidMainTableName, MAX_MAIN_TABLE_NAME_LENGTH } from '@/types/datasinks'
+import { Badge } from '@/components/ui/badge'
+import {
+  DATASINK_STATUS,
+  type DataSinkTable,
+  type DataStorageFormValues,
+  isValidMainTableName,
+  MAX_MAIN_TABLE_NAME_LENGTH,
+} from '@/types/datasinks'
 
+import { BLOCK_FORM_ITEM_CLASS_NAME, LOCKED_INPUT_CLASS_NAME } from './blockLayout'
 import { DataStructureField } from './DataStructureField'
+import { type BlockUsage, StorageBlockHeader } from './StorageBlockHeader'
 import { TablePreview } from './TablePreview'
 
 interface GeoTableBlockProps {
   form: UseFormReturn<DataStorageFormValues>
   index: number
-  isSaved: boolean
-  isDataStructureSaved: boolean
+  savedTable?: DataSinkTable
+  pipelineNames: string[]
   isDisabled: boolean
+  isRemoveBlocked: boolean
+  isUsageLoading: boolean
+  canPickDataStructure: boolean
   storageTitle: string
   onRemove?: () => void
 }
 
-const FORM_ITEM_CLASS_NAME = 'grid grid-cols-[10rem_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2'
-
 export const GeoTableBlock = (props: GeoTableBlockProps) => {
-  const { form, index, isSaved, isDataStructureSaved, isDisabled, storageTitle, onRemove } = props
-  const t = useTranslations('dataStorages.modal')
+  const {
+    form,
+    index,
+    savedTable,
+    pipelineNames,
+    isDisabled,
+    isRemoveBlocked,
+    isUsageLoading,
+    canPickDataStructure,
+    storageTitle,
+    onRemove,
+  } = props
+  const t = useTranslations('dataStorages')
   const dataStructureVersionKey = form.watch(`tables.${index}.dataStructureVersionKey`)
   const mainTableName = form.watch(`tables.${index}.name`).trim()
   const { name: dataStructureName } = useDatastructureVersionInfo(dataStructureVersionKey || undefined)
+
+  const isProvisioned = savedTable?.status === DATASINK_STATUS.PROVISIONED
+  const isUsedByLayer = savedTable?.inUseByLayer ?? false
+  const isUsed = pipelineNames.length > 0 || isUsedByLayer
+  const isDataStructureLocked =
+    !canPickDataStructure || (!!savedTable?.element && (isProvisioned || isUsed || isUsageLoading))
+  const usageHints = [
+    ...(pipelineNames.length > 0 ? [t('modal.tableInUseHint')] : []),
+    ...(isUsedByLayer ? [t('modal.inUseByLayerHint')] : []),
+  ]
+  const usage: BlockUsage | undefined = isUsed ? { pipelineNames, hints: usageHints } : undefined
 
   return (
     <div
       className="relative flex flex-col gap-4 rounded-md border border-primary/30 bg-primary/5 p-4"
       data-testid={`geoTableBlock-${index}`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <h4 className="text-sm font-semibold">{dataStructureName ?? t('tableBlockTitle')}</h4>
-        {onRemove && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            aria-label={t('removeTable', { number: index + 1 })}
-            disabled={isDisabled}
-            onClick={onRemove}
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        )}
-      </div>
+      <StorageBlockHeader
+        title={dataStructureName ?? t('modal.tableBlockTitle')}
+        badges={
+          isProvisioned && (
+            <Badge variant="secondary" className="gap-1">
+              <Check className="h-3 w-3" />
+              {t('status.PROVISIONED')}
+            </Badge>
+          )
+        }
+        usage={usage}
+        menuLabel={t('modal.tableActions', { number: index + 1 })}
+        isDisabled={isDisabled}
+        isRemoveBlocked={isRemoveBlocked}
+        onRemove={onRemove}
+      />
+      {isProvisioned && <p className="text-sm text-muted-foreground">{t('modal.provisionedHint')}</p>}
 
       <DataStructureField
         form={form}
         blockPath={`tables.${index}`}
-        isSaved={isDataStructureSaved}
+        isLocked={isDataStructureLocked}
         isDisabled={isDisabled}
         storageTitle={storageTitle}
-        formItemClassName={FORM_ITEM_CLASS_NAME}
+        formItemClassName={BLOCK_FORM_ITEM_CLASS_NAME}
       />
 
       <TextField
         form={form}
         name={`tables.${index}.name`}
-        label={t('mainTableName')}
-        placeholder={t('mainTableNamePlaceholder')}
-        hint={t('mainTableNameHint')}
+        label={t('modal.mainTableName')}
+        placeholder={t('modal.mainTableNamePlaceholder')}
+        hint={t('modal.mainTableNameHint')}
         isHintBelowInput
         maxLength={MAX_MAIN_TABLE_NAME_LENGTH}
         hasCharacterCount
-        formItemProps={{ className: FORM_ITEM_CLASS_NAME }}
-        inputClassName="bg-background font-mono"
-        disabled={isSaved || isDisabled}
-        required={!isSaved}
+        formItemProps={{ className: BLOCK_FORM_ITEM_CLASS_NAME }}
+        inputClassName={`${LOCKED_INPUT_CLASS_NAME} font-mono`}
+        disabled={isProvisioned || isDisabled}
+        required={!isProvisioned}
       />
 
-      <p className="text-sm text-muted-foreground">{t('tablesHint')}</p>
+      <p className="text-sm text-muted-foreground">{t('modal.tablesHint')}</p>
 
-      {isValidMainTableName(mainTableName) && <TablePreview mainTableName={mainTableName} />}
+      {isProvisioned && <TablePreview mainTableName={mainTableName} isProvisioned />}
+      {!isProvisioned && isValidMainTableName(mainTableName) && <TablePreview mainTableName={mainTableName} />}
     </div>
   )
 }

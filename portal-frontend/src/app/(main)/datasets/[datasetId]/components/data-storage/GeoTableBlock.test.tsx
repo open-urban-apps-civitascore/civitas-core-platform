@@ -7,7 +7,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { Form } from '@/components/ui/form'
 import messages from '@/messages/de.json'
-import { type DataStorageFormValues, MAX_MAIN_TABLE_NAME_LENGTH } from '@/types/datasinks'
+import {
+  DATASINK_STATUS,
+  type DataSinkStatus,
+  type DataSinkTable,
+  type DataStorageFormValues,
+  MAX_MAIN_TABLE_NAME_LENGTH,
+} from '@/types/datasinks'
 
 import { GeoTableBlock } from './GeoTableBlock'
 
@@ -79,13 +85,44 @@ beforeAll(() => {
 const texts = messages.dataStorages.modal
 let form: UseFormReturn<DataStorageFormValues>
 
-const Harness = () => {
+const savedTable = (status: DataSinkStatus, overrides: Partial<DataSinkTable> = {}): DataSinkTable => ({
+  id: 'table-1',
+  dataSetId: 'dataset-1',
+  dataSinkId: 'sink-geo',
+  name: 'stations',
+  element: STATIONS_URN,
+  status,
+  inUseByLayer: false,
+  createdAt: '2026-01-01',
+  modifiedAt: '2026-01-01',
+  ...overrides,
+})
+
+interface HarnessProps {
+  table?: DataSinkTable
+  pipelineNames?: string[]
+  isUsageLoading?: boolean
+  canPickDataStructure?: boolean
+}
+
+const Harness = (props: HarnessProps) => {
+  const { table, pipelineNames = [], isUsageLoading = false, canPickDataStructure = true } = props
   form = useForm<DataStorageFormValues>({
     defaultValues: {
       name: 'Test Storage 1',
       description: '',
       entityTypes: [],
-      tables: [{ dataStructureVersionKey: '', element: '', name: '' }],
+      tables: [
+        table
+          ? {
+              id: table.id,
+              name: table.name,
+              savedName: table.name,
+              element: table.element ?? '',
+              dataStructureVersionKey: 'ds-stations/v-1',
+            }
+          : { dataStructureVersionKey: '', element: '', name: '' },
+      ],
     },
   })
   return (
@@ -93,20 +130,24 @@ const Harness = () => {
       <GeoTableBlock
         form={form}
         index={0}
-        isSaved={false}
-        isDataStructureSaved={false}
+        savedTable={table}
+        pipelineNames={pipelineNames}
         isDisabled={false}
+        isRemoveBlocked={false}
+        isUsageLoading={isUsageLoading}
+        canPickDataStructure={canPickDataStructure}
         storageTitle="Test Storage 1"
+        onRemove={vi.fn()}
       />
     </Form>
   )
 }
 
-const renderBlock = () =>
+const renderBlock = (props: HarnessProps = {}) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <NextIntlClientProvider locale="de" messages={messages}>
-        <Harness />
+        <Harness {...props} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   )
@@ -157,5 +198,55 @@ describe('GeoTableBlock', () => {
     renderBlock()
     const blockHint = screen.getByText(texts.tablesHint)
     expect(tableNameField().compareDocumentPosition(blockHint)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  describe('saved table', () => {
+    it('lets the user change the Data structure and the name of a table that is not provisioned', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED) })
+      expect(dataStructureButton()).toBeEnabled()
+      expect(tableNameField()).toBeEnabled()
+      expect(screen.queryByText(messages.dataStorages.status.PROVISIONED)).not.toBeInTheDocument()
+    })
+
+    it('locks a provisioned table and marks it in the block and in the preview', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.PROVISIONED) })
+      expect(dataStructureButton()).toBeDisabled()
+      expect(tableNameField()).toBeDisabled()
+      expect(screen.getByText(texts.provisionedHint)).toBeInTheDocument()
+      const preview = screen.getByTestId('tablePreview')
+      expect(preview).toHaveTextContent('Tabellen · 1')
+      expect(within(preview).getByText(messages.dataStorages.status.PROVISIONED)).toBeInTheDocument()
+    })
+
+    it('names the pipelines that use the table and locks its Data structure but not its name', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED), pipelineNames: ['Test Pipeline 1'] })
+      const usage = screen.getByRole('button', { name: texts.inUse })
+      expect(usage).toHaveAccessibleDescription(expect.stringContaining('Pipeline Test Pipeline 1'))
+      expect(usage).toHaveAccessibleDescription(expect.stringContaining(texts.tableInUseHint))
+      expect(dataStructureButton()).toBeDisabled()
+      expect(tableNameField()).toBeEnabled()
+    })
+
+    it('explains that Layers use the table and locks its Data structure', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED, { inUseByLayer: true }) })
+      expect(screen.getByRole('button', { name: texts.inUse })).toHaveAccessibleDescription(texts.inUseByLayerHint)
+      expect(dataStructureButton()).toBeDisabled()
+    })
+
+    it('locks the Data structure while it is unknown whether a pipeline uses the table', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED), isUsageLoading: true })
+      expect(dataStructureButton()).toBeDisabled()
+      expect(tableNameField()).toBeEnabled()
+    })
+
+    it('locks the Data structure without the right to read Data structures', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED), canPickDataStructure: false })
+      expect(dataStructureButton()).toBeDisabled()
+    })
+
+    it('shows no usage for a table that nothing uses', () => {
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED) })
+      expect(screen.queryByRole('button', { name: texts.inUse })).not.toBeInTheDocument()
+    })
   })
 })

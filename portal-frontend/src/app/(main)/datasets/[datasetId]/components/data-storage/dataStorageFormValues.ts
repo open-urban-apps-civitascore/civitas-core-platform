@@ -4,6 +4,7 @@ import {
   DATASINK_TYPES,
   type DataSinkEntityTypeFormData,
   type DataSinkEntityTypeInput,
+  type DataSinkTable,
   type DataSinkTableInput,
   type DataSinkType,
   type DataStorageFormValues,
@@ -12,7 +13,7 @@ import {
 import type { DatastructureVersionSummary } from '@/types/datastructures'
 import { activeTablesOf } from '@/utils/dataStorages'
 
-const compositeKeyOf = (version: DatastructureVersionSummary | undefined) =>
+export const compositeKeyOf = (version: DatastructureVersionSummary | undefined) =>
   version ? `${version.dataStructureId}/${version.id}` : ''
 
 export const emptyEntityType = (): DataSinkEntityTypeFormData => ({
@@ -23,12 +24,11 @@ export const emptyEntityType = (): DataSinkEntityTypeFormData => ({
 
 export const emptyTable = (): GeoTableFormData => ({ dataStructureVersionKey: '', element: '', name: '' })
 
-export const reservedTableNamesOf = (dataSink: DataSink | undefined): string[] => {
-  const scheduledTables = (dataSink?.configuration.tables ?? []).filter(
-    table => table.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION,
-  )
-  return scheduledTables.map(table => table.name)
-}
+export const scheduledTablesOf = (dataSink: DataSink | undefined): DataSinkTable[] =>
+  (dataSink?.configuration.tables ?? []).filter(table => table.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+
+export const reservedTableNamesOf = (dataSink: DataSink | undefined): string[] =>
+  scheduledTablesOf(dataSink).map(table => table.name)
 
 interface InitialValuesOptions {
   dataSinkType: DataSinkType
@@ -60,6 +60,7 @@ const initialTables = (options: InitialValuesOptions): GeoTableFormData[] => {
     ({ id, name, element, dataStructureVersion }) => ({
       id,
       name,
+      savedName: name,
       element: element ?? '',
       dataStructureVersionKey: compositeKeyOf(dataStructureVersion),
     }),
@@ -83,3 +84,8 @@ export const toEntityTypeInputs = (entityTypes: DataSinkEntityTypeFormData[]): D
 
 export const toTableInputs = (tables: GeoTableFormData[]): DataSinkTableInput[] =>
   tables.map(({ id, name, element }) => (id ? { id, name, element } : { name, element }))
+
+export const removedTablesOf = (dataSink: DataSink | undefined, tables: GeoTableFormData[]): DataSinkTable[] => {
+  const keptIds = new Set(tables.map(table => table.id))
+  return activeTablesOf(dataSink).filter(table => !keptIds.has(table.id))
+}

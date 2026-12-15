@@ -43,6 +43,7 @@ const renderList = (props: Partial<React.ComponentProps<typeof DataStorageList>>
       canEditApis
       canViewApis
       canCreateStorage
+      canEditStorages={false}
       isOpenDataAccess={false}
       {...props}
     />,

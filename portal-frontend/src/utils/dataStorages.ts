@@ -62,3 +62,15 @@ export const entityTypeOfId = (dataSink: DataSink | undefined, entityTypeId: str
 /** The table of a Data storage with the given id, or undefined. */
 export const tableOfId = (dataSink: DataSink | undefined, tableId: string): DataSinkTable | undefined =>
   dataSink?.configuration.tables.find(table => table.id === tableId)
+
+type PipelineWithModel = { id: string; name: string; model?: object | null }
+type SinkReference = { tableId?: string; entityTypeId?: string }
+
+const sinkReferencesOf = (pipeline: PipelineWithModel): SinkReference[] =>
+  (pipeline.model as { nodes?: SinkReference[] } | null | undefined)?.nodes ?? []
+
+export const pipelinesUsingTable = <P extends PipelineWithModel>(pipelines: P[], tableId: string): P[] =>
+  pipelines.filter(pipeline => sinkReferencesOf(pipeline).some(node => node.tableId === tableId))
+
+export const pipelinesUsingEntityType = <P extends PipelineWithModel>(pipelines: P[], entityTypeId: string): P[] =>
+  pipelines.filter(pipeline => sinkReferencesOf(pipeline).some(node => node.entityTypeId === entityTypeId))

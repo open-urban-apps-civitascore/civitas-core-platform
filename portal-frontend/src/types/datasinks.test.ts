@@ -106,16 +106,15 @@ describe('dataStorageFormSchemaFor', () => {
     ).toBe(true)
   })
 
-  it('does not check the locked name and description in the edit mode', () => {
-    const longName = 'a'.repeat(MAX_NAME_LENGTH + 1)
+  it('checks the name and the description in the edit mode as when creating', () => {
     const values = {
-      name: longName,
+      name: 'a'.repeat(MAX_NAME_LENGTH + 1),
       description: 'b'.repeat(MAX_DESCRIPTION_LENGTH + 1),
       entityTypes: [NEW_ENTITY_TYPE],
       tables: [],
     }
-    expect(dataStorageFormSchemaFor(DATASINK_TYPES.NGSI_LD, { isEdit: true }).safeParse(values).success).toBe(true)
-    expect(dataStorageFormSchemaFor(DATASINK_TYPES.NGSI_LD).safeParse(values).success).toBe(false)
+    const issues = dataStorageFormSchemaFor(DATASINK_TYPES.NGSI_LD, { isEdit: true }).safeParse(values).error?.issues
+    expect(issues?.map(({ path }) => path)).toEqual([['name'], ['description']])
   })
 
   it('needs a Data structure for a new entity type but not for a saved one', () => {
@@ -168,7 +167,7 @@ describe('dataStorageFormSchemaFor — Geospatial tables', () => {
   })
 
   it('rejects a name another table of the list has, ignoring case', () => {
-    const saved = { ...NEW_TABLE, id: 'table-1', name: 'Stations' }
+    const saved = { ...NEW_TABLE, id: 'table-1', name: 'Stations', savedName: 'Stations' }
     expect(issuesOf(parse([saved, NEW_TABLE]))).toEqual([
       { path: ['tables', 1, 'name'], message: 'dataStorages.modal.mainTableNameTaken' },
     ])
@@ -187,12 +186,31 @@ describe('dataStorageFormSchemaFor — Geospatial tables', () => {
   })
 
   it('checks nothing of a saved table with a Data structure version', () => {
-    const saved = { id: 'table-1', dataStructureVersionKey: '', element: 'urn:test:element:1', name: 'Legacy-Table' }
+    const saved = {
+      id: 'table-1',
+      dataStructureVersionKey: '',
+      element: 'urn:test:element:1',
+      name: 'Legacy-Table',
+      savedName: 'Legacy-Table',
+    }
     expect(parse([saved]).success).toBe(true)
   })
 
+  it('checks the name of a saved table once it changes', () => {
+    const saved = { ...NEW_TABLE, id: 'table-1', name: 'Legacy-Table-2', savedName: 'Legacy-Table' }
+    expect(issuesOf(parse([saved]))).toEqual([
+      { path: ['tables', 0, 'name'], message: 'dataStorages.modal.mainTableNameInvalid' },
+    ])
+  })
+
   it('needs a Data structure for a saved table without a Data structure version', () => {
-    const saved = { id: 'table-1', dataStructureVersionKey: '', element: '', name: 'Legacy-Table' }
+    const saved = {
+      id: 'table-1',
+      dataStructureVersionKey: '',
+      element: '',
+      name: 'Legacy-Table',
+      savedName: 'Legacy-Table',
+    }
     expect(issuesOf(parse([saved]))).toEqual([
       { path: ['tables', 0, 'dataStructureVersionKey'], message: 'common.errors.required' },
     ])

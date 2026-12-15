@@ -23,7 +23,7 @@ type BlockPath = `entityTypes.${number}` | `tables.${number}`
 interface DataStructureFieldProps {
   form: UseFormReturn<DataStorageFormValues>
   blockPath: BlockPath
-  isSaved: boolean
+  isLocked: boolean
   isDisabled: boolean
   storageTitle: string
   formItemClassName?: string
@@ -31,7 +31,7 @@ interface DataStructureFieldProps {
 }
 
 export const DataStructureField = (props: DataStructureFieldProps) => {
-  const { form, blockPath, isSaved, isDisabled, storageTitle, formItemClassName, onSelect } = props
+  const { form, blockPath, isLocked, isDisabled, storageTitle, formItemClassName, onSelect } = props
   const tPicker = useTranslations('dataStructurePicker')
   const labelId = useId()
   const valueId = useId()
@@ -61,7 +61,7 @@ export const DataStructureField = (props: DataStructureFieldProps) => {
           <FormItem className={cn('flex flex-col gap-2', formItemClassName)}>
             <FormLabel id={labelId}>
               {tPicker('label')}
-              {!isSaved && <span className="ml-1 text-red-500">*</span>}
+              {!isLocked && <span className="ml-1 text-red-500">*</span>}
             </FormLabel>
             <div className="flex flex-col gap-2">
               <FormControl>
@@ -70,14 +70,17 @@ export const DataStructureField = (props: DataStructureFieldProps) => {
                   type="button"
                   variant="outline"
                   aria-labelledby={`${labelId} ${valueId}`}
-                  className={cn('justify-between', !dataStructureVersionKey && 'border-dashed')}
-                  disabled={isSaved || isDisabled}
+                  className={cn(
+                    'justify-between disabled:bg-muted disabled:opacity-100',
+                    !dataStructureVersionKey && 'border-dashed',
+                  )}
+                  disabled={isLocked || isDisabled}
                   onClick={() => setIsPickerOpen(true)}
                 >
                   <span id={valueId} className="truncate">
-                    {label ?? (isSaved ? '—' : tPicker('select'))}
+                    {label ?? (isLocked ? '—' : tPicker('select'))}
                   </span>
-                  {!isSaved && (
+                  {!isLocked && (
                     <span className="flex items-center gap-1 text-muted-foreground">
                       {dataStructureVersionKey && tPicker('change')}
                       <ChevronRight className="h-4 w-4" />
@@ -90,7 +93,7 @@ export const DataStructureField = (props: DataStructureFieldProps) => {
           </FormItem>
         )}
       />
-      {!isSaved && (
+      {!isLocked && (
         <DataModelImportModal
           open={isPickerOpen}
           onOpenChange={setIsPickerOpen}

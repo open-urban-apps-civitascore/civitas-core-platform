@@ -10,14 +10,20 @@
  *
  */
 
+import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 
+import { DataStorageModal } from '@/app/(main)/datasets/[datasetId]/components/data-storage/DataStorageModal'
 import { InspectorShell } from '@/components/node-editor/inspector/InspectorShell'
+import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
+import { useFocusReturn } from '@/hooks/use-focus-return'
+import { isActiveDataSink } from '@/utils/dataStorages'
 
 import { getNodeDefForData } from '../../_config/nodeRegistry'
 import { LAYOUT_DIMENSIONS } from '../../_constants/pipelineStyles'
 import { useActivePipeline } from '../../_hooks/use-active-pipeline'
+import { useDatasetStorages } from '../../_hooks/use-dataset-storages'
 import { useNodeName } from '../../_hooks/use-node-name'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import type { PipelineNodeData } from '../../_types/nodes'
@@ -42,6 +48,15 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className 
   const { pipeline, selectedNode, selectedEdge, updateNode, shouldShowValidationPanel, validationResult } =
     useActivePipeline()
   const { isReadOnly } = useReadOnly()
+  const { datasetId } = useParams<{ datasetId: string }>()
+  const { canEditDataStorages, canReadDatastructures } = useDatasetPermissionsById(datasetId)
+  const { dataSinkOfNode } = useDatasetStorages()
+  const [isStorageModalOpen, setIsStorageModalOpen] = useState(false)
+  const { returnFocusRef: storageMenuTriggerRef, handleCloseAutoFocus } = useFocusReturn()
+
+  const selectedStorage = selectedNode ? dataSinkOfNode(selectedNode) : undefined
+  const canEditSelectedStorage =
+    !!selectedStorage && isActiveDataSink(selectedStorage) && canEditDataStorages && !isReadOnly
 
   const handleNodeUpdate = useCallback(
     (data: Partial<PipelineNodeData>) => {
@@ -97,12 +112,25 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className 
           <InspectorHeader
             nodeType={selectedNode.type}
             label={nodeNameOf(selectedNode)}
+            description={selectedStorage?.description}
             isConfigured={selectedNode.data.configured as boolean}
+            onEditDataStorage={canEditSelectedStorage ? () => setIsStorageModalOpen(true) : undefined}
+            menuTriggerRef={storageMenuTriggerRef}
           />
         }
         {...shellWidthProps}
       >
         {renderNodePanel()}
+        {isStorageModalOpen && selectedStorage && (
+          <DataStorageModal
+            datasetId={datasetId}
+            dataSinkType={selectedStorage.dataSinkType}
+            dataSink={selectedStorage}
+            canPickDataStructures={canReadDatastructures}
+            onClose={() => setIsStorageModalOpen(false)}
+            onCloseAutoFocus={handleCloseAutoFocus}
+          />
+        )}
       </InspectorShell>
     )
   }

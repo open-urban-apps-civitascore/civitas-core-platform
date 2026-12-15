@@ -178,8 +178,10 @@ export const GeoTableFormSchema = z
     dataStructureVersionKey: z.string(),
     element: z.string(),
     name: z.string().trim(),
+    /** The name of a saved table as the backend has it. */
+    savedName: z.string().optional(),
   })
-  .superRefine(({ id, dataStructureVersionKey, element, name }, context) => {
+  .superRefine(({ id, dataStructureVersionKey, element, name, savedName }, context) => {
     const isDataStructureSaved = !!id && element !== ''
     if (!isDataStructureSaved && !dataStructureVersionKey) {
       context.addIssue({
@@ -188,7 +190,7 @@ export const GeoTableFormSchema = z
         message: 'common.errors.required' satisfies MessageKey,
       })
     }
-    if (id) return
+    if (id && name === savedName) return
     if (name === '') {
       context.addIssue({ code: 'custom', path: ['name'], message: 'common.errors.required' satisfies MessageKey })
     } else if (!isValidMainTableName(name)) {
@@ -204,9 +206,6 @@ export type GeoTableFormData = z.infer<typeof GeoTableFormSchema>
 
 const TablesSchema = z.array(GeoTableFormSchema)
 
-// Name and description are locked in the edit mode and not checked.
-const LockedNameAndDescriptionSchema = z.object({ name: z.string(), description: z.string() })
-
 interface DataStorageFormSchemaOptions {
   isEdit?: boolean
   reservedTableNames?: string[]
@@ -216,42 +215,40 @@ export const dataStorageFormSchemaFor = (
   dataSinkType: DataSinkType,
   { isEdit = false, reservedTableNames = [] }: DataStorageFormSchemaOptions = {},
 ) =>
-  (isEdit ? LockedNameAndDescriptionSchema : DataStorageFormSchema)
-    .extend({
-      entityTypes:
-        dataSinkType === DATASINK_TYPES.NGSI_LD
-          ? EntityTypesSchema.min(1, 'dataStorages.modal.entityTypesRequired' satisfies MessageKey)
-          : EntityTypesSchema,
-      tables:
-        dataSinkType === DATASINK_TYPES.POSTGIS && !isEdit
-          ? TablesSchema.min(1, 'dataStorages.modal.tablesRequired' satisfies MessageKey)
-          : TablesSchema,
+  DataStorageFormSchema.extend({
+    entityTypes:
+      dataSinkType === DATASINK_TYPES.NGSI_LD
+        ? EntityTypesSchema.min(1, 'dataStorages.modal.entityTypesRequired' satisfies MessageKey)
+        : EntityTypesSchema,
+    tables:
+      dataSinkType === DATASINK_TYPES.POSTGIS && !isEdit
+        ? TablesSchema.min(1, 'dataStorages.modal.tablesRequired' satisfies MessageKey)
+        : TablesSchema,
+  }).superRefine(({ entityTypes, tables }, context) => {
+    const entityTypeNames = new Set<string>()
+    entityTypes.forEach(({ entityType }, index) => {
+      if (entityTypeNames.has(entityType)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['entityTypes', index, 'entityType'],
+          message: 'dataStorages.messages.entityTypeExists' satisfies MessageKey,
+        })
+      }
+      entityTypeNames.add(entityType)
     })
-    .superRefine(({ entityTypes, tables }, context) => {
-      const entityTypeNames = new Set<string>()
-      entityTypes.forEach(({ entityType }, index) => {
-        if (entityTypeNames.has(entityType)) {
-          context.addIssue({
-            code: 'custom',
-            path: ['entityTypes', index, 'entityType'],
-            message: 'dataStorages.messages.entityTypeExists' satisfies MessageKey,
-          })
-        }
-        entityTypeNames.add(entityType)
-      })
-      // Table names are unique in the Dataset ignoring case.
-      const tableNames = new Set(reservedTableNames.map(name => name.toLowerCase()))
-      tables.forEach(({ name }, index) => {
-        const key = name.toLowerCase()
-        if (tableNames.has(key)) {
-          context.addIssue({
-            code: 'custom',
-            path: ['tables', index, 'name'],
-            message: 'dataStorages.modal.mainTableNameTaken' satisfies MessageKey,
-          })
-        }
-        tableNames.add(key)
-      })
+    // Table names are unique in the Dataset ignoring case.
+    const tableNames = new Set(reservedTableNames.map(name => name.toLowerCase()))
+    tables.forEach(({ name }, index) => {
+      const key = name.toLowerCase()
+      if (tableNames.has(key)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['tables', index, 'name'],
+          message: 'dataStorages.modal.mainTableNameTaken' satisfies MessageKey,
+        })
+      }
+      tableNames.add(key)
     })
+  })
 
 export type DataStorageFormValues = z.infer<ReturnType<typeof dataStorageFormSchemaFor>>

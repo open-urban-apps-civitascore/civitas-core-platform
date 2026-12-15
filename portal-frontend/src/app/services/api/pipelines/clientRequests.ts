@@ -8,7 +8,7 @@ import { LAYERS_QUERY_KEY } from '@/app/services/api/datasets/layers/clientReque
 import { apiRequest, type ApiServiceResponse } from '@/app/services/api/request/apiRequest'
 
 const API_REQUEST_HEADER = 'x-api-request'
-const PIPELINES_QUERY_KEY = 'pipelines'
+export const PIPELINES_QUERY_KEY = 'pipelines'
 
 type UpdatePipelineInput = { pipelineId: string; data: PipelinePayload }
 
@@ -25,7 +25,7 @@ const invalidateRemovalQueries = (queryClient: QueryClient, datasetId: string) =
  * Fetches all pipelines for a dataset.
  * GET /datasets/{datasetId}/pipelines
  */
-export const useGetPipelines = (datasetId: string) => {
+export const useGetPipelines = (datasetId: string, { isEnabled = true }: { isEnabled?: boolean } = {}) => {
   return useQuery<ApiServiceResponse<PipelineOutputDTO[]>>({
     queryKey: [PIPELINES_QUERY_KEY, datasetId],
     queryFn: () =>
@@ -35,7 +35,7 @@ export const useGetPipelines = (datasetId: string) => {
         headers: { [API_REQUEST_HEADER]: 'true' },
         errorMessage: 'An error occurred while loading pipelines.',
       }),
-    enabled: !!datasetId,
+    enabled: !!datasetId && isEnabled,
   })
 }
 

@@ -1,35 +1,40 @@
 'use client'
 
-import { X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useEffect, useRef, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
 
 import { rootClassNameOf } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_components/mapping-editor/schema/modelAdapter'
-import { parseCompositeKey } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
+import {
+  parseCompositeKey,
+  useDatastructureVersionInfo,
+} from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { TextField } from '@/components/form/fields/TextField'
-import { Button } from '@/components/ui/button'
 import type { DataStorageFormValues } from '@/types/datasinks'
 import { isValidNgsiLdEntityType, MAX_NGSI_LD_ENTITY_TYPE_LENGTH } from '@/utils/ngsiLdEntityTypes'
 
+import { BLOCK_FORM_ITEM_CLASS_NAME, LOCKED_INPUT_CLASS_NAME } from './blockLayout'
 import { DataStructureField } from './DataStructureField'
+import { StorageBlockHeader } from './StorageBlockHeader'
 
 interface EntityTypeBlockProps {
   form: UseFormReturn<DataStorageFormValues>
   index: number
   isSaved: boolean
+  pipelineNames: string[]
   isDisabled: boolean
   storageTitle: string
   onRemove?: () => void
 }
 
-const FORM_ITEM_PROPS = { className: 'flex flex-col gap-2' }
-
 export const EntityTypeBlock = (props: EntityTypeBlockProps) => {
-  const { form, index, isSaved, isDisabled, storageTitle, onRemove } = props
+  const { form, index, isSaved, pipelineNames, isDisabled, storageTitle, onRemove } = props
   const t = useTranslations('dataStorages.modal')
   const namePath = `entityTypes.${index}.entityType` as const
+  const dataStructureVersionKey = form.watch(`entityTypes.${index}.dataStructureVersionKey`)
+  const { name: dataStructureName } = useDatastructureVersionInfo(dataStructureVersionKey || undefined)
+  const usage = pipelineNames.length > 0 ? { pipelineNames, hints: [] } : undefined
 
   // The version whose root class name becomes the name suggestion once its model is loaded.
   const [versionAwaitingSuggestion, setVersionAwaitingSuggestion] = useState<string | null>(null)
@@ -58,26 +63,21 @@ export const EntityTypeBlock = (props: EntityTypeBlockProps) => {
       className="relative flex flex-col gap-4 rounded-md border bg-muted/30 p-4"
       data-testid={`entityTypeBlock-${index}`}
     >
-      {onRemove && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="absolute top-2 right-2 h-7 w-7"
-          aria-label={t('removeEntityType', { number: index + 1 })}
-          disabled={isDisabled}
-          onClick={onRemove}
-        >
-          <X className="h-4 w-4" />
-        </Button>
-      )}
+      <StorageBlockHeader
+        title={dataStructureName ?? t('entityTypeBlockTitle')}
+        usage={usage}
+        menuLabel={t('entityTypeActions', { number: index + 1 })}
+        isDisabled={isDisabled}
+        onRemove={onRemove}
+      />
 
       <DataStructureField
         form={form}
         blockPath={`entityTypes.${index}`}
-        isSaved={isSaved}
+        isLocked={isSaved}
         isDisabled={isDisabled}
         storageTitle={storageTitle}
+        formItemClassName={BLOCK_FORM_ITEM_CLASS_NAME}
         onSelect={setVersionAwaitingSuggestion}
       />
 
@@ -87,8 +87,8 @@ export const EntityTypeBlock = (props: EntityTypeBlockProps) => {
         label={t('entityTypeName')}
         placeholder={t('entityTypeNamePlaceholder')}
         maxLength={MAX_NGSI_LD_ENTITY_TYPE_LENGTH}
-        formItemProps={FORM_ITEM_PROPS}
-        inputClassName="font-mono"
+        formItemProps={{ className: BLOCK_FORM_ITEM_CLASS_NAME }}
+        inputClassName={`${LOCKED_INPUT_CLASS_NAME} font-mono`}
         disabled={isSaved || isDisabled}
         required={!isSaved}
       />

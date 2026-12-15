@@ -299,6 +299,8 @@ All activity-style nodes extend from `BasePipelineNode`. It provides:
 
 ### Inspector Panels
 
+The `InspectorHeader` shows the node name, the type and, for a sink node, the description of its Data storage. For a sink node of an active storage it has a menu with "Edit Data storage" when the user may edit storages (`canEditDataStorages`) and the pipeline is not read-only. The `PipelineInspector` renders the storage modal and gives the focus back to the menu when it closes.
+
 Each node type has a corresponding inspector panel:
 
 | Node Type   | Panel Component   | Features                                 |

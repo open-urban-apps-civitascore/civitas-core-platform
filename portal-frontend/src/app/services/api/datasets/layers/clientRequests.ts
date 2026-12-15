@@ -8,7 +8,7 @@ import { CreateLayerInput, Layer, UpdateLayerInput } from '@/types/layers'
 export const LAYERS_QUERY_KEY = 'layers'
 
 /** Loads every Layer of the Dataset. */
-export const useGetLayers = (datasetId: string) =>
+export const useGetLayers = (datasetId: string, { isEnabled = true }: { isEnabled?: boolean } = {}) =>
   useQuery<ApiServiceResponse<Layer[]>, AxiosError>({
     queryKey: [LAYERS_QUERY_KEY, datasetId],
     queryFn: () =>
@@ -17,6 +17,7 @@ export const useGetLayers = (datasetId: string) =>
         headers: { 'x-api-request': 'true' },
         errorMessage: 'An error occurred while loading layers.',
       }),
+    enabled: isEnabled,
   })
 
 export const useCreateLayer = () => {

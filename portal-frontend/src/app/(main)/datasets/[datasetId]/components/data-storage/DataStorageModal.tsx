@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { Database } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { useId, useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -13,8 +13,11 @@ import {
   useCreateDataSink,
   useUpdateDataSink,
 } from '@/app/services/api/datasets/datasinks/clientRequests'
+import { LAYERS_QUERY_KEY, useGetLayers } from '@/app/services/api/datasets/layers/clientRequests'
+import { PIPELINES_QUERY_KEY, useGetPipelines } from '@/app/services/api/pipelines/clientRequests'
 import { FormTextArea } from '@/components/form/fields/FormTextArea'
 import { TextField } from '@/components/form/fields/TextField'
+import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -25,20 +28,25 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Form } from '@/components/ui/form'
+import { useConfirmation } from '@/hooks/use-confirmation'
 import type { MessageKey } from '@/i18n/messageKeys'
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH } from '@/types/common'
 import {
   DataSink,
+  DATASINK_STATUS,
   DATASINK_TYPES,
+  type DataSinkTable,
   DataSinkType,
   dataStorageFormSchemaFor,
   type DataStorageFormValues,
 } from '@/types/datasinks'
-import { tableOfId } from '@/utils/dataStorages'
+import { pipelinesUsingEntityType, pipelinesUsingTable, tableOfId } from '@/utils/dataStorages'
 import {
   isNgsiLdEntityTypeInvalidError,
   isNotDraftError,
+  isResourceInUseError,
   isSagaInFlightError,
+  isTableSelectedBySinkNodeError,
   isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeTaken,
@@ -49,12 +57,15 @@ import {
   emptyEntityType,
   emptyTable,
   initialFormValues,
+  removedTablesOf,
   reservedTableNamesOf,
+  scheduledTablesOf,
   toEntityTypeInputs,
   toTableInputs,
 } from './dataStorageFormValues'
 import { EntityTypeBlock } from './EntityTypeBlock'
 import { GeoTableBlock } from './GeoTableBlock'
+import { ScheduledTableBlock } from './ScheduledTableBlock'
 
 interface DataStorageModalProps {
   datasetId: string
@@ -62,10 +73,19 @@ interface DataStorageModalProps {
   dataSink?: DataSink
   isNewEntityTypeAppended?: boolean
   isNewTableAppended?: boolean
+  canPickDataStructures?: boolean
   onClose: () => void
   onCloseAutoFocus?: (event: Event) => void
   onCreated?: (dataSink: DataSink) => void
 }
+
+interface RemovalImpact {
+  provisionedTableNames: string[]
+  hasLayers: boolean
+  layerTitles: string[]
+}
+
+const NO_REMOVAL_IMPACT: RemovalImpact = { provisionedTableNames: [], hasLayers: false, layerTitles: [] }
 
 const FORM_ITEM_PROPS = { className: 'flex flex-col gap-2' }
 
@@ -76,6 +96,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     dataSink,
     isNewEntityTypeAppended = false,
     isNewTableAppended = false,
+    canPickDataStructures = true,
     onClose,
     onCloseAutoFocus,
     onCreated,
@@ -95,6 +116,13 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const isPostgis = dataSinkType === DATASINK_TYPES.POSTGIS
   const addEntityTypeRef = useRef<HTMLButtonElement>(null)
   const addTableRef = useRef<HTMLButtonElement>(null)
+  const { confirm: confirmRemoval, dialog: removalDialog } = useConfirmation()
+  const [removalImpact, setRemovalImpact] = useState<RemovalImpact>(NO_REMOVAL_IMPACT)
+  const layersQuery = useGetLayers(datasetId, { isEnabled: isEdit && isPostgis })
+  const pipelinesQuery = useGetPipelines(datasetId, { isEnabled: isEdit })
+  const pipelines = pipelinesQuery.data?.data
+  const isPipelineUsageLoading = isEdit && pipelines === undefined && !pipelinesQuery.isError
+  const isPipelineUsageUnknown = isEdit && pipelines === undefined && pipelinesQuery.isError
 
   const form = useForm<DataStorageFormValues>({
     resolver: zodResolver(
@@ -106,6 +134,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const tableFields = useFieldArray({ control: form.control, name: 'tables', keyName: '_key' })
 
   const storageTitle = form.watch('name') || typeName
+  const hasProvisionedRemoval = removalImpact.provisionedTableNames.length > 0
   const entityTypesErrors = form.formState.errors.entityTypes
   const entityTypesError = entityTypesErrors?.root?.message ?? entityTypesErrors?.message
   const tablesErrors = form.formState.errors.tables
@@ -121,7 +150,18 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     addTableRef.current?.focus()
   }
 
-  const isTableRemovable = (tableId: string | undefined) => !tableId && (isEdit || tableFields.fields.length > 1)
+  const isTableRemovable = () => isEdit || tableFields.fields.length > 1
+
+  const pipelineNamesOfTable = (tableId: string | undefined): string[] =>
+    tableId && pipelines ? pipelinesUsingTable(pipelines, tableId).map(pipeline => pipeline.name) : []
+
+  const pipelineNamesOfEntityType = (entityTypeId: string | undefined): string[] =>
+    entityTypeId && pipelines ? pipelinesUsingEntityType(pipelines, entityTypeId).map(pipeline => pipeline.name) : []
+
+  const isTableRemoveBlocked = (savedTable: DataSinkTable | undefined, pipelineNames: string[]): boolean => {
+    if (!savedTable) return false
+    return pipelines === undefined || pipelineNames.length > 0
+  }
 
   const handleOpenChange = (isOpen: boolean) => {
     if (!isOpen && !isPending) onClose()
@@ -149,6 +189,16 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
 
   const showSaveError = (error: unknown) => {
     if (setTableError(takenTableName(error))) return
+    if (isTableSelectedBySinkNodeError(error)) {
+      queryClient.invalidateQueries({ queryKey: [PIPELINES_QUERY_KEY, datasetId] })
+      toast.error(t('modal.tableInUse'))
+      return
+    }
+    if (isPostgis && isResourceInUseError(error)) {
+      queryClient.invalidateQueries({ queryKey: [DATASINKS_QUERY_KEY, datasetId] })
+      toast.error(t('modal.tableSaveError'))
+      return
+    }
     if (setEntityTypeError(ngsiLdEntityTypeTaken(error), 'dataStorages.messages.entityTypeExists')) return
     if (setEntityTypeError(ngsiLdCoreTermEntityType(error), 'dataStorages.messages.entityTypeCoreTerm')) return
     if (isNgsiLdEntityTypeInvalidError(error)) {
@@ -165,7 +215,8 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     }
   }
 
-  const save = async ({ name, description, entityTypes, tables }: DataStorageFormValues): Promise<DataSink> => {
+  const save = async (values: DataStorageFormValues, isDataLossConfirmed: boolean): Promise<DataSink> => {
+    const { name, description, entityTypes, tables } = values
     const entityTypeInputs = toEntityTypeInputs(entityTypes)
     const tableInputs = toTableInputs(tables)
     if (dataSink) {
@@ -178,6 +229,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           description: description || undefined,
           configuration: { tables: tableInputs, entityTypes: entityTypeInputs },
         },
+        confirmDataLoss: isDataLossConfirmed,
       })
       return response.data
     }
@@ -194,14 +246,33 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     return response.data
   }
 
+  const removalImpactOf = (removedTables: DataSinkTable[]): RemovalImpact => {
+    const removedIds = new Set(removedTables.map(table => table.id))
+    const layers = (layersQuery.data?.data ?? []).filter(layer => removedIds.has(layer.tableId))
+    return {
+      provisionedTableNames: removedTables
+        .filter(table => table.status === DATASINK_STATUS.PROVISIONED)
+        .map(table => table.name),
+      hasLayers: layers.length > 0 || removedTables.some(table => table.inUseByLayer),
+      layerTitles: layers.map(layer => layer.title),
+    }
+  }
+
   const handleSubmit = async (values: DataStorageFormValues) => {
+    const impact = removalImpactOf(removedTablesOf(dataSink, values.tables))
+    const isDataLoss = impact.provisionedTableNames.length > 0
+    if (isDataLoss || impact.hasLayers) {
+      setRemovalImpact(impact)
+      if (!(await confirmRemoval())) return
+    }
     let savedDataSink: DataSink
     try {
-      savedDataSink = await save(values)
+      savedDataSink = await save(values, isDataLoss)
     } catch (error) {
       showSaveError(error)
       return
     }
+    if (impact.hasLayers) queryClient.invalidateQueries({ queryKey: [LAYERS_QUERY_KEY, datasetId] })
     toast.success(t(isEdit ? 'messages.updateSuccess' : 'messages.createSuccess'))
     onClose()
     if (!isEdit) onCreated?.(savedDataSink)
@@ -232,7 +303,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
               label={t('modal.name')}
               maxLength={MAX_NAME_LENGTH}
               formItemProps={FORM_ITEM_PROPS}
-              disabled={isPending || isEdit}
+              disabled={isPending}
               required
             />
             <FormTextArea
@@ -242,7 +313,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
               placeholder={t('modal.descriptionPlaceholder')}
               maxLength={MAX_DESCRIPTION_LENGTH}
               formItemProps={FORM_ITEM_PROPS}
-              disabled={isPending || isEdit}
+              disabled={isPending}
             />
 
             {isNgsiLd && (
@@ -265,6 +336,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                     form={form}
                     index={index}
                     isSaved={!!field.id}
+                    pipelineNames={pipelineNamesOfEntityType(field.id)}
                     isDisabled={isPending}
                     storageTitle={storageTitle}
                     onRemove={
@@ -272,20 +344,22 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                     }
                   />
                 ))}
-                <Button
-                  ref={addEntityTypeRef}
-                  type="button"
-                  variant="link"
-                  className="self-start px-0"
-                  disabled={isPending}
-                  onClick={() =>
-                    entityTypeFields.append(emptyEntityType(), {
-                      focusName: `entityTypes.${entityTypeFields.fields.length}.dataStructureVersionKey`,
-                    })
-                  }
-                >
-                  {t('modal.addEntityType')}
-                </Button>
+                {canPickDataStructures && (
+                  <Button
+                    ref={addEntityTypeRef}
+                    type="button"
+                    variant="link"
+                    className="self-start px-0"
+                    disabled={isPending}
+                    onClick={() =>
+                      entityTypeFields.append(emptyEntityType(), {
+                        focusName: `entityTypes.${entityTypeFields.fields.length}.dataStructureVersionKey`,
+                      })
+                    }
+                  >
+                    {t('modal.addEntityType')}
+                  </Button>
+                )}
               </section>
             )}
 
@@ -296,38 +370,53 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                     {t('modal.tables')}
                     {!isEdit && <span className="ml-1 text-red-500">*</span>}
                   </h3>
+                  {isPipelineUsageUnknown && (
+                    <p className="text-sm text-muted-foreground">{t('modal.pipelinesLoadError')}</p>
+                  )}
                   {tablesError && (
                     <p role="alert" className="text-sm text-destructive">
                       {tMessages(tablesError as MessageKey)}
                     </p>
                   )}
                 </div>
-                {tableFields.fields.map((field, index) => (
-                  <GeoTableBlock
-                    key={field._key}
-                    form={form}
-                    index={index}
-                    isSaved={!!field.id}
-                    isDataStructureSaved={!!field.id && !!tableOfId(dataSink, field.id)?.element}
-                    isDisabled={isPending}
-                    storageTitle={storageTitle}
-                    onRemove={isTableRemovable(field.id) ? () => removeTable(index) : undefined}
-                  />
+                {tableFields.fields.map((field, index) => {
+                  const savedTable = field.id ? tableOfId(dataSink, field.id) : undefined
+                  const pipelineNames = pipelineNamesOfTable(field.id)
+                  return (
+                    <GeoTableBlock
+                      key={field._key}
+                      form={form}
+                      index={index}
+                      savedTable={savedTable}
+                      pipelineNames={pipelineNames}
+                      isDisabled={isPending}
+                      isRemoveBlocked={isTableRemoveBlocked(savedTable, pipelineNames)}
+                      isUsageLoading={isPipelineUsageLoading}
+                      canPickDataStructure={canPickDataStructures}
+                      storageTitle={storageTitle}
+                      onRemove={isTableRemovable() ? () => removeTable(index) : undefined}
+                    />
+                  )
+                })}
+                {scheduledTablesOf(dataSink).map(table => (
+                  <ScheduledTableBlock key={table.id} table={table} />
                 ))}
-                <Button
-                  ref={addTableRef}
-                  type="button"
-                  variant="link"
-                  className="self-start px-0"
-                  disabled={isPending}
-                  onClick={() =>
-                    tableFields.append(emptyTable(), {
-                      focusName: `tables.${tableFields.fields.length}.dataStructureVersionKey`,
-                    })
-                  }
-                >
-                  {t('modal.addTable')}
-                </Button>
+                {canPickDataStructures && (
+                  <Button
+                    ref={addTableRef}
+                    type="button"
+                    variant="link"
+                    className="self-start px-0"
+                    disabled={isPending}
+                    onClick={() =>
+                      tableFields.append(emptyTable(), {
+                        focusName: `tables.${tableFields.fields.length}.dataStructureVersionKey`,
+                      })
+                    }
+                  >
+                    {t('modal.addTable')}
+                  </Button>
+                )}
               </section>
             )}
           </form>
@@ -342,6 +431,34 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           </Button>
         </DialogFooter>
       </DialogContent>
+      <WarningModal
+        open={removalDialog.open}
+        onOpenChange={isOpen => !isOpen && removalDialog.onCancel()}
+        title={t(hasProvisionedRemoval ? 'modal.dataLossTitle' : 'modal.layerLossTitle')}
+        description={
+          <div className="flex flex-col gap-2">
+            {hasProvisionedRemoval && (
+              <p>
+                {t('modal.dataLossText', {
+                  count: removalImpact.provisionedTableNames.length,
+                  names: removalImpact.provisionedTableNames.join(', '),
+                })}
+              </p>
+            )}
+            {removalImpact.hasLayers && (
+              <p>
+                {t('modal.layerLossText', {
+                  count: removalImpact.layerTitles.length,
+                  names: removalImpact.layerTitles.join(', '),
+                })}
+              </p>
+            )}
+          </div>
+        }
+        confirmButtonTitle={t('modal.dataLossConfirm')}
+        onDiscard={removalDialog.onCancel}
+        onConfirm={removalDialog.onConfirm}
+      />
     </Dialog>
   )
 }

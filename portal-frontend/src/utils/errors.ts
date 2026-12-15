@@ -148,6 +148,11 @@ export const isResourceInUseError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'RESOURCE_IN_USE')
 }
 
+export const isTableSelectedBySinkNodeError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return !!problem && hasErrorType(problem, 'RESOURCE_IN_USE') && /a sink node selects it/.test(problem.detail)
+}
+
 export const isUniqueConstraintViolationError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')

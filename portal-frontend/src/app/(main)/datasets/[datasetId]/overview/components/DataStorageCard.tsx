@@ -13,6 +13,7 @@ import { NamedApi } from '@/types/namedApis'
 import { API_TYPE_QUERY_BY_DATASINK_TYPE, apisOfDataSink, isActiveDataSink } from '@/utils/dataStorages'
 
 import { ApiCard } from './ApiCard'
+import { DataStorageMenu } from './DataStorageMenu'
 
 // The line of the first API starts at the heading, the line of any other API at the API before.
 const apiLineClassName = (isFirst: boolean, isLast: boolean): string => {
@@ -28,6 +29,7 @@ interface DataStorageCardProps {
   apis: NamedApi[]
   canEdit: boolean
   canView: boolean
+  canEditStorage: boolean
   isOpenDataAccess: boolean
 }
 
@@ -37,6 +39,7 @@ export const DataStorageCard = ({
   apis,
   canEdit,
   canView,
+  canEditStorage,
   isOpenDataAccess,
 }: DataStorageCardProps) => {
   const t = useTranslations('datasets.overview.completion.dataFlow.storages')
@@ -79,6 +82,7 @@ export const DataStorageCard = ({
             <span className="text-sm font-normal text-muted-foreground line-clamp-2">{dataSink.description}</span>
           )}
         </div>
+        {canEditStorage && isActive && <DataStorageMenu datasetId={datasetId} dataSink={dataSink} />}
       </div>
 
       <div className="border-t" />

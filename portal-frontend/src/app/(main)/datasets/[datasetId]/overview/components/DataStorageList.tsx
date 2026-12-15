@@ -18,11 +18,13 @@ interface DataStorageListProps {
   canEditApis: boolean
   canViewApis: boolean
   canCreateStorage: boolean
+  canEditStorages: boolean
   isOpenDataAccess: boolean
 }
 
 export const DataStorageList = (props: DataStorageListProps) => {
-  const { datasetId, dataSinks, apis, canEditApis, canViewApis, canCreateStorage, isOpenDataAccess } = props
+  const { datasetId, dataSinks, apis, canEditApis, canViewApis, canCreateStorage, canEditStorages, isOpenDataAccess } =
+    props
   const t = useTranslations('datasets.overview.completion.dataFlow.storages')
   const titleRef = useRef<HTMLHeadingElement>(null)
 
@@ -58,6 +60,7 @@ export const DataStorageList = (props: DataStorageListProps) => {
               apis={apis}
               canEdit={canEditApis}
               canView={canViewApis}
+              canEditStorage={canEditStorages}
               isOpenDataAccess={isOpenDataAccess}
             />
           ))}

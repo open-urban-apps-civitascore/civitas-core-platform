@@ -1754,7 +1754,6 @@
       "entityTypeName": "Entitätstyp",
       "entityTypeNamePlaceholder": "z. B. WeatherObserved",
       "addEntityType": "+ Weiteren Entitätstyp erstellen",
-      "removeEntityType": "Entitätstyp {number} entfernen",
       "entityTypesRequired": "Mindestens einen Entitätstyp anlegen.",
       "tables": "Tabellen",
       "tablesHint": "Die Tabellen werden aus der gewählten Datenstruktur erzeugt.",
@@ -1767,7 +1766,24 @@
       "tablesRequired": "Mindestens eine Tabelle anlegen.",
       "previewTitle": "Erzeugte Tabellen (Vorschau) · {count}",
       "addTable": "+ Weitere Tabelle erstellen",
-      "removeTable": "Tabelle {number} entfernen"
+      "entityTypeBlockTitle": "Entitätstyp aus Datenstruktur",
+      "entityTypeActions": "Aktionen für Entitätstyp {number}",
+      "tableActions": "Aktionen für Tabelle {number}",
+      "remove": "Entfernen",
+      "inUse": "In Verwendung",
+      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
+      "tableInUseHint": "Da die Tabelle in einer Pipeline verwendet wird, kann die Datenstruktur nicht mehr geändert und die Tabelle nicht entfernt werden.",
+      "inUseByLayerHint": "Diese Tabelle wird von API-Layern verwendet. Zum Ändern der Datenstruktur müssen zuerst die Layer-Zuordnungen aufgehoben werden.",
+      "provisionedHint": "Datenstruktur und Name können nach der Freigabe nicht mehr geändert werden.",
+      "previewTitleSaved": "Tabellen · {count}",
+      "tableInUse": "Ein Pipeline-Knoten nutzt diese Tabelle. Zuerst den Knoten auf eine andere Tabelle umstellen.",
+      "tableSaveError": "Die Tabelle konnte nicht gespeichert werden. Bitte erneut versuchen.",
+      "dataLossTitle": "Provisionierte Tabellen entfernen?",
+      "dataLossText": "{count, plural, one {Die gespeicherten Daten der Tabelle {names} werden bei der nächsten Freigabe gelöscht.} other {Die gespeicherten Daten der Tabellen {names} werden bei der nächsten Freigabe gelöscht.}}",
+      "dataLossConfirm": "Entfernen und speichern",
+      "layerLossTitle": "Tabellen mit API-Layern entfernen?",
+      "layerLossText": "{count, plural, =0 {Die API-Layer der entfernten Tabellen werden beim Speichern gelöscht.} one {Der API-Layer {names} wird beim Speichern gelöscht.} other {Die API-Layer {names} werden beim Speichern gelöscht.}}",
+      "pipelinesLoadError": "Die Pipelines konnten nicht geladen werden. Gespeicherte Tabellen lassen sich deshalb gerade nicht entfernen."
     },
     "messages": {
       "createSuccess": "Datenspeicher wurde erstellt.",
@@ -1778,6 +1794,10 @@
       "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Bitte einen anderen Namen wählen.",
       "updateSuccess": "Datenspeicher wurde gespeichert.",
       "updateError": "Beim Speichern des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen."
+    },
+    "actions": {
+      "edit": "Datenspeicher bearbeiten",
+      "menuLabel": "Aktionen für {name}"
     }
   },
   "pipelineEditor": {

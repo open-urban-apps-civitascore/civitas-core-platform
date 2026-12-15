@@ -16,6 +16,8 @@ import {
   dataSinkOfType,
   entityTypeOfId,
   isActiveDataSink,
+  pipelinesUsingEntityType,
+  pipelinesUsingTable,
   tableOfId,
 } from '@/utils/dataStorages'
 
@@ -173,5 +175,32 @@ describe('NGSI-LD entity types', () => {
     expect(entityTypeOfId(ngsiLd([entityType('1'), scheduled]), '2')).toBe(scheduled)
     expect(entityTypeOfId(ngsiLd([]), '2')).toBeUndefined()
     expect(entityTypeOfId(undefined, '2')).toBeUndefined()
+  })
+})
+
+describe('pipelines using a table or an entity type', () => {
+  const pipeline = (id: string, nodes: object[] | undefined) => ({
+    id,
+    name: `Test Pipeline ${id}`,
+    model: nodes && { nodes },
+  })
+  const pipelines = [
+    pipeline('1', [{ id: 'n-1', kind: 'sink', tableId: 'table-1' }]),
+    pipeline('2', [
+      { id: 'n-2', kind: 'sink', entityTypeId: 'et-1' },
+      { id: 'n-3', kind: 'sink', tableId: 'table-1' },
+    ]),
+    pipeline('3', [{ id: 'n-4', kind: 'source' }]),
+    pipeline('4', undefined),
+  ]
+
+  it('finds the pipelines with a node that writes into the table', () => {
+    expect(pipelinesUsingTable(pipelines, 'table-1').map(({ id }) => id)).toEqual(['1', '2'])
+    expect(pipelinesUsingTable(pipelines, 'table-2')).toEqual([])
+  })
+
+  it('finds the pipelines with a node that writes into the entity type', () => {
+    expect(pipelinesUsingEntityType(pipelines, 'et-1').map(({ id }) => id)).toEqual(['2'])
+    expect(pipelinesUsingEntityType(pipelines, 'et-2')).toEqual([])
   })
 })

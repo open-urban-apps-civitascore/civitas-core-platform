@@ -22,6 +22,10 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
+vi.mock('@/hooks/use-dataset-permissions', () => ({
+  useDatasetPermissionsById: () => ({ canReadDatastructures: true }),
+}))
+
 let mockNgsiLdEnabled = true
 vi.mock('@/hooks/use-platform-features', () => ({
   usePlatformFeatures: () => ({ isNgsiLdEnabled: mockNgsiLdEnabled }),
@@ -49,6 +53,7 @@ const renderCard = (props: Partial<React.ComponentProps<typeof DataStorageCard>>
       apis={[]}
       canEdit
       canView
+      canEditStorage={false}
       isOpenDataAccess={false}
       {...props}
     />,
@@ -57,6 +62,22 @@ const renderCard = (props: Partial<React.ComponentProps<typeof DataStorageCard>>
 describe('DataStorageCard', () => {
   beforeEach(() => {
     mockNgsiLdEnabled = true
+  })
+
+  it('offers the storage menu to a user who may edit storages', () => {
+    renderCard({ canEditStorage: true })
+    expect(screen.getByRole('button', { name: 'menuLabel' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['without the right to edit storages', { canEditStorage: false }],
+    [
+      'for a storage scheduled for deletion',
+      { canEditStorage: true, dataSink: makeDataSink({ status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }) },
+    ],
+  ])('offers no storage menu %s', (_case, props) => {
+    renderCard(props)
+    expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
   })
 
   it('shows the type, name and description of the storage', () => {

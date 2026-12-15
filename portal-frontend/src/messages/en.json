@@ -1754,7 +1754,6 @@
       "entityTypeName": "Entity type",
       "entityTypeNamePlaceholder": "e.g. WeatherObserved",
       "addEntityType": "+ Create another entity type",
-      "removeEntityType": "Remove entity type {number}",
       "entityTypesRequired": "Create at least one entity type.",
       "tables": "Tables",
       "tablesHint": "The tables are created from the selected Data structure.",
@@ -1767,7 +1766,24 @@
       "tablesRequired": "Create at least one table.",
       "previewTitle": "Generated tables (preview) · {count}",
       "addTable": "+ Create another table",
-      "removeTable": "Remove table {number}"
+      "entityTypeBlockTitle": "Entity type from Data structure",
+      "entityTypeActions": "Actions for entity type {number}",
+      "tableActions": "Actions for table {number}",
+      "remove": "Remove",
+      "inUse": "In use",
+      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
+      "tableInUseHint": "A Pipeline uses this table, so its Data structure can no longer change and the table cannot be removed.",
+      "inUseByLayerHint": "API Layers use this table. Remove the Layer assignments first to change the Data structure.",
+      "provisionedHint": "Data structure and name cannot change after the release.",
+      "previewTitleSaved": "Tables · {count}",
+      "tableInUse": "A Pipeline node uses this table. First switch the node to another table.",
+      "tableSaveError": "The table could not be saved. Try again.",
+      "dataLossTitle": "Remove provisioned tables?",
+      "dataLossText": "{count, plural, one {The stored data of the table {names} is deleted at the next release.} other {The stored data of the tables {names} is deleted at the next release.}}",
+      "dataLossConfirm": "Remove and save",
+      "layerLossTitle": "Remove tables with API Layers?",
+      "layerLossText": "{count, plural, =0 {The API Layers of the removed tables are deleted when you save.} one {The API Layer {names} is deleted when you save.} other {The API Layers {names} are deleted when you save.}}",
+      "pipelinesLoadError": "The Pipelines could not be loaded, so saved tables cannot be removed right now."
     },
     "messages": {
       "createSuccess": "Data storage was created.",
@@ -1778,6 +1794,10 @@
       "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name.",
       "updateSuccess": "Data storage was saved.",
       "updateError": "An error occurred while saving the Data storage. Try again."
+    },
+    "actions": {
+      "edit": "Edit Data storage",
+      "menuLabel": "Actions for {name}"
     }
   },
   "pipelineEditor": {
