@@ -38,6 +38,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class UserContextControllerIT {
 
   @Container @ServiceConnection
+  // renovate: datasource=docker
   static PostgreSQLContainer postgres =
       new PostgreSQLContainer("postgres:16-alpine")
           .withDatabaseName("testdb")
