@@ -12,7 +12,6 @@ import {
   MAX_HTTP_BODY_LENGTH,
   MAX_JSON_PATH_LENGTH,
   MAX_PAGE_NUMBER,
-  NEXT_LINK_OPTIONS,
 } from '@/const/connectors'
 import type { MessageKey } from '@/i18n/messageKeys'
 import type { HttpAuthenticationForm } from '@/types/connectors'
@@ -346,17 +345,6 @@ const validateCursorPagination = (pagination: HttpCursorPaginationForm, ctx: z.R
   validateLimit(pagination.limit, 'limit', ctx)
 }
 
-const validateNextLinkPagination = (pagination: HttpNextLinkPaginationForm, ctx: z.RefinementCtx) => {
-  if (pagination.nextLinkPath && !NEXT_LINK_OPTIONS.some(option => option.value === pagination.nextLinkPath)) {
-    ctx.addIssue({
-      code: 'custom',
-      path: ['nextLinkPath'],
-      message: 'datasources.errors.nextLinkChoice' satisfies MessageKey,
-    })
-  }
-  validateLimit(pagination.maxLinks, 'maxLinks', ctx)
-}
-
 const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx) => {
   if (!pagination.isEnabled) return
   switch (pagination.type) {
@@ -367,7 +355,7 @@ const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx
       validateLimitOffsetPagination(pagination, ctx)
       break
     case HTTP_PAGINATION_TYPES.NEXT_LINK:
-      validateNextLinkPagination(pagination, ctx)
+      validateLimit(pagination.maxLinks, 'maxLinks', ctx)
       break
     case HTTP_PAGINATION_TYPES.CURSOR:
       validateCursorPagination(pagination, ctx)

@@ -98,7 +98,7 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   const hasEntriesPath = !!entriesPath?.trim()
   const nextLinkPath = useWatch({ control: form.control, name: `${paginationPath}.nextLinkPath` })
   const nextLinkOptions = [...NEXT_LINK_OPTIONS]
-  if (isDisabled && nextLinkPath && !nextLinkOptions.some(option => option.value === nextLinkPath)) {
+  if (nextLinkPath && !nextLinkOptions.some(option => option.value === nextLinkPath)) {
     nextLinkOptions.push({ label: nextLinkPath, value: nextLinkPath })
   }
 

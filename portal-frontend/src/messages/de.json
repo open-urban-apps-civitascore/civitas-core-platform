@@ -1220,8 +1220,7 @@
       "reenterSecret": "Die Adresse hat sich geändert. Bitte geben Sie diesen Wert erneut ein.",
       "storedSecretRefused": "Die Adresse hat sich geändert. Bitte geben Sie die Secrets erneut ein.",
       "parameterApiTokenDuplicate": "Das API-Token hat bereits diesen Namen.",
-      "rejectedByServer": "Dieser Wert kann nicht gespeichert werden.",
-      "nextLinkChoice": "Feld für den nächsten Link auswählen."
+      "rejectedByServer": "Dieser Wert kann nicht gespeichert werden."
     },
     "connection": {
       "active": "aktiv",

@@ -1422,20 +1422,16 @@ describe('ApiCallsTab', () => {
         expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent('$.custom.next')
       })
 
-      it('keeps an unsupported path unchanged until a choice is made', async () => {
+      it('offers an unsupported stored path in the edit form', async () => {
         const pagination = { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath: '$.custom.next' }
         const { user, getApiCalls, isDirty, validate } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, pagination }] })
         await openApiCall(user)
         const field = screen.getByRole('combobox', { name: 'nextLinkPath.label' })
-        expect(field).not.toHaveTextContent('$.custom.next')
-        expect(getApiCalls()?.[0].pagination).toEqual(pagination)
+        expect(field).toHaveTextContent('$.custom.next')
         expect(isDirty()).toBe(false)
-        await validate()
-        expect(screen.getByText('datasources.errors.nextLinkChoice')).toBeInTheDocument()
+        expect(await validate()).toBe(true)
         await user.click(field)
-        expect(screen.queryByRole('option', { name: '$.custom.next' })).not.toBeInTheDocument()
         await user.click(screen.getByRole('option', { name: 'links.next' }))
-        await waitFor(() => expect(screen.queryByText('datasources.errors.nextLinkChoice')).not.toBeInTheDocument())
         expect(getApiCalls()?.[0].pagination).toEqual({ ...pagination, nextLinkPath: '$.links.next' })
         expect(isDirty()).toBe(true)
         await user.click(screen.getByRole('button', { name: 'discard' }))

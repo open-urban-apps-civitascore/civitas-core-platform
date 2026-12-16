@@ -1267,27 +1267,14 @@ describe('HTTP API call schemas', () => {
       ])
     })
 
-    it.each(['$.links.next', '$._links.next.href', "$['@odata.nextLink']", "$['@iot.nextLink']"])(
-      'accepts the selectable path %s for release',
+    it.each(['$.links.next', '$._links.next.href', "$['@odata.nextLink']", "$['@iot.nextLink']", '$.custom.next'])(
+      'accepts the path %s for release',
       nextLinkPath => {
         expect(
           issues(HttpStrictSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath } }]),
         ).toEqual([])
       },
     )
-
-    it('requires a choice for an unsupported stored path', () => {
-      expect(
-        issues(HttpLooseSchema, [
-          { ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath: '$.custom.next' } },
-        ]),
-      ).toEqual([
-        expect.objectContaining({
-          path: [0, 'pagination', 'nextLinkPath'],
-          message: 'datasources.errors.nextLinkChoice',
-        }),
-      ])
-    })
 
     it.each(['0', '-1', '1.5', 'abc', '1e3'])('rejects max links %s', maxLinks => {
       expect(
