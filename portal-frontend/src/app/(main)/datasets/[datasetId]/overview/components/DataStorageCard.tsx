@@ -124,48 +124,52 @@ export const DataStorageCard = ({
         )}
       </div>
 
-      <div className="border-t" />
+      {(storageApis.length > 0 || isActive) && (
+        <>
+          <div className="border-t" />
 
-      <div className="py-4 pl-5 pr-4">
-        {storageApis.length > 0 ? (
-          <div className="flex flex-col gap-3">
-            <span className="pl-10 text-sm font-normal text-muted-foreground">{t('apiOfStorage')}</span>
-            {storageApis.map((api, index) => (
-              <div key={api.slug} className="relative pl-10">
-                <span
-                  aria-hidden
-                  className={cn(
-                    'pointer-events-none absolute left-2 w-5 border-l',
-                    apiLineClassName(index === 0, index === storageApis.length - 1),
-                  )}
-                />
-                {index < storageApis.length - 1 && (
-                  <span aria-hidden className="pointer-events-none absolute left-2 top-1/2 w-5 border-b" />
-                )}
-                <ApiCard
-                  api={api}
-                  datasetId={datasetId}
-                  existingApis={apis}
-                  canEdit={canEdit}
-                  canView={canView}
-                  isOpenDataAccess={isOpenDataAccess}
-                />
+          <div className="py-4 pl-5 pr-4">
+            {storageApis.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                <span className="pl-10 text-sm font-normal text-muted-foreground">{t('apiOfStorage')}</span>
+                {storageApis.map((api, index) => (
+                  <div key={api.slug} className="relative pl-10">
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'pointer-events-none absolute left-2 w-5 border-l',
+                        apiLineClassName(index === 0, index === storageApis.length - 1),
+                      )}
+                    />
+                    {index < storageApis.length - 1 && (
+                      <span aria-hidden className="pointer-events-none absolute left-2 top-1/2 w-5 border-b" />
+                    )}
+                    <ApiCard
+                      api={api}
+                      datasetId={datasetId}
+                      existingApis={apis}
+                      canEdit={canEdit}
+                      canView={canView}
+                      isOpenDataAccess={isOpenDataAccess}
+                    />
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-start gap-3 rounded-sm border border-dashed p-4">
-            <span className="text-sm font-normal text-muted-foreground">{t(`noApi.${dataSink.dataSinkType}`)}</span>
-            {canCreateApi && (
-              <Button asChild variant="outline" size="sm">
-                <GuardedLink href={createApiHref} data-testid={`dataStorageCardCreateApi-${dataSink.id}`}>
-                  {t('createApi')}
-                </GuardedLink>
-              </Button>
+            ) : (
+              <div className="flex flex-col items-start gap-3 rounded-sm border border-dashed p-4">
+                <span className="text-sm font-normal text-muted-foreground">{t(`noApi.${dataSink.dataSinkType}`)}</span>
+                {canCreateApi && (
+                  <Button asChild variant="outline" size="sm">
+                    <GuardedLink href={createApiHref} data-testid={`dataStorageCardCreateApi-${dataSink.id}`}>
+                      {t('createApi')}
+                    </GuardedLink>
+                  </Button>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   )
 }

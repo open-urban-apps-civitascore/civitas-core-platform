@@ -187,9 +187,15 @@ describe('DataStorageCard', () => {
     expect(link).toHaveAttribute('href', '/datasets/ds-1/apis?type=ows')
   })
 
-  it('offers no create-API link when the storage is scheduled for deletion', () => {
+  it('offers no create-API link and no API hint when the storage is scheduled for deletion', () => {
     renderCard({ dataSink: makeDataSink({ status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }) })
     expect(screen.queryByRole('link', { name: 'createApi' })).not.toBeInTheDocument()
+    expect(screen.queryByText('noApi.POSTGIS')).not.toBeInTheDocument()
+  })
+
+  it('still shows the API of a storage scheduled for deletion', () => {
+    renderCard({ dataSink: makeDataSink({ status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }), apis: [owsApi()] })
+    expect(screen.getByTestId('apiCard-my-map')).toBeInTheDocument()
   })
 
   it('offers no create-API link without edit permission', () => {

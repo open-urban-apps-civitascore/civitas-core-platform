@@ -249,6 +249,7 @@ export const dataStorageFormSchemaFor = (
   }).superRefine(({ entityTypes, tables }, context) => {
     const entityTypeNames = new Set<string>()
     entityTypes.forEach(({ entityType }, index) => {
+      if (!entityType) return
       if (entityTypeNames.has(entityType)) {
         context.addIssue({
           code: 'custom',
@@ -261,6 +262,7 @@ export const dataStorageFormSchemaFor = (
     // Table names are unique in the Dataset ignoring case.
     const tableNames = new Set(reservedTableNames.map(name => name.toLowerCase()))
     tables.forEach(({ name }, index) => {
+      if (!name) return
       const key = name.toLowerCase()
       if (tableNames.has(key)) {
         context.addIssue({

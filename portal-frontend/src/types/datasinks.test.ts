@@ -100,6 +100,13 @@ describe('dataStorageFormSchemaFor', () => {
     ])
   })
 
+  it('reports no duplicate for two entity types that are still empty', () => {
+    const empty = { ...NEW_ENTITY_TYPE, dataStructureVersionKey: '', element: '', entityType: '' }
+    expect(messagesOf(parse(DATASINK_TYPES.NGSI_LD, [empty, empty]))).not.toContain(
+      'dataStorages.messages.entityTypeExists',
+    )
+  })
+
   it('does not check the name of a saved entity type', () => {
     expect(
       parse(DATASINK_TYPES.NGSI_LD, [{ ...NEW_ENTITY_TYPE, id: 'entity-type-1', entityType: 'Feature' }]).success,
@@ -180,6 +187,13 @@ describe('dataStorageFormSchemaFor — Geospatial tables', () => {
     expect(issuesOf(parse([saved, NEW_TABLE]))).toEqual([
       { path: ['tables', 1, 'name'], message: 'dataStorages.modal.mainTableNameTaken' },
     ])
+  })
+
+  it('reports no duplicate for two tables that have no name yet', () => {
+    const unnamed = { ...NEW_TABLE, name: '' }
+    expect(issuesOf(parse([unnamed, unnamed])).map(issue => issue.message)).not.toContain(
+      'dataStorages.modal.mainTableNameTaken',
+    )
   })
 
   it('rejects a name a table scheduled for deletion keeps, ignoring case', () => {
