@@ -157,6 +157,18 @@ const dataStructureButton = () =>
 const tableNameField = () => screen.getByRole('textbox', { name: new RegExp(`^${texts.mainTableName}`) })
 
 describe('GeoTableBlock', () => {
+  it('returns from the Data structure picker with its back arrow', async () => {
+    renderBlock()
+    await userEvent.click(dataStructureButton())
+    const picker = await screen.findByRole('dialog', { name: messages.dataStructurePicker.select })
+    await userEvent.click(within(picker).getByRole('button', { name: messages.common.actions.back }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: messages.dataStructurePicker.select })).not.toBeInTheDocument(),
+    )
+    expect(form.getValues('tables.0.dataStructureVersionKey')).toBe('')
+  })
+
   it('sets the Data structure version and its model URN that the user picks', async () => {
     renderBlock()
     expect(dataStructureButton()).toHaveAccessibleName(

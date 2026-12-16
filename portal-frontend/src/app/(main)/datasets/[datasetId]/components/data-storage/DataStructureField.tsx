@@ -109,6 +109,7 @@ export const DataStructureField = (props: DataStructureFieldProps) => {
           onSelectVersion={handleSelectVersion}
           title={tPicker('select')}
           confirmButtonTitle={tPicker('apply')}
+          isBackShown
         />
       )}
     </>
