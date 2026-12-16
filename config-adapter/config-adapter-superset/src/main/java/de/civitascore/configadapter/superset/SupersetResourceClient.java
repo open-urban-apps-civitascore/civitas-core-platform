@@ -472,6 +472,12 @@ final class SupersetResourceClient {
 
     private static final int FINGERPRINT_ITERATIONS = 120_000;
 
+    /**
+     * Version of the fixed settings in {@link #toSupersetPayload()}. It is part of the fingerprint.
+     * Raise it when these settings change, so that the adapter rewrites existing connections.
+     */
+    private static final String PAYLOAD_VERSION = "2";
+
     @Override
     public String toString() {
       return "TrinoDatabaseConfig[databaseName=" + databaseName + ", password=<redacted>]";
@@ -500,6 +506,7 @@ final class SupersetResourceClient {
       String canonical =
           String.join(
               "\u0000",
+              PAYLOAD_VERSION,
               databaseName,
               url.toString(),
               username,
@@ -564,6 +571,12 @@ final class SupersetResourceClient {
                         Map.of(),
                         "schemas_allowed_for_file_upload",
                         List.of(),
+                        // The connection impersonates the user, and OPA in Trino decides per
+                        // user. The user must be part of the cache key of query results, or
+                        // Superset gives the cached rows of one user to another user without a
+                        // Trino query (civitas-core-deployment#469).
+                        "per_user_caching",
+                        true,
                         FINGERPRINT_KEY,
                         newFingerprint()));
       } catch (Exception e) {

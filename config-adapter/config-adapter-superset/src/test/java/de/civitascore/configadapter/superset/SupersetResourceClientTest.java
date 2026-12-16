@@ -976,6 +976,19 @@ class SupersetResourceClientTest {
   }
 
   @Test
+  void toSupersetPayload_withConfig_cachesQueryResultsPerUser() throws Exception {
+    Map<String, Object> payload = trinoConfig("secret").toSupersetPayload();
+
+    // Trino decides per impersonated user, so the cache key must contain the user.
+    assertEquals(true, payload.get("impersonate_user"));
+    assertTrue(
+        new ObjectMapper()
+            .readTree((String) payload.get("extra"))
+            .path("per_user_caching")
+            .asBoolean(false));
+  }
+
+  @Test
   void toSupersetPayload_withConfig_doesNotSendTopLevelMultiCatalogFlag() throws Exception {
     Map<String, Object> payload = trinoConfig("secret").toSupersetPayload();
 
