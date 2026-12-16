@@ -131,9 +131,13 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const isPipelineUsageUnknown = isEdit && pipelines === undefined && pipelinesQuery.isError
 
   const form = useForm<DataStorageFormValues>({
-    resolver: zodResolver(
-      dataStorageFormSchemaFor(dataSinkType, { isEdit, reservedTableNames: reservedTableNamesOf(dataSink) }),
-    ),
+    resolver: (values, context, options) =>
+      zodResolver(
+        dataStorageFormSchemaFor(dataSinkType, {
+          isEdit,
+          reservedTableNames: reservedTableNamesOf(dataSink, removedTableIdsRef.current),
+        }),
+      )(values, context, options),
     defaultValues: initialFormValues({ dataSinkType, dataSink, isNewEntityTypeAppended, isNewTableAppended }),
   })
   const entityTypeFields = useFieldArray({ control: form.control, name: 'entityTypes', keyName: '_key' })

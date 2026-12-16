@@ -14,7 +14,6 @@ type UpdatePipelineInput = { pipelineId: string; data: PipelinePayload }
 
 type DeletePipelineInput = { pipelineId: string }
 
-/** A removal can delete Data sinks, Layers and APIs (the Dataset's namedApis) besides the Pipeline. */
 const invalidateRemovalQueries = (queryClient: QueryClient, datasetId: string) => {
   queryClient.invalidateQueries({ queryKey: [DATASETS_QUERY_KEY] })
   queryClient.invalidateQueries({ queryKey: [LAYERS_QUERY_KEY] })

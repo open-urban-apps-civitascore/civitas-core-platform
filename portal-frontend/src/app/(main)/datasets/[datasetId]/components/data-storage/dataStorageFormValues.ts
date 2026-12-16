@@ -27,8 +27,18 @@ export const emptyTable = (): GeoTableFormData => ({ dataStructureVersionKey: ''
 export const scheduledTablesOf = (dataSink: DataSink | undefined): DataSinkTable[] =>
   (dataSink?.configuration.tables ?? []).filter(table => table.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION)
 
-export const reservedTableNamesOf = (dataSink: DataSink | undefined): string[] =>
-  scheduledTablesOf(dataSink).map(table => table.name)
+/** Names that tables scheduled for deletion keep, including removed provisioned tables of the open dialog. */
+export const reservedTableNamesOf = (
+  dataSink: DataSink | undefined,
+  removedTableIds: ReadonlySet<string> = new Set(),
+): string[] =>
+  (dataSink?.configuration.tables ?? [])
+    .filter(
+      table =>
+        table.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION ||
+        (table.status === DATASINK_STATUS.PROVISIONED && removedTableIds.has(table.id)),
+    )
+    .map(table => table.name)
 
 interface InitialValuesOptions {
   dataSinkType: DataSinkType

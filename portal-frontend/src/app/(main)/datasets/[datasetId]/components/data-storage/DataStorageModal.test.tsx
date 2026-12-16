@@ -1230,6 +1230,34 @@ describe('DataStorageModal — Geospatial tables', () => {
         })
       })
 
+      it('reserves the name of a removed provisioned table before the save', async () => {
+        renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
+        await removeVia(tableMenuName(1))
+        await confirmRemovalIn(await screen.findByRole('dialog', { name: DATA_LOSS_TITLE }))
+        await waitFor(() => expect(tableNameFields()).toHaveLength(1))
+
+        await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+        await fillTable(1, 'roads')
+        await userEvent.click(saveButton())
+
+        expect(await screen.findByText(texts.modal.mainTableNameTaken)).toBeInTheDocument()
+        expect(tableNameFields()[1]).toHaveAccessibleDescription(
+          expect.stringContaining(texts.modal.mainTableNameTaken),
+        )
+        expect(mockUpdateAsync).not.toHaveBeenCalled()
+      })
+
+      it('keeps the name of a removed table that is not provisioned free', async () => {
+        renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
+        await removeVia(tableMenuName(2))
+        await userEvent.click(screen.getByRole('button', { name: texts.modal.addTable }))
+        await fillTable(1, 'lakes')
+        await userEvent.click(saveButton())
+
+        await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+        expect(screen.queryByText(texts.modal.mainTableNameTaken)).not.toBeInTheDocument()
+      })
+
       it('keeps the table when the user cancels and asks again only for a new removal', async () => {
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
         await removeVia(tableMenuName(1))

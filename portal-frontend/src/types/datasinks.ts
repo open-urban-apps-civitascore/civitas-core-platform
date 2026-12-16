@@ -71,7 +71,7 @@ export type DataSink = {
   name: string
   /** Optional description of the Data storage. */
   description?: string
-  /** The Pipelines that write into this Data storage. More than one only for an NGSI_LD storage. */
+  /** The Pipelines that write into this Data storage. */
   pipelineIds: string[]
   dataSinkType: DataSinkType
   status: DataSinkStatus
