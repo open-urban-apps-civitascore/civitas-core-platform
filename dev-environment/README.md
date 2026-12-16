@@ -297,8 +297,8 @@ For Trino Web UI and Superset OIDC login, use the central dev user of the
 ## Resource limits
 
 The local Compose services have per-container memory ceilings; their combined limits are
-about 16 GiB. The containerized Maven build is capped at 2 GiB of container memory and a
-1.25 GiB Java heap, keeping the combined configured limits at about 18 GiB. These are limits,
+about 18 GiB. The containerized Maven build is capped at 2 GiB of container memory and a
+1.25 GiB Java heap, keeping the combined configured limits at about 20 GiB. These are limits,
 not reserved memory. All local stacks use the shared PostgreSQL/PostGIS service in
 `postgres/docker-compose.yml`.
 If a service repeatedly exits with code 137, inspect its logs and raise only that
