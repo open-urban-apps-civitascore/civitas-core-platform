@@ -185,6 +185,19 @@ export const isPipelineClosureInvalidError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'PIPELINE_CLOSURE_INVALID')
 }
 
+/** The release finds an incomplete sink node or a storage on a Data structure version that is not AVAILABLE. */
+export const isSinkNodeReleaseInvalidError = (error: unknown) => {
+  const problem = problemWithStatus(error, 400)
+  return (
+    !!problem &&
+    hasErrorType(problem, 'INVALID_INPUT') &&
+    /release the data structure versions before the release/.test(problem.detail)
+  )
+}
+
+export const isReleaseBlockedError = (error: unknown) =>
+  isPipelineClosureInvalidError(error) || isSinkNodeReleaseInvalidError(error)
+
 export const isRemovalNotConfirmedError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'REMOVAL_NOT_CONFIRMED')

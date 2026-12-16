@@ -20,9 +20,11 @@ import {
   isPermissionsError,
   isPipelineClosureInvalidError,
   isRegistryUnavailableError,
+  isReleaseBlockedError,
   isRemovalNotConfirmedError,
   isResourceInUseError,
   isSagaInFlightError,
+  isSinkNodeReleaseInvalidError,
   isStoredSecretRefusedError,
   isTableSelectedBySinkNodeError,
   isUniqueConstraintViolationError,
@@ -561,6 +563,41 @@ describe('isPipelineClosureInvalidError', () => {
   it('returns false for another status carrying the same type', () => {
     const error = mockApiError(409, 'Pipeline closure validation failed', PIPELINE_CLOSURE_INVALID)
     expect(isPipelineClosureInvalidError(error)).toBe(false)
+  })
+})
+
+const SINK_NODE_RELEASE_DETAIL =
+  "The table 'roads' of the Geospatial Data storage uses a data structure version that is not AVAILABLE." +
+  ' Complete the sink nodes and release the data structure versions before the release'
+
+describe('isSinkNodeReleaseInvalidError', () => {
+  it('returns true for a 400 sink node refusal at release', () => {
+    const error = mockApiError(400, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:INVALID_INPUT')
+    expect(isSinkNodeReleaseInvalidError(error)).toBe(true)
+  })
+
+  it.each([
+    [
+      'another invalid input',
+      mockApiError(400, 'DataSet can only be released from READY status', 'urn:civitas:error:INVALID_INPUT'),
+    ],
+    ['another type', mockApiError(400, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:MODEL_ROOT_MISSING')],
+    ['another status', mockApiError(409, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:INVALID_INPUT')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isSinkNodeReleaseInvalidError(error)).toBe(false)
+  })
+})
+
+describe('isReleaseBlockedError', () => {
+  it.each([
+    ['a closure rejection', mockApiError(422, 'closure', PIPELINE_CLOSURE_INVALID)],
+    ['a sink node refusal', mockApiError(400, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:INVALID_INPUT')],
+  ])('returns true for %s', (_case, error) => {
+    expect(isReleaseBlockedError(error)).toBe(true)
+  })
+
+  it('returns false for any other error', () => {
+    expect(isReleaseBlockedError(mockApiError(500, 'Boom'))).toBe(false)
   })
 })
 

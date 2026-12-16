@@ -1509,6 +1509,24 @@ describe('DatasetOverview', () => {
       expect(toast.error).not.toHaveBeenCalled()
     })
 
+    it('explains the refusal of the sink node check at release', async () => {
+      mockStageDataset.mockResolvedValueOnce(undefined)
+      mockReleaseDataset.mockRejectedValueOnce(
+        mockApiError(
+          400,
+          "Sink node 'n-1' of Pipeline 'Pipeline 1' is not complete: it selects no table. Complete the sink nodes" +
+            ' and release the data structure versions before the release',
+          'urn:civitas:error:INVALID_INPUT',
+        ),
+      )
+
+      await releaseDraftDataset()
+
+      expect(await screen.findByTestId('infoModal')).toBeInTheDocument()
+      expect(screen.getByTestId('statusDropdown')).toHaveTextContent('DRAFT')
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
     it('falls back to the transition toast for any other failure', async () => {
       mockStageDataset.mockRejectedValueOnce(mockApiError(500, 'Boom'))
 

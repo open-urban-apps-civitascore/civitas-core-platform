@@ -58,7 +58,7 @@ import {
   isDatasetPoolChangedError,
   isNotFoundError,
   isPermissionsError,
-  isPipelineClosureInvalidError,
+  isReleaseBlockedError,
   isSagaInFlightError,
 } from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
@@ -362,7 +362,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
         try {
           await saveFields()
         } catch (saveError) {
-          if (!hasMoved || isPipelineClosureInvalidError(saveError)) throw saveError
+          if (!hasMoved || isReleaseBlockedError(saveError)) throw saveError
           reloadAfterMove(movedDataset)
           toast.error(
             isPermissionsError(saveError)
@@ -402,13 +402,13 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       }
       return true
     } catch (error) {
-      const isClosureInvalid = isPipelineClosureInvalidError(error)
+      const isReleaseBlocked = isReleaseBlockedError(error)
       if (hasMoved) {
         reloadAfterMove(movedDataset)
-      } else if (isClosureInvalid) {
+      } else if (isReleaseBlocked) {
         router.refresh()
       }
-      if (isClosureInvalid) {
+      if (isReleaseBlocked) {
         setDataSetStatus(serverStatus)
         setIsReleaseBlockedModalOpen(true)
       } else if (isDatapoolScopeViolationError(error)) {
