@@ -50,11 +50,18 @@ const HttpCursorPaginationApiResponseSchema = z.object({
   limit: z.number().nullable().optional(),
 })
 
+const HttpNextLinkPaginationApiResponseSchema = z.object({
+  type: z.literal(HTTP_PAGINATION_TYPES.NEXT_LINK),
+  nextLinkPath: z.string().nullable().optional(),
+  maxLinks: z.number().nullable().optional(),
+})
+
 const HttpPaginationApiResponseSchema = z
   .discriminatedUnion('type', [
     HttpPageNumberPaginationApiResponseSchema,
     HttpLimitOffsetPaginationApiResponseSchema,
     HttpCursorPaginationApiResponseSchema,
+    HttpNextLinkPaginationApiResponseSchema,
   ])
   .transform(pagination => {
     switch (pagination.type) {
@@ -80,6 +87,15 @@ const HttpPaginationApiResponseSchema = z
           limitParameter: limitParameter ?? '',
           limit: limit == null ? '' : String(limit),
           countPath: countPath ?? '',
+        }
+      }
+      case HTTP_PAGINATION_TYPES.NEXT_LINK: {
+        const { type, nextLinkPath, maxLinks } = pagination
+        return {
+          isEnabled: true,
+          type,
+          nextLinkPath: nextLinkPath ?? '',
+          maxLinks: maxLinks == null ? '' : String(maxLinks),
         }
       }
       case HTTP_PAGINATION_TYPES.CURSOR: {
@@ -233,10 +249,20 @@ const HttpCursorPaginationFormSchema = z.object({
 
 export type HttpCursorPaginationForm = z.input<typeof HttpCursorPaginationFormSchema>
 
+const HttpNextLinkPaginationFormSchema = z.object({
+  isEnabled: z.boolean(),
+  type: z.literal(HTTP_PAGINATION_TYPES.NEXT_LINK),
+  nextLinkPath: z.string().trim(),
+  maxLinks: z.string().trim(),
+})
+
+export type HttpNextLinkPaginationForm = z.input<typeof HttpNextLinkPaginationFormSchema>
+
 const HttpPaginationFormSchema = z.discriminatedUnion('type', [
   HttpPageNumberPaginationFormSchema,
   HttpLimitOffsetPaginationFormSchema,
   HttpCursorPaginationFormSchema,
+  HttpNextLinkPaginationFormSchema,
 ])
 
 export type HttpPaginationForm = z.input<typeof HttpPaginationFormSchema>
@@ -260,13 +286,12 @@ const validateJsonPath = (value: string, field: string, message: string, ctx: z.
   }
 }
 
-const validateLimit = (pagination: { limit: string }, ctx: z.RefinementCtx) => {
-  const { limit } = pagination
-  if (!limit) return
-  if (!NON_NEGATIVE_INTEGER.test(limit) || Number(limit) === 0) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.limitInteger' satisfies MessageKey })
-  } else if (Number(limit) > MAX_PAGE_NUMBER) {
-    ctx.addIssue({ code: 'custom', path: ['limit'], message: 'datasources.errors.pageNumberMax' satisfies MessageKey })
+const validateLimit = (value: string, field: 'limit' | 'maxLinks', ctx: z.RefinementCtx) => {
+  if (!value) return
+  if (!NON_NEGATIVE_INTEGER.test(value) || Number(value) === 0) {
+    ctx.addIssue({ code: 'custom', path: [field], message: 'datasources.errors.limitInteger' satisfies MessageKey })
+  } else if (Number(value) > MAX_PAGE_NUMBER) {
+    ctx.addIssue({ code: 'custom', path: [field], message: 'datasources.errors.pageNumberMax' satisfies MessageKey })
   }
 }
 
@@ -306,7 +331,7 @@ const validateLimitOffsetPagination = (pagination: HttpLimitOffsetPaginationForm
   if (offsetError) {
     ctx.addIssue({ code: 'custom', path: ['offset'], message: offsetError })
   }
-  validateLimit(pagination, ctx)
+  validateLimit(pagination.limit, 'limit', ctx)
   validateJsonPath(pagination.countPath, 'countPath', 'datasources.errors.invalidCountPath' satisfies MessageKey, ctx)
 }
 
@@ -317,7 +342,7 @@ const validateCursorPagination = (pagination: HttpCursorPaginationForm, ctx: z.R
     'datasources.errors.invalidCursorPath' satisfies MessageKey,
     ctx,
   )
-  validateLimit(pagination, ctx)
+  validateLimit(pagination.limit, 'limit', ctx)
 }
 
 const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx) => {
@@ -328,6 +353,9 @@ const validatePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx
       break
     case HTTP_PAGINATION_TYPES.LIMIT_OFFSET:
       validateLimitOffsetPagination(pagination, ctx)
+      break
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      validateLimit(pagination.maxLinks, 'maxLinks', ctx)
       break
     case HTTP_PAGINATION_TYPES.CURSOR:
       validateCursorPagination(pagination, ctx)
@@ -361,6 +389,9 @@ const requirePagination = (pagination: HttpPaginationForm, ctx: z.RefinementCtx)
       requireFields(pagination, REQUIRED_LIMIT_OFFSET_FIELDS, ctx)
       requireLimitPair(pagination, ctx)
       break
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      requireFields(pagination, ['nextLinkPath'], ctx)
+      break
     case HTTP_PAGINATION_TYPES.CURSOR:
       requireFields(pagination, REQUIRED_CURSOR_FIELDS, ctx)
       requireLimitPair(pagination, ctx)
@@ -386,6 +417,8 @@ const getPaginationParameters = (pagination: HttpPaginationForm): PaginationPara
       ]
       return paginationParameters.filter(parameter => parameter.name)
     }
+    case HTTP_PAGINATION_TYPES.NEXT_LINK:
+      return []
     case HTTP_PAGINATION_TYPES.CURSOR: {
       const paginationParameters: PaginationParameter[] = [
         { field: 'cursorParameter', name: pagination.cursorParameter, location: pagination.cursorIn },

@@ -1331,6 +1331,7 @@
           "label": "Art der Paginierung",
           "pageNumber": "Seitennummer",
           "cursor": "Cursor",
+          "nextLink": "Next Link",
           "limitOffset": "Limit/Offset"
         },
         "pageParameter": {
@@ -1350,6 +1351,7 @@
         },
         "cursorHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich Cursor.",
         "entriesNotice": "Pagination-Pfade beziehen sich auf die gesamte Response, nicht auf die ausgewählten Einträge.",
+        "nextLinkHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich nächstem Link.",
         "cursorPath": {
           "label": "Cursor-Pfad"
         },
@@ -1375,6 +1377,13 @@
         },
         "countPath": {
           "label": "Pfad zur Anzahl"
+        },
+        "nextLinkPath": {
+          "label": "Feld für den nächsten Link",
+          "placeholder": "Feld auswählen"
+        },
+        "maxLinks": {
+          "label": "Maximale Anzahl Links"
         }
       },
       "count": "{count, plural, one {# Aufruf} other {# Aufrufe}}"

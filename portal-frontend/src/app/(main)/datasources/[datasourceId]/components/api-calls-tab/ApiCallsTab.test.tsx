@@ -16,12 +16,14 @@ import { Form } from '@/components/ui/form'
 import {
   EMPTY_CURSOR_PAGINATION,
   EMPTY_LIMIT_OFFSET_PAGINATION,
+  EMPTY_NEXT_LINK_PAGINATION,
   EMPTY_PAGINATION,
   MAX_HTTP_BODY_LENGTH,
 } from '@/const/connectors'
 import {
   CURSOR_PAGINATION_FORM,
   LIMIT_OFFSET_PAGINATION_FORM,
+  NEXT_LINK_PAGINATION_FORM,
   PAGINATION_FORM,
 } from '@/test-support/paginationFixtures'
 import { HttpAuthenticationForm } from '@/types/connectors'
@@ -209,6 +211,7 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
   const getError = (path: string) => form?.getFieldState(path as Path<DatasourceFormDraft>).error?.message
   const setServerError = (path: string) =>
     act(() => form?.setError(path as Path<DatasourceFormDraft>, { type: 'server', message: SERVER_ERROR }))
+  const validate = () => act(async () => form?.trigger())
   return {
     user: userEvent.setup(),
     getApiCalls,
@@ -219,6 +222,7 @@ const renderApiCallsTab = (options: RenderOptions = {}) => {
     getApiTokenNameError,
     getError,
     setServerError,
+    validate,
   }
 }
 
@@ -1313,6 +1317,144 @@ describe('ApiCallsTab', () => {
       expect(screen.getByRole('option', { name: 'type.pageNumber' })).toBeInTheDocument()
       expect(screen.getByRole('option', { name: 'type.limitOffset' })).toBeInTheDocument()
       expect(screen.getByRole('option', { name: 'type.cursor' })).toBeInTheDocument()
+    })
+
+    describe('next link', () => {
+      it('shows only the next link fields and the response hint', async () => {
+        const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
+        await openPagination(user, 'type.nextLink')
+
+        expect(screen.getByText('nextLinkHint')).toBeInTheDocument()
+        expect(screen.queryByText('cursorHint')).not.toBeInTheDocument()
+        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent(
+          'nextLinkPath.placeholder',
+        )
+        expect(screen.getByText('nextLinkPath.label', { selector: 'label' })).toHaveTextContent('nextLinkPath.label*')
+        expect(screen.getByRole('textbox', { name: 'maxLinks.label' })).toHaveValue('')
+        for (const name of [
+          'pageParameter',
+          'pageSizeParameter',
+          'pageSize',
+          'startPage',
+          'endPage',
+          'offsetParameter',
+          'offset',
+          'limitParameter',
+          'limit',
+          'countPath',
+          'cursorPath',
+          'cursorParameter',
+        ]) {
+          expect(screen.queryByRole('textbox', { name: new RegExp(`^${name}\\.label`) })).not.toBeInTheDocument()
+        }
+        expect(screen.queryByRole('combobox', { name: 'cursorIn.label' })).not.toBeInTheDocument()
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true })
+      })
+
+      it.each([
+        ['links.next', '$.links.next'],
+        ['_links.next.href', '$._links.next.href'],
+        ['@odata.nextLink', "$['@odata.nextLink']"],
+        ['@iot.nextLink', "$['@iot.nextLink']"],
+      ])('sends the JSON path for %s and max links', async (label, nextLinkPath) => {
+        const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [API_CALL] })
+        await openPagination(user, 'type.nextLink')
+        await user.click(screen.getByRole('combobox', { name: 'nextLinkPath.label' }))
+        expect(screen.getAllByRole('option', { hidden: false })).toHaveLength(5)
+        await user.click(screen.getByRole('option', { name: label }))
+        await user.type(screen.getByRole('textbox', { name: 'maxLinks.label' }), '50')
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...NEXT_LINK_PAGINATION_FORM, nextLinkPath })
+      })
+
+      it('allows an empty next link field in a draft', async () => {
+        const { user, getApiCalls, validate } = renderApiCallsTab({ apiCalls: [API_CALL] })
+        await openPagination(user, 'type.nextLink')
+        await validate()
+        expect(screen.queryByText('common.errors.required')).not.toBeInTheDocument()
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true })
+      })
+
+      it.each(['0', '-1', '1.5'])('shows the max links error at its field for %s', async value => {
+        const { user } = renderApiCallsTab({ apiCalls: [API_CALL] })
+        await openPagination(user, 'type.nextLink')
+        const field = screen.getByRole('textbox', { name: 'maxLinks.label' })
+        await user.type(field, value)
+        await waitFor(() => expect(field).toHaveAccessibleDescription('datasources.errors.limitInteger'))
+        await user.clear(field)
+        await waitFor(() => expect(field).toHaveAccessibleDescription(''))
+      })
+
+      it('loads saved values in the edit form', async () => {
+        const { user } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, pagination: NEXT_LINK_PAGINATION_FORM }] })
+        await openApiCall(user)
+        expect(screen.getByRole('combobox', { name: 'type.label' })).toHaveTextContent('type.nextLink')
+        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent('@odata.nextLink')
+        expect(screen.getByRole('textbox', { name: 'maxLinks.label' })).toHaveValue('50')
+      })
+
+      it.each([
+        ['read-only', { isReadOnly: true }],
+        ['released', { isDatasourceReleased: true }],
+      ])('displays saved values in the %s view with disabled fields', async (_name, options) => {
+        const { user } = renderApiCallsTab({
+          apiCalls: [{ ...API_CALL, pagination: NEXT_LINK_PAGINATION_FORM }],
+          ...options,
+        })
+        await openApiCall(user)
+        for (const name of ['type.label', 'nextLinkPath.label']) {
+          const field = screen.getByRole('combobox', { name })
+          expect(field).toBeDisabled()
+          expect(field).toHaveClass(...DISABLED_INPUT_CLASSES)
+        }
+        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent('@odata.nextLink')
+        const maxLinks = screen.getByRole('textbox', { name: 'maxLinks.label' })
+        expect(maxLinks).toBeDisabled()
+        expect(maxLinks).toHaveClass(...DISABLED_INPUT_CLASSES)
+        expect(maxLinks).toHaveValue('50')
+      })
+
+      it('shows an unsupported stored path in the read-only view', async () => {
+        const { user } = renderApiCallsTab({
+          apiCalls: [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath: '$.custom.next' } }],
+          isReadOnly: true,
+        })
+        await openApiCall(user)
+        expect(screen.getByRole('combobox', { name: 'nextLinkPath.label' })).toHaveTextContent('$.custom.next')
+      })
+
+      it('offers an unsupported stored path in the edit form', async () => {
+        const pagination = { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath: '$.custom.next' }
+        const { user, getApiCalls, isDirty, validate } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, pagination }] })
+        await openApiCall(user)
+        const field = screen.getByRole('combobox', { name: 'nextLinkPath.label' })
+        expect(field).toHaveTextContent('$.custom.next')
+        expect(isDirty()).toBe(false)
+        expect(await validate()).toBe(true)
+        await user.click(field)
+        await user.click(screen.getByRole('option', { name: 'links.next' }))
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...pagination, nextLinkPath: '$.links.next' })
+        expect(isDirty()).toBe(true)
+        await user.click(screen.getByRole('button', { name: 'discard' }))
+        expect(getApiCalls()?.[0].pagination).toEqual(pagination)
+        expect(isDirty()).toBe(false)
+      })
+
+      it.each([
+        ['type.pageNumber', PAGINATION_FORM, EMPTY_PAGINATION],
+        ['type.limitOffset', LIMIT_OFFSET_PAGINATION_FORM, EMPTY_LIMIT_OFFSET_PAGINATION],
+        ['type.cursor', CURSOR_PAGINATION_FORM, EMPTY_CURSOR_PAGINATION],
+      ])('clears values on switches from and back to %s', async (typeLabel, pagination, emptyPagination) => {
+        const { user, getApiCalls } = renderApiCallsTab({ apiCalls: [{ ...API_CALL, pagination }] })
+        await openApiCall(user)
+        await selectOption(user, 'type.label', 'type.nextLink')
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true })
+        await selectOption(user, 'nextLinkPath.label', '@odata.nextLink')
+        await user.type(screen.getByRole('textbox', { name: 'maxLinks.label' }), '50')
+        await selectOption(user, 'type.label', typeLabel)
+        expect(getApiCalls()?.[0].pagination).toEqual({ ...emptyPagination, isEnabled: true })
+        expect(screen.queryByRole('combobox', { name: 'nextLinkPath.label' })).not.toBeInTheDocument()
+        expect(screen.queryByRole('textbox', { name: 'maxLinks.label' })).not.toBeInTheDocument()
+      })
     })
 
     describe('cursor', () => {

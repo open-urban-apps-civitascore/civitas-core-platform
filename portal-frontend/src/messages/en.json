@@ -1331,6 +1331,7 @@
           "label": "Pagination type",
           "pageNumber": "Page Number",
           "cursor": "Cursor",
+          "nextLink": "Next Link",
           "limitOffset": "Limit/Offset"
         },
         "pageParameter": {
@@ -1350,6 +1351,7 @@
         },
         "cursorHint": "The Data structure describes the whole response, cursor included.",
         "entriesNotice": "Pagination paths refer to the entire response, not the selected entries.",
+        "nextLinkHint": "The Data structure describes the whole response, next link included.",
         "cursorPath": {
           "label": "Cursor path"
         },
@@ -1375,6 +1377,13 @@
         },
         "countPath": {
           "label": "Count path"
+        },
+        "nextLinkPath": {
+          "label": "Next link field",
+          "placeholder": "Select a field"
+        },
+        "maxLinks": {
+          "label": "Max links"
         }
       },
       "count": "{count, plural, one {# call} other {# calls}}"

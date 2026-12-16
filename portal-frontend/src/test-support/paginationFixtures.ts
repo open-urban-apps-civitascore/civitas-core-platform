@@ -1,5 +1,15 @@
-import { HttpCursorPagination, HttpLimitOffsetPagination, HttpPageNumberPagination } from '@/generated/core'
-import { HttpCursorPaginationForm, HttpLimitOffsetPaginationForm, HttpPaginationForm } from '@/types/httpApiCalls'
+import {
+  HttpCursorPagination,
+  HttpLimitOffsetPagination,
+  HttpNextLinkPagination,
+  HttpPageNumberPagination,
+} from '@/generated/core'
+import {
+  HttpCursorPaginationForm,
+  HttpLimitOffsetPaginationForm,
+  HttpNextLinkPaginationForm,
+  HttpPaginationForm,
+} from '@/types/httpApiCalls'
 
 export const PAGINATION_FORM: HttpPaginationForm = {
   isEnabled: true,
@@ -56,4 +66,17 @@ export const CURSOR_PAGINATION_API: HttpCursorPagination = {
   cursorIn: 'QUERY',
   limitParameter: 'limit',
   limit: 20,
+}
+
+export const NEXT_LINK_PAGINATION_FORM: HttpNextLinkPaginationForm = {
+  isEnabled: true,
+  type: 'NEXT_LINK',
+  nextLinkPath: "$['@odata.nextLink']",
+  maxLinks: '50',
+}
+
+export const NEXT_LINK_PAGINATION_API: HttpNextLinkPagination = {
+  type: 'NEXT_LINK',
+  nextLinkPath: "$['@odata.nextLink']",
+  maxLinks: 50,
 }
