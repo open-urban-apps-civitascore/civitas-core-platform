@@ -15,7 +15,9 @@ import {
   creatableDataSinkTypes,
   dataSinkOfType,
   entityTypeOfId,
+  holdsProvisionedData,
   isActiveDataSink,
+  isUsedByPipeline,
   pipelinesUsingEntityType,
   pipelinesUsingTable,
   tableOfId,
@@ -202,5 +204,40 @@ describe('pipelines using a table or an entity type', () => {
   it('finds the pipelines with a node that writes into the entity type', () => {
     expect(pipelinesUsingEntityType(pipelines, 'et-1').map(({ id }) => id)).toEqual(['2'])
     expect(pipelinesUsingEntityType(pipelines, 'et-2')).toEqual([])
+  })
+})
+
+describe('deleting a storage', () => {
+  const sink = (overrides: Partial<DataSink> = {}): DataSink =>
+    ({
+      id: 'sink-1',
+      status: DATASINK_STATUS.CONFIGURED,
+      pipelineIds: [],
+      inUseByPipeline: false,
+      configuration: { tables: [], entityTypes: [] },
+      ...overrides,
+    }) as DataSink
+
+  it('discards stored data when the storage, a table or an entity type is provisioned', () => {
+    const provisioned = { status: DATASINK_STATUS.PROVISIONED }
+    expect(holdsProvisionedData(sink())).toBe(false)
+    expect(holdsProvisionedData(sink({ status: DATASINK_STATUS.PROVISIONED }))).toBe(true)
+    expect(
+      holdsProvisionedData(sink({ configuration: { tables: [provisioned as DataSinkTable], entityTypes: [] } })),
+    ).toBe(true)
+    expect(
+      holdsProvisionedData(sink({ configuration: { tables: [], entityTypes: [provisioned as DataSinkEntityType] } })),
+    ).toBe(true)
+  })
+
+  it('counts a table scheduled for deletion as stored data until the release', () => {
+    const scheduled = { status: DATASINK_STATUS.SCHEDULED_FOR_DELETION } as DataSinkTable
+    expect(holdsProvisionedData(sink({ configuration: { tables: [scheduled], entityTypes: [] } }))).toBe(true)
+  })
+
+  it('counts a storage as used while a pipeline links it', () => {
+    expect(isUsedByPipeline(sink())).toBe(false)
+    expect(isUsedByPipeline(sink({ pipelineIds: ['pipeline-1'] }))).toBe(true)
+    expect(isUsedByPipeline(sink({ inUseByPipeline: true }))).toBe(true)
   })
 })

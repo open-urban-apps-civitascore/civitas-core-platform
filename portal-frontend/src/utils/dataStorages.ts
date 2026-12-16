@@ -74,3 +74,14 @@ export const pipelinesUsingTable = <P extends PipelineWithModel>(pipelines: P[],
 
 export const pipelinesUsingEntityType = <P extends PipelineWithModel>(pipelines: P[], entityTypeId: string): P[] =>
   pipelines.filter(pipeline => sinkReferencesOf(pipeline).some(node => node.entityTypeId === entityTypeId))
+
+// A table or entity type scheduled for deletion is provisioned until the next release.
+const holdsData = (item: { status: string }) => item.status !== DATASINK_STATUS.CONFIGURED
+
+export const holdsProvisionedData = (dataSink: DataSink): boolean =>
+  dataSink.status === DATASINK_STATUS.PROVISIONED ||
+  dataSink.configuration.tables.some(holdsData) ||
+  dataSink.configuration.entityTypes.some(holdsData)
+
+export const isUsedByPipeline = (dataSink: DataSink): boolean =>
+  dataSink.pipelineIds.length > 0 || dataSink.inUseByPipeline

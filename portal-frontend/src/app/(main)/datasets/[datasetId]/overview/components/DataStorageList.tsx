@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl'
 import { useMemo, useRef } from 'react'
 
+import type { PipelineBasicInfo } from '@/types/datasets'
 import { DataSink } from '@/types/datasinks'
 import { NamedApi } from '@/types/namedApis'
 import { apisOfDataSink } from '@/utils/dataStorages'
@@ -20,11 +21,21 @@ interface DataStorageListProps {
   canCreateStorage: boolean
   canEditStorages: boolean
   isOpenDataAccess: boolean
+  pipelines: PipelineBasicInfo[]
 }
 
 export const DataStorageList = (props: DataStorageListProps) => {
-  const { datasetId, dataSinks, apis, canEditApis, canViewApis, canCreateStorage, canEditStorages, isOpenDataAccess } =
-    props
+  const {
+    datasetId,
+    dataSinks,
+    apis,
+    canEditApis,
+    canViewApis,
+    canCreateStorage,
+    canEditStorages,
+    isOpenDataAccess,
+    pipelines,
+  } = props
   const t = useTranslations('datasets.overview.completion.dataFlow.storages')
   const titleRef = useRef<HTMLHeadingElement>(null)
 
@@ -35,7 +46,7 @@ export const DataStorageList = (props: DataStorageListProps) => {
   }, [dataSinks, apis])
 
   return (
-    <div className="py-3">
+    <div className="mt-6 py-3">
       <div className="flex items-center justify-between gap-4">
         <h4 ref={titleRef} tabIndex={-1} className="font-semibold outline-none">
           {t('title')}
@@ -62,6 +73,8 @@ export const DataStorageList = (props: DataStorageListProps) => {
               canView={canViewApis}
               canEditStorage={canEditStorages}
               isOpenDataAccess={isOpenDataAccess}
+              pipelines={pipelines}
+              fallbackFocusRef={titleRef}
             />
           ))}
         </div>

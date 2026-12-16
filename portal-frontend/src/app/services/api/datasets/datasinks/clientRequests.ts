@@ -8,8 +8,8 @@ import { CreateDataSinkInput, DataSink, DeleteDataSinkInput, UpdateDataSinkInput
 export const DATASINKS_QUERY_KEY = 'datasinks'
 
 /** Query params that confirm discarding provisioned data; undefined when not confirmed. */
-const confirmDataLossParams = (confirmDataLoss = false): URLSearchParams | undefined =>
-  confirmDataLoss ? new URLSearchParams({ confirmDataLoss: 'true' }) : undefined
+const confirmDataLossParams = (isConfirmed = false): URLSearchParams | undefined =>
+  isConfirmed ? new URLSearchParams({ confirmDataLoss: 'true' }) : undefined
 
 /** Loads every Data sink of the Dataset. */
 export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListInput, 'isEnabled'> = {}) =>
@@ -44,11 +44,12 @@ export const useCreateDataSink = () => {
 export const useDeleteDataSink = () => {
   const queryClient = useQueryClient()
   return useMutation<ApiServiceResponse<void>, AxiosError, DeleteDataSinkInput>({
-    mutationFn: ({ datasetId, dataSinkId }) =>
+    mutationFn: ({ datasetId, dataSinkId, isDataLossConfirmed }) =>
       apiRequest<void>({
         method: 'DELETE',
         endpoint: `/datasets/${datasetId}/datasinks/${dataSinkId}`,
         headers: { 'x-api-request': 'true' },
+        params: confirmDataLossParams(isDataLossConfirmed),
         errorMessage: 'An error occurred while deleting the data sink.',
       }),
     onSuccess: (_data, variables) => {
@@ -60,12 +61,12 @@ export const useDeleteDataSink = () => {
 export const useUpdateDataSink = () => {
   const queryClient = useQueryClient()
   return useMutation<ApiServiceResponse<DataSink>, AxiosError, UpdateDataSinkInput>({
-    mutationFn: ({ datasetId, dataSinkId, data, confirmDataLoss }) =>
+    mutationFn: ({ datasetId, dataSinkId, data, isDataLossConfirmed }) =>
       apiRequest<DataSink>({
         method: 'PUT',
         endpoint: `/datasets/${datasetId}/datasinks/${dataSinkId}`,
         headers: { 'x-api-request': 'true' },
-        params: confirmDataLossParams(confirmDataLoss),
+        params: confirmDataLossParams(isDataLossConfirmed),
         data,
         errorMessage: 'An error occurred while updating the data sink.',
       }),

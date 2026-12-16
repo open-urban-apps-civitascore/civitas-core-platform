@@ -516,6 +516,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
             canViewApis={canViewApis}
             canCreateStorage={canEditDataStorages && isSelectedDraftState && isDataSinkListLoaded}
             canEditStorages={canEditDataStorages && isSelectedDraftState}
+            pipelines={pipelineList}
             isOpenDataAccess={dataset.openDataAccess}
           />
         </>

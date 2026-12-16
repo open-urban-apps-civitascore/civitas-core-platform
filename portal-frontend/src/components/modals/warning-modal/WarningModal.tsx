@@ -21,15 +21,31 @@ interface WarningModalProps extends DialogProps {
   confirmButtonTitle?: string
   onDiscard: () => void
   onConfirm?: () => void
+  onCloseAutoFocus?: (event: Event) => void
 }
 
 export const WarningModal = (props: WarningModalProps) => {
-  const { title, description, open, confirmButtonTitle, onOpenChange, onDiscard, onConfirm, isLoading = false } = props
+  const {
+    title,
+    description,
+    open,
+    confirmButtonTitle,
+    onOpenChange,
+    onDiscard,
+    onConfirm,
+    onCloseAutoFocus,
+    isLoading = false,
+  } = props
   const t = useTranslations('common.actions')
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="exitWarningModal" className="sm:max-w-md" showCloseButton={false}>
+      <DialogContent
+        data-testid="exitWarningModal"
+        className="sm:max-w-md"
+        showCloseButton={false}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription asChild>

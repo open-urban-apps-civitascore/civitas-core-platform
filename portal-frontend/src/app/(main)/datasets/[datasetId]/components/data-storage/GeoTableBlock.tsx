@@ -23,8 +23,9 @@ import {
   SAVED_BLOCK_CLASS_NAME,
 } from './blockLayout'
 import { DataStructureField } from './DataStructureField'
-import { type BlockUsage, StorageBlockHeader } from './StorageBlockHeader'
+import { StorageBlockHeader } from './StorageBlockHeader'
 import { TablePreview } from './TablePreview'
+import type { StorageUsage } from './UsageIndicator'
 
 interface GeoTableBlockProps {
   form: UseFormReturn<DataStorageFormValues>
@@ -36,7 +37,7 @@ interface GeoTableBlockProps {
   isUsageLoading: boolean
   canPickDataStructure: boolean
   storageTitle: string
-  onRemove?: () => void
+  onRemove?: (trigger: HTMLButtonElement) => void
 }
 
 export const GeoTableBlock = (props: GeoTableBlockProps) => {
@@ -66,7 +67,7 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
     ...(pipelineNames.length > 0 ? [t('modal.tableInUseHint')] : []),
     ...(isUsedByLayer ? [t('modal.inUseByLayerHint')] : []),
   ]
-  const usage: BlockUsage | undefined = isUsed ? { pipelineNames, hints: usageHints } : undefined
+  const usage: StorageUsage | undefined = isUsed ? { pipelineNames, hints: usageHints } : undefined
 
   return (
     <div

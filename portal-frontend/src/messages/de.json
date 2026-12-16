@@ -1769,19 +1769,16 @@
       "entityTypeActions": "Aktionen für Entitätstyp {number}",
       "tableActions": "Aktionen für Tabelle {number}",
       "remove": "Entfernen",
-      "inUse": "In Verwendung",
-      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
       "tableInUseHint": "Da die Tabelle in einer Pipeline verwendet wird, kann die Datenstruktur nicht mehr geändert und die Tabelle nicht entfernt werden.",
       "inUseByLayerHint": "Diese Tabelle wird von API-Layern verwendet. Zum Ändern der Datenstruktur müssen zuerst die Layer-Zuordnungen aufgehoben werden.",
       "provisionedHint": "Datenstruktur und Name können nach der Freigabe nicht mehr geändert werden.",
       "previewTitleSaved": "Tabellen · {count}",
       "tableInUse": "Ein Pipeline-Knoten nutzt diese Tabelle. Zuerst den Knoten auf eine andere Tabelle umstellen.",
       "tableSaveError": "Die Tabelle konnte nicht gespeichert werden. Bitte erneut versuchen.",
-      "dataLossTitle": "Provisionierte Tabellen entfernen?",
-      "dataLossText": "{count, plural, one {Die gespeicherten Daten der Tabelle {names} werden bei der nächsten Freigabe gelöscht.} other {Die gespeicherten Daten der Tabellen {names} werden bei der nächsten Freigabe gelöscht.}}",
-      "dataLossConfirm": "Entfernen und speichern",
-      "layerLossTitle": "Tabellen mit API-Layern entfernen?",
-      "layerLossText": "{count, plural, =0 {Die API-Layer der entfernten Tabellen werden beim Speichern gelöscht.} one {Der API-Layer {names} wird beim Speichern gelöscht.} other {Die API-Layer {names} werden beim Speichern gelöscht.}}",
+      "dataLossTitle": "Provisionierte Tabelle entfernen?",
+      "dataLossText": "Die gespeicherten Daten der Tabelle {name} werden bei der nächsten Freigabe gelöscht.",
+      "layerLossTitle": "Tabelle mit API-Layern entfernen?",
+      "layerLossText": "{count, plural, =0 {Die API-Layer der Tabelle werden beim Speichern gelöscht.} one {Der API-Layer {names} wird beim Speichern gelöscht.} other {Die API-Layer {names} werden beim Speichern gelöscht.}}",
       "pipelinesLoadError": "Die Pipelines konnten nicht geladen werden. Gespeicherte Tabellen lassen sich deshalb gerade nicht entfernen.",
       "newTableTitle": "Neue Tabelle",
       "removeTable": "Tabelle {number} entfernen",
@@ -1798,11 +1795,28 @@
       "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
       "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Bitte einen anderen Namen wählen.",
       "updateSuccess": "Datenspeicher wurde gespeichert.",
-      "updateError": "Beim Speichern des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen."
+      "updateError": "Beim Speichern des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+      "scheduledSuccess": "Datenspeicher wurde zum Löschen vorgemerkt.",
+      "deleteSuccess": "Datenspeicher wurde gelöscht.",
+      "deleteError": "Beim Löschen des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+      "deleteInUse": "Der Datenspeicher kann nicht gelöscht werden, da eine Pipeline ihn verwendet.",
+      "deleteChanged": "Der Datenspeicher wurde inzwischen geändert. Die Liste wurde neu geladen."
     },
     "actions": {
       "edit": "Datenspeicher bearbeiten",
-      "menuLabel": "Aktionen für {name}"
+      "menuLabel": "Aktionen für {name}",
+      "delete": "Datenspeicher löschen"
+    },
+    "deleteConfirm": {
+      "title": "Datenspeicher löschen?",
+      "provisioned": "Der Datenspeicher „{name}“ wird bei der nächsten Freigabe des Datensatzes entfernt; bis dahin bleiben seine Daten erhalten. Seine APIs und deren Layer werden sofort gelöscht.",
+      "notProvisioned": "Der Datenspeicher „{name}“ wird sofort gelöscht. Er enthält noch keine Daten. Zugehörige APIs werden mitgelöscht.",
+      "confirm": "Datenspeicher löschen"
+    },
+    "usage": {
+      "inUse": "In Verwendung",
+      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
+      "storageHint": "{count, plural, one {Da eine Pipeline den Datenspeicher verwendet, kann er nicht gelöscht werden.} other {Da Pipelines den Datenspeicher verwenden, kann er nicht gelöscht werden.}}"
     }
   },
   "pipelineEditor": {

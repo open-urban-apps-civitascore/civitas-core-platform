@@ -1,28 +1,24 @@
 'use client'
 
-import { Link2, MoreVertical, X } from 'lucide-react'
+import { MoreVertical, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
-import { type ReactNode, useId, useRef } from 'react'
+import { type ReactNode, useRef } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
-export interface BlockUsage {
-  pipelineNames: string[]
-  hints: string[]
-}
+import { type StorageUsage, UsageIndicator } from './UsageIndicator'
 
 interface StorageBlockHeaderProps {
   title: string
   badges?: ReactNode
-  usage?: BlockUsage
+  usage?: StorageUsage
   menuLabel: string
   removeLabel: string
   isRemoveInMenu: boolean
   isDisabled: boolean
   isRemoveBlocked?: boolean
-  onRemove?: () => void
+  onRemove?: (trigger: HTMLButtonElement) => void
 }
 
 export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
@@ -38,54 +34,21 @@ export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
     onRemove,
   } = props
   const t = useTranslations('dataStorages.modal')
-  const usageId = useId()
   const isRemoveChosenRef = useRef(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
 
   const handleMenuCloseAutoFocus = (event: Event) => {
     if (!isRemoveChosenRef.current) return
+    isRemoveChosenRef.current = false
     event.preventDefault()
-    onRemove?.()
+    if (menuButtonRef.current) onRemove?.(menuButtonRef.current)
   }
 
   return (
     <div className="flex items-start justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-semibold">{title}</h4>
-        {usage && (
-          <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  aria-label={t('inUse')}
-                  aria-describedby={usageId}
-                >
-                  <Link2 className="h-4 w-4" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent variant="inverse" className="flex max-w-sm flex-col gap-1 text-sm">
-                <span className="font-semibold">{t('inUse')}</span>
-                {usage.pipelineNames.length > 0 && (
-                  <span>
-                    <span className="text-background/60">
-                      {t('usedByPipelines', { count: usage.pipelineNames.length })}
-                    </span>{' '}
-                    {usage.pipelineNames.join(', ')}
-                  </span>
-                )}
-                {usage.hints.map(hint => (
-                  <span key={hint}>{hint}</span>
-                ))}
-              </TooltipContent>
-            </Tooltip>
-            <span id={usageId} className="sr-only">
-              {usage.pipelineNames.length > 0 &&
-                `${t('usedByPipelines', { count: usage.pipelineNames.length })} ${usage.pipelineNames.join(', ')}. `}
-              {usage.hints.join(' ')}
-            </span>
-          </>
-        )}
+        {usage && <UsageIndicator usage={usage} />}
         {badges}
       </div>
       {onRemove && !isRemoveInMenu && (
@@ -95,7 +58,7 @@ export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
           className="h-auto gap-1 p-0"
           aria-label={removeLabel}
           disabled={isDisabled}
-          onClick={onRemove}
+          onClick={event => onRemove(event.currentTarget)}
         >
           <X className="h-4 w-4" />
           {t('remove')}
@@ -105,6 +68,7 @@ export const StorageBlockHeader = (props: StorageBlockHeaderProps) => {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={menuButtonRef}
               type="button"
               variant="outline"
               size="icon"

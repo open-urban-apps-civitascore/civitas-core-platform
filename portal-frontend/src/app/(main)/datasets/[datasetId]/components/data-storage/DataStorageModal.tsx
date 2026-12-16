@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/dialog'
 import { Form } from '@/components/ui/form'
 import { useConfirmation } from '@/hooks/use-confirmation'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import type { MessageKey } from '@/i18n/messageKeys'
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH } from '@/types/common'
 import {
@@ -80,12 +81,11 @@ interface DataStorageModalProps {
 }
 
 interface RemovalImpact {
-  provisionedTableNames: string[]
+  tableName: string
+  isDataLoss: boolean
   hasLayers: boolean
   layerTitles: string[]
 }
-
-const NO_REMOVAL_IMPACT: RemovalImpact = { provisionedTableNames: [], hasLayers: false, layerTitles: [] }
 
 const FORM_ITEM_PROPS = { className: 'flex flex-col gap-2' }
 
@@ -117,7 +117,8 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const addEntityTypeRef = useRef<HTMLButtonElement>(null)
   const addTableRef = useRef<HTMLButtonElement>(null)
   const { confirm: confirmRemoval, dialog: removalDialog } = useConfirmation()
-  const [removalImpact, setRemovalImpact] = useState<RemovalImpact>(NO_REMOVAL_IMPACT)
+  const [removalImpact, setRemovalImpact] = useState<RemovalImpact | null>(null)
+  const { returnFocusRef: removalFocusRef, handleCloseAutoFocus: handleRemovalCloseAutoFocus } = useFocusReturn()
   const layersQuery = useGetLayers(datasetId, { isEnabled: isEdit && isPostgis })
   const pipelinesQuery = useGetPipelines(datasetId, { isEnabled: isEdit })
   const pipelines = pipelinesQuery.data?.data
@@ -134,7 +135,6 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const tableFields = useFieldArray({ control: form.control, name: 'tables', keyName: '_key' })
 
   const storageTitle = form.watch('name') || typeName
-  const hasProvisionedRemoval = removalImpact.provisionedTableNames.length > 0
   const entityTypesErrors = form.formState.errors.entityTypes
   const entityTypesError = entityTypesErrors?.root?.message ?? entityTypesErrors?.message
   const tablesErrors = form.formState.errors.tables
@@ -145,7 +145,24 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     addEntityTypeRef.current?.focus()
   }
 
-  const removeTable = (index: number) => {
+  const removalImpactOf = (table: DataSinkTable): RemovalImpact => {
+    const layers = (layersQuery.data?.data ?? []).filter(layer => layer.tableId === table.id)
+    return {
+      tableName: table.name,
+      isDataLoss: table.status === DATASINK_STATUS.PROVISIONED,
+      hasLayers: layers.length > 0 || table.inUseByLayer,
+      layerTitles: layers.map(layer => layer.title),
+    }
+  }
+
+  const removeTable = async (index: number, savedTable: DataSinkTable | undefined, trigger: HTMLButtonElement) => {
+    const impact = savedTable && removalImpactOf(savedTable)
+    if (impact && (impact.isDataLoss || impact.hasLayers)) {
+      removalFocusRef.current = trigger
+      setRemovalImpact(impact)
+      if (!(await confirmRemoval())) return
+      removalFocusRef.current = addTableRef.current
+    }
     tableFields.remove(index)
     addTableRef.current?.focus()
   }
@@ -230,7 +247,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           description: description || undefined,
           configuration: { tables: tableInputs, entityTypes: entityTypeInputs },
         },
-        confirmDataLoss: isDataLossConfirmed,
+        isDataLossConfirmed,
       })
       return response.data
     }
@@ -247,25 +264,9 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     return response.data
   }
 
-  const removalImpactOf = (removedTables: DataSinkTable[]): RemovalImpact => {
-    const removedIds = new Set(removedTables.map(table => table.id))
-    const layers = (layersQuery.data?.data ?? []).filter(layer => removedIds.has(layer.tableId))
-    return {
-      provisionedTableNames: removedTables
-        .filter(table => table.status === DATASINK_STATUS.PROVISIONED)
-        .map(table => table.name),
-      hasLayers: layers.length > 0 || removedTables.some(table => table.inUseByLayer),
-      layerTitles: layers.map(layer => layer.title),
-    }
-  }
-
   const handleSubmit = async (values: DataStorageFormValues) => {
-    const impact = removalImpactOf(removedTablesOf(dataSink, values.tables))
-    const isDataLoss = impact.provisionedTableNames.length > 0
-    if (isDataLoss || impact.hasLayers) {
-      setRemovalImpact(impact)
-      if (!(await confirmRemoval())) return
-    }
+    const removedTables = removedTablesOf(dataSink, values.tables)
+    const isDataLoss = removedTables.some(table => table.status === DATASINK_STATUS.PROVISIONED)
     let savedDataSink: DataSink
     try {
       savedDataSink = await save(values, isDataLoss)
@@ -273,7 +274,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
       showSaveError(error)
       return
     }
-    if (impact.hasLayers) queryClient.invalidateQueries({ queryKey: [LAYERS_QUERY_KEY, datasetId] })
+    if (removedTables.length > 0) queryClient.invalidateQueries({ queryKey: [LAYERS_QUERY_KEY, datasetId] })
     toast.success(t(isEdit ? 'messages.updateSuccess' : 'messages.createSuccess'))
     onClose()
     if (!isEdit) onCreated?.(savedDataSink)
@@ -395,7 +396,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                       isUsageLoading={isPipelineUsageLoading}
                       canPickDataStructure={canPickDataStructures}
                       storageTitle={storageTitle}
-                      onRemove={isTableRemovable() ? () => removeTable(index) : undefined}
+                      onRemove={isTableRemovable() ? trigger => removeTable(index, savedTable, trigger) : undefined}
                     />
                   )
                 })}
@@ -435,18 +436,11 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
       <WarningModal
         open={removalDialog.open}
         onOpenChange={isOpen => !isOpen && removalDialog.onCancel()}
-        title={t(hasProvisionedRemoval ? 'modal.dataLossTitle' : 'modal.layerLossTitle')}
+        title={t(removalImpact?.isDataLoss ? 'modal.dataLossTitle' : 'modal.layerLossTitle')}
         description={
           <div className="flex flex-col gap-2">
-            {hasProvisionedRemoval && (
-              <p>
-                {t('modal.dataLossText', {
-                  count: removalImpact.provisionedTableNames.length,
-                  names: removalImpact.provisionedTableNames.join(', '),
-                })}
-              </p>
-            )}
-            {removalImpact.hasLayers && (
+            {removalImpact?.isDataLoss && <p>{t('modal.dataLossText', { name: removalImpact.tableName })}</p>}
+            {removalImpact?.hasLayers && (
               <p>
                 {t('modal.layerLossText', {
                   count: removalImpact.layerTitles.length,
@@ -456,9 +450,10 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
             )}
           </div>
         }
-        confirmButtonTitle={t('modal.dataLossConfirm')}
+        confirmButtonTitle={t('modal.remove')}
         onDiscard={removalDialog.onCancel}
         onConfirm={removalDialog.onConfirm}
+        onCloseAutoFocus={handleRemovalCloseAutoFocus}
       />
     </Dialog>
   )

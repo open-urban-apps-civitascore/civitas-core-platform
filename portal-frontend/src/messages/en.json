@@ -1769,19 +1769,16 @@
       "entityTypeActions": "Actions for entity type {number}",
       "tableActions": "Actions for table {number}",
       "remove": "Remove",
-      "inUse": "In use",
-      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
       "tableInUseHint": "A Pipeline uses this table, so its Data structure can no longer change and the table cannot be removed.",
       "inUseByLayerHint": "API Layers use this table. Remove the Layer assignments first to change the Data structure.",
       "provisionedHint": "Data structure and name cannot change after the release.",
       "previewTitleSaved": "Tables · {count}",
       "tableInUse": "A Pipeline node uses this table. First switch the node to another table.",
       "tableSaveError": "The table could not be saved. Try again.",
-      "dataLossTitle": "Remove provisioned tables?",
-      "dataLossText": "{count, plural, one {The stored data of the table {names} is deleted at the next release.} other {The stored data of the tables {names} is deleted at the next release.}}",
-      "dataLossConfirm": "Remove and save",
-      "layerLossTitle": "Remove tables with API Layers?",
-      "layerLossText": "{count, plural, =0 {The API Layers of the removed tables are deleted when you save.} one {The API Layer {names} is deleted when you save.} other {The API Layers {names} are deleted when you save.}}",
+      "dataLossTitle": "Remove provisioned table?",
+      "dataLossText": "The stored data of the table {name} is deleted at the next release.",
+      "layerLossTitle": "Remove table with API Layers?",
+      "layerLossText": "{count, plural, =0 {The API Layers of the table are deleted when you save.} one {The API Layer {names} is deleted when you save.} other {The API Layers {names} are deleted when you save.}}",
       "pipelinesLoadError": "The Pipelines could not be loaded, so saved tables cannot be removed right now.",
       "newTableTitle": "New table",
       "removeTable": "Remove table {number}",
@@ -1798,11 +1795,28 @@
       "entityTypeInvalid": "Use 1 to 63 letters (a–z, A–Z), digits and underscores. The first character must be a letter.",
       "entityTypeCoreTerm": "This name is a term of the NGSI-LD core context. Choose another name.",
       "updateSuccess": "Data storage was saved.",
-      "updateError": "An error occurred while saving the Data storage. Try again."
+      "updateError": "An error occurred while saving the Data storage. Try again.",
+      "scheduledSuccess": "Data storage was scheduled for deletion.",
+      "deleteSuccess": "Data storage was deleted.",
+      "deleteError": "An error occurred while deleting the Data storage. Try again.",
+      "deleteInUse": "The Data storage cannot be deleted because a Pipeline uses it.",
+      "deleteChanged": "The Data storage has changed meanwhile. The list was reloaded."
     },
     "actions": {
       "edit": "Edit Data storage",
-      "menuLabel": "Actions for {name}"
+      "menuLabel": "Actions for {name}",
+      "delete": "Delete Data storage"
+    },
+    "deleteConfirm": {
+      "title": "Delete Data storage?",
+      "provisioned": "The Data storage \"{name}\" is removed at the next release of the Dataset; its data remains until then. Its APIs and their Layers are deleted now.",
+      "notProvisioned": "The Data storage \"{name}\" is deleted now. It contains no data yet. Its APIs are deleted too.",
+      "confirm": "Delete Data storage"
+    },
+    "usage": {
+      "inUse": "In use",
+      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
+      "storageHint": "{count, plural, one {A Pipeline uses this Data storage, so it cannot be deleted.} other {Pipelines use this Data storage, so it cannot be deleted.}}"
     }
   },
   "pipelineEditor": {

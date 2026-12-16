@@ -2,16 +2,24 @@
 
 import { Check, Database } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import type { RefObject } from 'react'
 
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { cn } from '@/lib/utils'
+import type { PipelineBasicInfo } from '@/types/datasets'
 import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
 import { NamedApi } from '@/types/namedApis'
-import { API_TYPE_QUERY_BY_DATASINK_TYPE, apisOfDataSink, isActiveDataSink } from '@/utils/dataStorages'
+import {
+  API_TYPE_QUERY_BY_DATASINK_TYPE,
+  apisOfDataSink,
+  isActiveDataSink,
+  isUsedByPipeline,
+} from '@/utils/dataStorages'
 
+import { UsageIndicator } from '../../components/data-storage/UsageIndicator'
 import { ApiCard } from './ApiCard'
 import { DataStorageMenu } from './DataStorageMenu'
 
@@ -31,6 +39,8 @@ interface DataStorageCardProps {
   canView: boolean
   canEditStorage: boolean
   isOpenDataAccess: boolean
+  pipelines: PipelineBasicInfo[]
+  fallbackFocusRef?: RefObject<HTMLElement | null>
 }
 
 export const DataStorageCard = ({
@@ -41,14 +51,19 @@ export const DataStorageCard = ({
   canView,
   canEditStorage,
   isOpenDataAccess,
+  pipelines,
+  fallbackFocusRef,
 }: DataStorageCardProps) => {
   const t = useTranslations('datasets.overview.completion.dataFlow.storages')
   const tTypes = useTranslations('dataStorages.types')
   const tStatus = useTranslations('dataStorages.status')
+  const tStorages = useTranslations('dataStorages')
   const { isNgsiLdEnabled } = usePlatformFeatures()
 
   const storageApis = apisOfDataSink(dataSink, apis)
   const isActive = isActiveDataSink(dataSink)
+  const usingPipelines = pipelines.filter(pipeline => dataSink.pipelineIds.includes(pipeline.id))
+  const pipelineNames = usingPipelines.map(pipeline => pipeline.name)
   const isNgsiLd = dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD
   // A storage of a type that NGSI-LD is off for offers no create link.
   const canCreateApi = canEdit && isActive && storageApis.length === 0 && (!isNgsiLd || isNgsiLdEnabled)
@@ -77,12 +92,24 @@ export const DataStorageCard = ({
               <Badge variant="secondary">{tStatus('SCHEDULED_FOR_DELETION')}</Badge>
             )}
           </div>
-          <span className="font-semibold truncate">{dataSink.name}</span>
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-semibold truncate">{dataSink.name}</span>
+            {isUsedByPipeline(dataSink) && (
+              <UsageIndicator
+                usage={{
+                  pipelineNames,
+                  hints: [tStorages('usage.storageHint', { count: Math.max(pipelineNames.length, 1) })],
+                }}
+              />
+            )}
+          </div>
           {dataSink.description && (
             <span className="text-sm font-normal text-muted-foreground line-clamp-2">{dataSink.description}</span>
           )}
         </div>
-        {canEditStorage && isActive && <DataStorageMenu datasetId={datasetId} dataSink={dataSink} />}
+        {canEditStorage && isActive && (
+          <DataStorageMenu datasetId={datasetId} dataSink={dataSink} fallbackFocusRef={fallbackFocusRef} />
+        )}
       </div>
 
       <div className="border-t" />

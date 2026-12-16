@@ -121,11 +121,21 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
   useGetDatasources: () => ({ data: { data: [] } }),
 }))
 
-const POSTGIS_STORAGE = { id: 'sink-1', dataSinkType: 'POSTGIS', status: 'CONFIGURED', name: 'Storage 1' }
+const POSTGIS_STORAGE = {
+  id: 'sink-1',
+  dataSinkType: 'POSTGIS',
+  status: 'CONFIGURED',
+  name: 'Storage 1',
+  pipelineIds: [],
+  inUseByPipeline: false,
+  configuration: { tables: [], entityTypes: [] },
+}
 let mockDataSinks: unknown[] = [POSTGIS_STORAGE]
 let mockIsDataSinkListLoaded = true
 let mockHasDataSinkRefetchFailed = false
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
+  DATASINKS_QUERY_KEY: 'datasinks',
+  useDeleteDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGetDataSinks: () => ({
     data: mockIsDataSinkListLoaded ? { data: mockDataSinks } : undefined,
     isSuccess: mockIsDataSinkListLoaded && !mockHasDataSinkRefetchFailed,
@@ -359,7 +369,17 @@ describe('DatasetOverview', () => {
       })
 
       it('when only an active storage is present', async () => {
-        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'PROVISIONED', name: 'Storage 1' }]
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'PROVISIONED',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
         renderComponent({
           dataset: makeDraftDataset({ pipelines: [] }),
           groupCount: 1,
@@ -372,7 +392,17 @@ describe('DatasetOverview', () => {
       })
 
       it('when only a storage scheduled for deletion is present (releasing runs the deletion)', async () => {
-        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'SCHEDULED_FOR_DELETION', name: 'Storage 1' }]
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'SCHEDULED_FOR_DELETION',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
         renderComponent({
           dataset: makeDraftDataset({ pipelines: [] }),
           groupCount: 1,
@@ -1149,13 +1179,33 @@ describe('DatasetOverview', () => {
       }
 
       it('is completed with only an active storage', () => {
-        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'PROVISIONED', name: 'Storage 1' }]
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'PROVISIONED',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
         renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
         expect(dataFlowStep().getByTestId('circleCheck')).toBeInTheDocument()
       })
 
       it('is not completed with only a storage scheduled for deletion', () => {
-        mockDataSinks = [{ id: 'sink-1', dataSinkType: 'POSTGIS', status: 'SCHEDULED_FOR_DELETION', name: 'Storage 1' }]
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'SCHEDULED_FOR_DELETION',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
         renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
         expect(dataFlowStep().getByTestId('circle')).toBeInTheDocument()
         expect(dataFlowStep().queryByTestId('circleCheck')).not.toBeInTheDocument()
@@ -1270,13 +1320,13 @@ describe('DatasetOverview', () => {
     it('offers the storage menu on a DRAFT dataset with DATASET_UPDATE', () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent()
-      expect(screen.getByRole('button', { name: 'menuLabel' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'actions.menuLabel' })).toBeInTheDocument()
     })
 
     it('offers no storage menu on a READY dataset', () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent({ dataset: makeDraftDataset({ dataSetStatus: 'READY' }) })
-      expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'actions.menuLabel' })).not.toBeInTheDocument()
     })
 
     it('hides the create storage menu on a READY dataset', () => {

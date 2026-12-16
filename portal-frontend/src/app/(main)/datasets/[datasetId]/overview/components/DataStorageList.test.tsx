@@ -30,7 +30,9 @@ const makeDataSink = (overrides: Partial<DataSink> = {}): DataSink =>
     dataSinkType: DATASINK_TYPES.POSTGIS,
     status: DATASINK_STATUS.CONFIGURED,
     name: 'Storage 1',
-    configuration: { tables: [] },
+    pipelineIds: [],
+    inUseByPipeline: false,
+    configuration: { tables: [], entityTypes: [] },
     ...overrides,
   }) as DataSink
 
@@ -45,6 +47,7 @@ const renderList = (props: Partial<React.ComponentProps<typeof DataStorageList>>
       canCreateStorage
       canEditStorages={false}
       isOpenDataAccess={false}
+      pipelines={[]}
       {...props}
     />,
   )

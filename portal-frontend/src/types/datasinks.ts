@@ -112,10 +112,15 @@ export type UpdateDataSinkInput = {
   dataSinkId: string
   data: { dataSinkType: DataSinkType; name: string; description?: string; configuration: DataSinkConfigurationInput }
   /** Acknowledges that the update discards a provisioned table and its stored data (backend query `confirmDataLoss`). */
-  confirmDataLoss?: boolean
+  isDataLossConfirmed?: boolean
 }
 
-export type DeleteDataSinkInput = { datasetId: string; dataSinkId: string }
+export type DeleteDataSinkInput = {
+  datasetId: string
+  dataSinkId: string
+  /** Acknowledges that the delete discards stored data (backend query `confirmDataLoss`). */
+  isDataLossConfirmed?: boolean
+}
 
 export const DataStorageFormSchema = z.object({
   name: z

@@ -8,6 +8,7 @@ import {
   getCqlFilterApiError,
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
+  isDataSinkLinkedByPipelineError,
   isDatastructureNotAvailableError,
   isModelMissingError,
   isModelReferenceNotAvailableError,
@@ -355,6 +356,26 @@ const RESOURCE_IN_USE = 'urn:civitas:error:RESOURCE_IN_USE'
 const REMOVAL_NOT_CONFIRMED = 'urn:civitas:error:REMOVAL_NOT_CONFIRMED'
 const UNCONFIRMED_REMOVAL_DETAIL =
   'Removing this deletes stored data, Layers or APIs; set confirmDataLoss=true to proceed'
+
+describe('isDataSinkLinkedByPipelineError', () => {
+  it('detects a storage that a pipeline still links', () => {
+    const error = mockApiError(
+      409,
+      'Cannot delete Data sink 00000000-0000-4000-8000-000000000001: remove it from its Pipelines first',
+      RESOURCE_IN_USE,
+    )
+    expect(isDataSinkLinkedByPipelineError(error)).toBe(true)
+  })
+
+  it('ignores a storage that is already scheduled for deletion', () => {
+    const error = mockApiError(
+      409,
+      'The Data storage is already scheduled for deletion at the next release',
+      RESOURCE_IN_USE,
+    )
+    expect(isDataSinkLinkedByPipelineError(error)).toBe(false)
+  })
+})
 
 describe('isTableSelectedBySinkNodeError', () => {
   it('detects a table that a sink node of a pipeline still selects', () => {

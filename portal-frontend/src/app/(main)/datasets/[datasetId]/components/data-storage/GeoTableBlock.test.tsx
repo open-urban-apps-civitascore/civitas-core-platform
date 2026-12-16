@@ -220,7 +220,7 @@ describe('GeoTableBlock', () => {
 
     it('names the pipelines that use the table and locks its Data structure but not its name', () => {
       renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED), pipelineNames: ['Test Pipeline 1'] })
-      const usage = screen.getByRole('button', { name: texts.inUse })
+      const usage = screen.getByRole('button', { name: messages.dataStorages.usage.inUse })
       expect(usage).toHaveAccessibleDescription(expect.stringContaining('Pipeline Test Pipeline 1'))
       expect(usage).toHaveAccessibleDescription(expect.stringContaining(texts.tableInUseHint))
       expect(dataStructureButton()).toBeDisabled()
@@ -229,7 +229,9 @@ describe('GeoTableBlock', () => {
 
     it('explains that Layers use the table and locks its Data structure', () => {
       renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED, { inUseByLayer: true }) })
-      expect(screen.getByRole('button', { name: texts.inUse })).toHaveAccessibleDescription(texts.inUseByLayerHint)
+      expect(screen.getByRole('button', { name: messages.dataStorages.usage.inUse })).toHaveAccessibleDescription(
+        texts.inUseByLayerHint,
+      )
       expect(dataStructureButton()).toBeDisabled()
     })
 
@@ -246,7 +248,7 @@ describe('GeoTableBlock', () => {
 
     it('shows no usage for a table that nothing uses', () => {
       renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED) })
-      expect(screen.queryByRole('button', { name: texts.inUse })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: messages.dataStorages.usage.inUse })).not.toBeInTheDocument()
     })
   })
 })

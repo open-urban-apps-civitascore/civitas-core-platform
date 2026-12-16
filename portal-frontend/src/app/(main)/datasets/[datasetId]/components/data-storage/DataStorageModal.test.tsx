@@ -199,6 +199,8 @@ const removeVia = async (menuName: string) => {
   await userEvent.click(screen.getByRole('button', { name: menuName }))
   await userEvent.click(screen.getByRole('menuitem', { name: texts.modal.remove }))
 }
+const confirmRemovalIn = (dialog: HTMLElement) =>
+  userEvent.click(within(dialog).getByRole('button', { name: texts.modal.remove }))
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false)
@@ -677,7 +679,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
             ],
           },
         },
-        confirmDataLoss: false,
+        isDataLossConfirmed: false,
       })
       expect(mockMutateAsync).not.toHaveBeenCalled()
       expect(toast.success).toHaveBeenCalledWith(texts.messages.updateSuccess)
@@ -730,7 +732,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
         { id: 'p-1', name: 'Test Pipeline 1', model: { nodes: [{ id: 'n-1', kind: 'sink', entityTypeId: 'et-1' }] } },
       ]
       renderModal(DATASINK_TYPES.NGSI_LD, undefined, { dataSink: savedNgsiLdStorage() })
-      expect(screen.getByRole('button', { name: texts.modal.inUse })).toHaveAccessibleDescription(
+      expect(screen.getByRole('button', { name: texts.usage.inUse })).toHaveAccessibleDescription(
         expect.stringContaining('Pipeline Test Pipeline 1'),
       )
       expect(screen.queryByRole('button', { name: entityTypeMenuName(1) })).not.toBeInTheDocument()
@@ -1113,40 +1115,50 @@ describe('DataStorageModal — Geospatial tables', () => {
 
         await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
         expect(mockUpdateAsync.mock.calls[0][0]).toMatchObject({
-          confirmDataLoss: false,
+          isDataLossConfirmed: false,
           data: { configuration: { tables: [{ id: 'table-1', name: 'roads', element: 'urn:test:element:roads' }] } },
         })
       })
 
-      it('asks before it removes a provisioned table and then confirms the data loss', async () => {
+      it('asks when the user removes a provisioned table and saves without another question', async () => {
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
         await removeVia(tableMenuName(1))
-        await userEvent.click(saveButton())
 
         const dialog = await screen.findByRole('dialog', { name: texts.modal.dataLossTitle })
         expect(dialog).toHaveTextContent(
           'Die gespeicherten Daten der Tabelle roads werden bei der nächsten Freigabe gelöscht.',
         )
+        await confirmRemovalIn(dialog)
+        await waitFor(() => expect(tableNameFields()).toHaveLength(1))
+        await waitFor(() => expect(screen.getByRole('button', { name: texts.modal.addTable })).toHaveFocus())
         expect(mockUpdateAsync).not.toHaveBeenCalled()
-        await userEvent.click(within(dialog).getByRole('button', { name: texts.modal.dataLossConfirm }))
 
-        await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+        await userEvent.click(saveButton())
+        await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalledTimes(1))
+        expect(screen.queryByRole('dialog', { name: texts.modal.dataLossTitle })).not.toBeInTheDocument()
         expect(mockUpdateAsync.mock.calls[0][0]).toMatchObject({
-          confirmDataLoss: true,
+          isDataLossConfirmed: true,
           data: { configuration: { tables: [{ id: 'table-2', name: 'lakes', element: 'urn:test:element:lakes' }] } },
         })
       })
 
-      it('sends nothing when the user keeps the provisioned table', async () => {
+      it('keeps the table when the user cancels and asks again only for a new removal', async () => {
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
         await removeVia(tableMenuName(1))
-        await userEvent.click(saveButton())
         const dialog = await screen.findByRole('dialog', { name: texts.modal.dataLossTitle })
         await userEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }))
 
-        await waitFor(() => expect(screen.queryByRole('dialog', { name: texts.modal.dataLossTitle })).toBeNull())
-        expect(mockUpdateAsync).not.toHaveBeenCalled()
-        expect(onClose).not.toHaveBeenCalled()
+        await waitFor(() => expect(screen.getByRole('button', { name: tableMenuName(1) })).toHaveFocus())
+        expect(tableNameFields()).toHaveLength(2)
+        await userEvent.click(screen.getByRole('button', { name: tableMenuName(1) }))
+        await userEvent.keyboard('{Escape}')
+        await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+        expect(screen.queryByRole('dialog', { name: texts.modal.dataLossTitle })).not.toBeInTheDocument()
+
+        await userEvent.click(saveButton())
+        await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+        expect(mockUpdateAsync.mock.calls[0][0]).toMatchObject({ isDataLossConfirmed: false })
+        expect(mockUpdateAsync.mock.calls[0][0].data.configuration.tables).toHaveLength(2)
       })
 
       it('blocks the removal of a table that a pipeline uses and names the pipeline', async () => {
@@ -1154,7 +1166,7 @@ describe('DataStorageModal — Geospatial tables', () => {
           { id: 'p-1', name: 'Test Pipeline 1', model: { nodes: [{ id: 'n-1', kind: 'sink', tableId: 'table-2' }] } },
         ]
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
-        expect(screen.getByRole('button', { name: texts.modal.inUse })).toHaveAccessibleDescription(
+        expect(screen.getByRole('button', { name: texts.usage.inUse })).toHaveAccessibleDescription(
           expect.stringContaining('Pipeline Test Pipeline 1'),
         )
         expect(dataStructureButtons()[1]).toBeDisabled()
@@ -1177,22 +1189,22 @@ describe('DataStorageModal — Geospatial tables', () => {
           ]
         })
 
-        it('names the Layers before it removes their table and reloads the Layers', async () => {
+        it('names the Layers when the user removes their table and reloads them after the save', async () => {
           const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
           renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: storageWithLayers() })
           await removeVia(tableMenuName(2))
-          await userEvent.click(saveButton())
 
           const dialog = await screen.findByRole('dialog', { name: texts.modal.layerLossTitle })
           expect(dialog).toHaveTextContent('Die API-Layer Test Layer 2, Test Layer 3 werden beim Speichern gelöscht.')
           expect(dialog).not.toHaveTextContent('Test Layer 1')
           expect(dialog).not.toHaveTextContent('gespeicherten Daten')
-          expect(mockUpdateAsync).not.toHaveBeenCalled()
-          await userEvent.click(within(dialog).getByRole('button', { name: texts.modal.dataLossConfirm }))
+          await confirmRemovalIn(dialog)
+          await waitFor(() => expect(tableNameFields()).toHaveLength(1))
+          await userEvent.click(saveButton())
 
           await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
           expect(mockUpdateAsync.mock.calls[0][0]).toMatchObject({
-            confirmDataLoss: false,
+            isDataLossConfirmed: false,
             data: { configuration: { tables: [{ id: 'table-1' }] } },
           })
           await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['layers', DATASET_ID] }))
@@ -1201,36 +1213,19 @@ describe('DataStorageModal — Geospatial tables', () => {
         it('names the lost data and the Layers of a provisioned table in one question', async () => {
           renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: storageWithLayers() })
           await removeVia(tableMenuName(1))
-          await userEvent.click(saveButton())
 
           const dialog = await screen.findByRole('dialog', { name: texts.modal.dataLossTitle })
           expect(dialog).toHaveTextContent('Die gespeicherten Daten der Tabelle roads werden')
           expect(dialog).toHaveTextContent('Der API-Layer Test Layer 1 wird beim Speichern gelöscht.')
-          await userEvent.click(within(dialog).getByRole('button', { name: texts.modal.dataLossConfirm }))
-
-          await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalledTimes(1))
-          expect(mockUpdateAsync.mock.calls[0][0]).toMatchObject({ confirmDataLoss: true })
-        })
-
-        it('sends nothing when the user keeps the Layers', async () => {
-          renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: storageWithLayers() })
-          await removeVia(tableMenuName(2))
-          await userEvent.click(saveButton())
-          const dialog = await screen.findByRole('dialog', { name: texts.modal.layerLossTitle })
-          await userEvent.click(within(dialog).getByRole('button', { name: 'Abbrechen' }))
-
-          await waitFor(() => expect(screen.queryByRole('dialog', { name: texts.modal.layerLossTitle })).toBeNull())
-          expect(mockUpdateAsync).not.toHaveBeenCalled()
         })
 
         it('still asks when the Layers are not loaded', async () => {
           mockLayers.data = undefined
           renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: storageWithLayers() })
           await removeVia(tableMenuName(2))
-          await userEvent.click(saveButton())
 
           const dialog = await screen.findByRole('dialog', { name: texts.modal.layerLossTitle })
-          expect(dialog).toHaveTextContent('Die API-Layer der entfernten Tabellen werden beim Speichern gelöscht.')
+          expect(dialog).toHaveTextContent('Die API-Layer der Tabelle werden beim Speichern gelöscht.')
         })
       })
 

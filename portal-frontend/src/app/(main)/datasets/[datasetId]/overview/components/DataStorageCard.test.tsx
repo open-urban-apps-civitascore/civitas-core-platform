@@ -1,5 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
 import { API_STANDARDS, NamedApi } from '@/types/namedApis'
@@ -22,6 +23,22 @@ vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}))
+
+vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
+  DATASINKS_QUERY_KEY: 'datasinks',
+  useCreateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false)
+  Element.prototype.scrollIntoView = vi.fn()
+})
+
 vi.mock('@/hooks/use-dataset-permissions', () => ({
   useDatasetPermissionsById: () => ({ canReadDatastructures: true }),
 }))
@@ -38,7 +55,9 @@ const makeDataSink = (overrides: Partial<DataSink> = {}): DataSink =>
     status: DATASINK_STATUS.CONFIGURED,
     name: 'Storage 1',
     description: 'A storage',
-    configuration: { tables: [] },
+    pipelineIds: [],
+    inUseByPipeline: false,
+    configuration: { tables: [], entityTypes: [] },
     ...overrides,
   }) as DataSink
 
@@ -47,16 +66,19 @@ const owsApi = (overrides: Partial<NamedApi> = {}): NamedApi =>
 
 const renderCard = (props: Partial<React.ComponentProps<typeof DataStorageCard>> = {}) =>
   render(
-    <DataStorageCard
-      datasetId="ds-1"
-      dataSink={makeDataSink()}
-      apis={[]}
-      canEdit
-      canView
-      canEditStorage={false}
-      isOpenDataAccess={false}
-      {...props}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <DataStorageCard
+        datasetId="ds-1"
+        dataSink={makeDataSink()}
+        apis={[]}
+        canEdit
+        canView
+        canEditStorage={false}
+        isOpenDataAccess={false}
+        pipelines={[]}
+        {...props}
+      />
+    </QueryClientProvider>,
   )
 
 describe('DataStorageCard', () => {
@@ -66,18 +88,34 @@ describe('DataStorageCard', () => {
 
   it('offers the storage menu to a user who may edit storages', () => {
     renderCard({ canEditStorage: true })
-    expect(screen.getByRole('button', { name: 'menuLabel' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'actions.menuLabel' })).toBeInTheDocument()
   })
 
-  it.each([
-    ['without the right to edit storages', { canEditStorage: false }],
-    [
-      'for a storage scheduled for deletion',
-      { canEditStorage: true, dataSink: makeDataSink({ status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }) },
-    ],
-  ])('offers no storage menu %s', (_case, props) => {
-    renderCard(props)
-    expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
+  it('offers no storage menu without the right to edit storages', () => {
+    renderCard({ canEditStorage: false })
+    expect(screen.queryByRole('button', { name: 'actions.menuLabel' })).not.toBeInTheDocument()
+  })
+
+  it('offers no storage menu for a storage scheduled for deletion', () => {
+    renderCard({ canEditStorage: true, dataSink: makeDataSink({ status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }) })
+    expect(screen.queryByRole('button', { name: 'actions.menuLabel' })).not.toBeInTheDocument()
+  })
+
+  it('names the pipelines that use the storage next to its name', () => {
+    const pipelines = [
+      { id: 'pipeline-1', name: 'Test Pipeline 1' },
+      { id: 'pipeline-2', name: 'Test Pipeline 2' },
+    ]
+    renderCard({ dataSink: makeDataSink({ pipelineIds: ['pipeline-1'] }), pipelines })
+    const usage = screen.getByRole('button', { name: 'inUse' })
+    expect(usage).toHaveAccessibleDescription(expect.stringContaining('Test Pipeline 1'))
+    expect(usage).not.toHaveAccessibleDescription(expect.stringContaining('Test Pipeline 2'))
+    expect(usage).toHaveAccessibleDescription(expect.stringContaining('usage.storageHint'))
+  })
+
+  it('shows no usage for a storage that no pipeline uses', () => {
+    renderCard()
+    expect(screen.queryByRole('button', { name: 'inUse' })).not.toBeInTheDocument()
   })
 
   it('shows the type, name and description of the storage', () => {
