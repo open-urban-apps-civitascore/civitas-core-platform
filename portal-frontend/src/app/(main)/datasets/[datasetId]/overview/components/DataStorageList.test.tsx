@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
@@ -41,6 +42,9 @@ const renderList = (props: Partial<React.ComponentProps<typeof DataStorageList>>
     <DataStorageList
       datasetId="ds-1"
       dataSinks={[]}
+      isLoaded
+      isLoadError={false}
+      onRetry={vi.fn()}
       apis={[]}
       canEditApis
       canViewApis
@@ -83,6 +87,28 @@ describe('DataStorageList', () => {
     renderList({ dataSinks: [makeDataSink({ dataSinkType: DATASINK_TYPES.POSTGIS })], apis: [orphanApi] })
     expect(screen.getByText('apisWithoutStorage')).toBeInTheDocument()
     expect(screen.getByTestId('apiCard-lonely')).toBeInTheDocument()
+  })
+
+  describe('before the storages are loaded', () => {
+    const orphanApi = { id: 'api-1', name: 'Lonely', slug: 'lonely', standard: API_STANDARDS.STA } as NamedApi
+
+    it('shows neither the empty state nor the rest list while the storages load', () => {
+      renderList({ isLoaded: false, apis: [orphanApi] })
+      expect(screen.queryByText('empty')).not.toBeInTheDocument()
+      expect(screen.queryByText('apisWithoutStorage')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('reports a failed load and retries it', async () => {
+      const onRetry = vi.fn()
+      renderList({ isLoaded: false, isLoadError: true, onRetry, apis: [orphanApi] })
+
+      expect(screen.getByRole('alert')).toHaveTextContent('loadError')
+      expect(screen.queryByText('empty')).not.toBeInTheDocument()
+      expect(screen.queryByText('apisWithoutStorage')).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'errors.tryAgain' }))
+      expect(onRetry).toHaveBeenCalledOnce()
+    })
   })
 
   it('does not list an API in the rest list when a storage exposes it', () => {

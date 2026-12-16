@@ -79,12 +79,8 @@ export interface NodeInspectorPanelProps<D extends PipelineNodeData = PipelineNo
 // ============================================================================
 
 type PaletteItems = Messages['pipelineEditor']['paletteItems']
-/**
- * A palette label key. A node's palette description is `paletteItems.{paletteKey}Desc` when that key
- * exists; the sink nodes carry no `*Desc` key and show the Data storage type name as their
- * description instead (see {@link PipelinePalette}), so the `*Desc` sibling is not required here.
- */
 type PaletteKey = keyof PaletteItems & string
+type PaletteDescKey = Extract<PaletteKey, `${string}Desc`>
 
 export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> {
   /** Unique node type id (matches PIPELINE_NODE_TYPES). */
@@ -102,10 +98,12 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
    * i18n key suffix used to resolve labels/descriptions. The registry stores keys only;
    * components translate. Defaults are derived from existing locale namespaces:
    *  - palette label:        `paletteItems.{paletteKey}`
-   *  - palette description:  `paletteItems.{paletteKey}Desc`
+   *  - palette description:  `paletteItems.{paletteDescKey}`
    *  - inspector type label: `nodeTypes.{inspectorKey}`
    */
   paletteKey: PaletteKey
+  /** The palette description of a node without a Data storage; a sink node shows its storage type. */
+  paletteDescKey?: PaletteDescKey
   inspectorKey: MessageKeysOf<Messages['pipelineEditor']['nodeTypes']>
   /**
    * The Data storage type this node writes into, for the three sink nodes. The node refers to the
@@ -156,6 +154,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: FilledCircle,
     shape: 'controlStart',
     paletteKey: 'flowStart',
+    paletteDescKey: 'flowStartDesc',
     inspectorKey: 'start',
     singleUse: true,
     handles: { left: false, right: true },
@@ -179,6 +178,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Circle,
     shape: 'controlEnd',
     paletteKey: 'flowEnd',
+    paletteDescKey: 'flowEndDesc',
     inspectorKey: 'end',
     handles: { left: true, right: false },
     createDefaultData: (): ControlNodeData => ({
@@ -200,6 +200,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     category: NODE_CATEGORIES.SOURCES,
     icon: Radio,
     paletteKey: 'dataSource',
+    paletteDescKey: 'dataSourceDesc',
     inspectorKey: 'dataSource',
     handles: { left: true, right: true },
     createDefaultData: (): DataSourceNodeData => ({
@@ -219,6 +220,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     category: NODE_CATEGORIES.TRIGGER,
     icon: Clock,
     paletteKey: 'cron',
+    paletteDescKey: 'cronDesc',
     inspectorKey: 'cronTrigger',
     handles: { left: true, right: true },
     createDefaultData: (): CronNodeData => ({
@@ -302,6 +304,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     category: NODE_CATEGORIES.TRANSFORMATION,
     icon: Workflow,
     paletteKey: 'mapping',
+    paletteDescKey: 'mappingDesc',
     inspectorKey: 'mapping',
     hasEditableLabel: true,
     handles: { left: true, right: true },

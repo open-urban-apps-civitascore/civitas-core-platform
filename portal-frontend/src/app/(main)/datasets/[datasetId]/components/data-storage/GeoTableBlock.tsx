@@ -4,7 +4,6 @@ import { Check } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { UseFormReturn } from 'react-hook-form'
 
-import { useDatastructureVersionInfo } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
 import { TextField } from '@/components/form/fields/TextField'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
@@ -54,9 +53,7 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
     onRemove,
   } = props
   const t = useTranslations('dataStorages')
-  const dataStructureVersionKey = form.watch(`tables.${index}.dataStructureVersionKey`)
   const mainTableName = form.watch(`tables.${index}.name`).trim()
-  const { name: dataStructureName } = useDatastructureVersionInfo(dataStructureVersionKey || undefined)
 
   const isProvisioned = savedTable?.status === DATASINK_STATUS.PROVISIONED
   const isUsedByLayer = savedTable?.inUseByLayer ?? false
@@ -78,7 +75,7 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
       data-testid={`geoTableBlock-${index}`}
     >
       <StorageBlockHeader
-        title={dataStructureName ?? savedTable?.name ?? t('modal.newTableTitle')}
+        title={mainTableName || savedTable?.name || t('modal.newTableTitle')}
         badges={
           isProvisioned && (
             <Badge variant="secondary" className="gap-1">

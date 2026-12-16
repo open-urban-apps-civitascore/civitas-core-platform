@@ -52,6 +52,7 @@ import {
   ngsiLdCoreTermEntityType,
   ngsiLdEntityTypeTaken,
   takenTableName,
+  unconfirmedTableNames,
 } from '@/utils/errors'
 
 import {
@@ -81,7 +82,7 @@ interface DataStorageModalProps {
 }
 
 interface RemovalImpact {
-  tableName: string
+  tableNames: string[]
   isDataLoss: boolean
   hasLayers: boolean
   layerTitles: string[]
@@ -116,6 +117,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const isPostgis = dataSinkType === DATASINK_TYPES.POSTGIS
   const addEntityTypeRef = useRef<HTMLButtonElement>(null)
   const addTableRef = useRef<HTMLButtonElement>(null)
+  const saveButtonRef = useRef<HTMLButtonElement>(null)
   const { confirm: confirmRemoval, dialog: removalDialog } = useConfirmation()
   const [removalImpact, setRemovalImpact] = useState<RemovalImpact | null>(null)
   const { returnFocusRef: removalFocusRef, handleCloseAutoFocus: handleRemovalCloseAutoFocus } = useFocusReturn()
@@ -148,7 +150,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const removalImpactOf = (table: DataSinkTable): RemovalImpact => {
     const layers = (layersQuery.data?.data ?? []).filter(layer => layer.tableId === table.id)
     return {
-      tableName: table.name,
+      tableNames: [table.name],
       isDataLoss: table.status === DATASINK_STATUS.PROVISIONED,
       hasLayers: layers.length > 0 || table.inUseByLayer,
       layerTitles: layers.map(layer => layer.title),
@@ -264,16 +266,41 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     return response.data
   }
 
+  // Asks for the data loss of removed tables that were provisioned after the modal opened.
+  const confirmLateDataLoss = (tableNames: string[]): Promise<boolean> => {
+    queryClient.invalidateQueries({ queryKey: [DATASINKS_QUERY_KEY, datasetId] })
+    removalFocusRef.current = saveButtonRef.current
+    setRemovalImpact({ tableNames, isDataLoss: true, hasLayers: false, layerTitles: [] })
+    return confirmRemoval()
+  }
+
+  const saveWithDataLossCheck = async (
+    values: DataStorageFormValues,
+    isDataLoss: boolean,
+  ): Promise<DataSink | null> => {
+    try {
+      return await save(values, isDataLoss)
+    } catch (error) {
+      const lateTableNames = isDataLoss ? [] : unconfirmedTableNames(error)
+      if (lateTableNames.length === 0) {
+        showSaveError(error)
+        return null
+      }
+      if (!(await confirmLateDataLoss(lateTableNames))) return null
+    }
+    try {
+      return await save(values, true)
+    } catch (error) {
+      showSaveError(error)
+      return null
+    }
+  }
+
   const handleSubmit = async (values: DataStorageFormValues) => {
     const removedTables = removedTablesOf(dataSink, values.tables)
     const isDataLoss = removedTables.some(table => table.status === DATASINK_STATUS.PROVISIONED)
-    let savedDataSink: DataSink
-    try {
-      savedDataSink = await save(values, isDataLoss)
-    } catch (error) {
-      showSaveError(error)
-      return
-    }
+    const savedDataSink = await saveWithDataLossCheck(values, isDataLoss)
+    if (!savedDataSink) return
     if (removedTables.length > 0) queryClient.invalidateQueries({ queryKey: [LAYERS_QUERY_KEY, datasetId] })
     toast.success(t(isEdit ? 'messages.updateSuccess' : 'messages.createSuccess'))
     onClose()
@@ -428,7 +455,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           <Button data-testid="discardButton" type="button" variant="outline" disabled={isPending} onClick={onClose}>
             {tActions('cancel')}
           </Button>
-          <Button data-testid="confirmButton" type="submit" form={formId} disabled={isPending}>
+          <Button ref={saveButtonRef} data-testid="confirmButton" type="submit" form={formId} disabled={isPending}>
             {t(isEdit ? 'modal.saveChanges' : 'modal.create')}
           </Button>
         </DialogFooter>
@@ -436,10 +463,21 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
       <WarningModal
         open={removalDialog.open}
         onOpenChange={isOpen => !isOpen && removalDialog.onCancel()}
-        title={t(removalImpact?.isDataLoss ? 'modal.dataLossTitle' : 'modal.layerLossTitle')}
+        title={
+          removalImpact?.isDataLoss
+            ? t('modal.dataLossTitle', { count: removalImpact.tableNames.length })
+            : t('modal.layerLossTitle')
+        }
         description={
           <div className="flex flex-col gap-2">
-            {removalImpact?.isDataLoss && <p>{t('modal.dataLossText', { name: removalImpact.tableName })}</p>}
+            {removalImpact?.isDataLoss && (
+              <p>
+                {t('modal.dataLossText', {
+                  count: removalImpact.tableNames.length,
+                  names: removalImpact.tableNames.join(', '),
+                })}
+              </p>
+            )}
             {removalImpact?.hasLayers && (
               <p>
                 {t('modal.layerLossText', {

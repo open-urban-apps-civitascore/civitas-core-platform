@@ -20,7 +20,7 @@ import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { useFocusReturn } from '@/hooks/use-focus-return'
 import { isActiveDataSink } from '@/utils/dataStorages'
 
-import { getNodeDefForData } from '../../_config/nodeRegistry'
+import { getNodeDef, getNodeDefForData } from '../../_config/nodeRegistry'
 import { LAYOUT_DIMENSIONS } from '../../_constants/pipelineStyles'
 import { useActivePipeline } from '../../_hooks/use-active-pipeline'
 import { useDatasetStorages } from '../../_hooks/use-dataset-storages'
@@ -113,7 +113,9 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className 
             nodeType={selectedNode.type}
             label={nodeNameOf(selectedNode)}
             description={selectedStorage?.description}
-            isConfigured={selectedNode.data.configured as boolean}
+            isConfigured={
+              getNodeDef(selectedNode.type)?.dataSinkType ? undefined : (selectedNode.data.configured as boolean)
+            }
             onEditDataStorage={canEditSelectedStorage ? () => setIsStorageModalOpen(true) : undefined}
             menuTriggerRef={storageMenuTriggerRef}
           />

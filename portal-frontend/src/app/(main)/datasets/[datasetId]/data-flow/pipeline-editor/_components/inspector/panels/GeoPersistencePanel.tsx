@@ -24,6 +24,7 @@ import { useDatasetStorages } from '../../../_hooks/use-dataset-storages'
 import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-version-info'
 import { useStorageModalFromSelect } from '../../../_hooks/use-storage-modal-from-select'
 import type { GeoPersistenceNodeData } from '../../../_types/nodes'
+import { ConfigurationStatusBadge } from '../components/ConfigurationStatusBadge'
 import { EntityMetadata } from '../components/EntityMetadata'
 
 const CREATE_TABLE_OPTION = '__createTable__'
@@ -76,9 +77,12 @@ export const GeoPersistencePanel: React.FC<GeoPersistencePanelProps> = ({ data, 
   return (
     <div className="space-y-4 p-4">
       <div className="space-y-2">
-        <Label htmlFor="geo-table">
-          {t('geoPersistencePanel.table')} <span className="text-destructive">*</span>
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="geo-table">
+            {t('geoPersistencePanel.table')} <span className="text-destructive">*</span>
+          </Label>
+          <ConfigurationStatusBadge isConfigured={!!data.configured} />
+        </div>
         <Select value={data.tableId || ''} onValueChange={handleTableChange} disabled={isLocked} required>
           <SelectTrigger ref={selectTriggerRef} id="geo-table" aria-invalid={!data.tableId} aria-required>
             <SelectValue placeholder={t('geoPersistencePanel.tablePlaceholder')} />

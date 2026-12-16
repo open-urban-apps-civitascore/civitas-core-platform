@@ -214,4 +214,12 @@ describe('NgsiLdPanel', () => {
       expect(screen.queryByRole('option', { name: 'ngsiLdPanel.createEntityType' })).not.toBeInTheDocument()
     })
   })
+
+  it.each([
+    [false, 'notConfigured'],
+    [true, 'configured'],
+  ])('shows the configuration status next to the selection (configured: %s)', (configured, text) => {
+    renderPanel({ configured })
+    expect(screen.getByText(text)).toBeInTheDocument()
+  })
 })

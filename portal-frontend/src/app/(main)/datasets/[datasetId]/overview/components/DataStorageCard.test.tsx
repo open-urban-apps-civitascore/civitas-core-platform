@@ -20,7 +20,8 @@ vi.mock('@/components/guarded-link/GuardedLink', () => ({
 }))
 
 vi.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { count?: number }) =>
+    values?.count === undefined ? key : `${key} ${values.count}`,
 }))
 
 vi.mock('next/navigation', () => ({
@@ -131,9 +132,36 @@ describe('DataStorageCard', () => {
     expect(screen.queryByText('SCHEDULED_FOR_DELETION')).not.toBeInTheDocument()
   })
 
-  it('shows the provisioned badge for a provisioned storage', () => {
-    renderCard({ dataSink: makeDataSink({ status: DATASINK_STATUS.PROVISIONED }) })
+  it('shows the provisioned badge for a provisioned Sensor storage', () => {
+    renderCard({ dataSink: makeDataSink({ dataSinkType: DATASINK_TYPES.FROST, status: DATASINK_STATUS.PROVISIONED }) })
     expect(screen.getByText('PROVISIONED')).toBeInTheDocument()
+  })
+
+  it('counts the provisioned tables of a Geospatial storage in its badge', () => {
+    const table = (id: string, status: string) => ({ id, name: id, status }) as DataSink['configuration']['tables'][0]
+    const configuration = {
+      tables: [
+        table('roads', DATASINK_STATUS.PROVISIONED),
+        table('lakes', DATASINK_STATUS.PROVISIONED),
+        table('rivers', DATASINK_STATUS.CONFIGURED),
+      ],
+      entityTypes: [],
+    }
+    renderCard({ dataSink: makeDataSink({ status: DATASINK_STATUS.PROVISIONED, configuration }) })
+    expect(screen.getByText('provisionedTables 2')).toBeInTheDocument()
+  })
+
+  it('counts the provisioned entity types of an NGSI storage in its badge', () => {
+    const entityType = { id: 'et-1', entityType: 'Building', status: DATASINK_STATUS.PROVISIONED }
+    const configuration = { tables: [], entityTypes: [entityType] } as unknown as DataSink['configuration']
+    renderCard({
+      dataSink: makeDataSink({
+        dataSinkType: DATASINK_TYPES.NGSI_LD,
+        status: DATASINK_STATUS.PROVISIONED,
+        configuration,
+      }),
+    })
+    expect(screen.getByText('provisionedEntityTypes 1')).toBeInTheDocument()
   })
 
   it('shows the scheduled-for-deletion badge for a storage waiting to be deleted', () => {

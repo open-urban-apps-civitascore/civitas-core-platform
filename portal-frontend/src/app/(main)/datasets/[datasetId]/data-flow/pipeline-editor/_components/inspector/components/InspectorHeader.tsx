@@ -4,7 +4,7 @@
  * InspectorHeader Component
  *
  * Displays the header for the inspector panel with node type icon,
- * label, and configuration status badge.
+ * label, and configuration status badge (a sink node shows it next to its selection instead).
  *
  */
 
@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { MessageKeysOf } from '@/i18n/messageKeys'
 
 import type { PipelineNodeType } from '../../../_types/pipeline'
+import { ConfigurationStatusBadge } from './ConfigurationStatusBadge'
 
 // ============================================================================
 // Props
@@ -26,7 +27,7 @@ interface InspectorHeaderProps {
   nodeType: PipelineNodeType
   label: string
   description?: string
-  isConfigured: boolean
+  isConfigured?: boolean
   onEditDataStorage?: () => void
   menuTriggerRef?: Ref<HTMLButtonElement>
 }
@@ -82,16 +83,7 @@ export const InspectorHeader: React.FC<InspectorHeaderProps> = props => {
         {description && <span className="line-clamp-2 text-xs text-muted-foreground">{description}</span>}
       </div>
 
-      {/* Configuration Status Badge */}
-      <div
-        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-          isConfigured
-            ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-            : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400'
-        }`}
-      >
-        {isConfigured ? t('inspector.configured') : t('inspector.notConfigured')}
-      </div>
+      {isConfigured !== undefined && <ConfigurationStatusBadge isConfigured={isConfigured} />}
 
       {onEditDataStorage && (
         <DropdownMenu>

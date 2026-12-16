@@ -355,6 +355,7 @@
             "title": "Storages & APIs",
             "empty": "Noch kein Datenspeicher vorhanden",
             "emptyHint": "Datenspeicher können hier oder in einer Pipeline angelegt werden.",
+            "loadError": "Die Datenspeicher konnten nicht geladen werden.",
             "apiOfStorage": "API dieses Speichers",
             "noApi": {
               "FROST": "Noch keine API · Der Sensordaten-Speicher wird über eine SensorThings API bereitgestellt.",
@@ -1732,6 +1733,8 @@
     },
     "status": {
       "PROVISIONED": "Provisioniert",
+      "provisionedTables": "{count, plural, one {# Tabelle provisioniert} other {# Tabellen provisioniert}}",
+      "provisionedEntityTypes": "{count, plural, one {# Entitätstyp provisioniert} other {# Entitätstypen provisioniert}}",
       "SCHEDULED_FOR_DELETION": "Zum Löschen vorgemerkt"
     },
     "typeSubtitles": {
@@ -1775,8 +1778,8 @@
       "previewTitleSaved": "Tabellen · {count}",
       "tableInUse": "Ein Pipeline-Knoten nutzt diese Tabelle. Zuerst den Knoten auf eine andere Tabelle umstellen.",
       "tableSaveError": "Die Tabelle konnte nicht gespeichert werden. Bitte erneut versuchen.",
-      "dataLossTitle": "Provisionierte Tabelle entfernen?",
-      "dataLossText": "Die gespeicherten Daten der Tabelle {name} werden bei der nächsten Freigabe gelöscht.",
+      "dataLossTitle": "{count, plural, one {Provisionierte Tabelle entfernen?} other {Provisionierte Tabellen entfernen?}}",
+      "dataLossText": "{count, plural, one {Die gespeicherten Daten der Tabelle {names} werden bei der nächsten Freigabe gelöscht.} other {Die gespeicherten Daten der Tabellen {names} werden bei der nächsten Freigabe gelöscht.}}",
       "layerLossTitle": "Tabelle mit API-Layern entfernen?",
       "layerLossText": "{count, plural, =0 {Die API-Layer der Tabelle werden beim Speichern gelöscht.} one {Der API-Layer {names} wird beim Speichern gelöscht.} other {Die API-Layer {names} werden beim Speichern gelöscht.}}",
       "pipelinesLoadError": "Die Pipelines konnten nicht geladen werden. Gespeicherte Tabellen lassen sich deshalb gerade nicht entfernen.",

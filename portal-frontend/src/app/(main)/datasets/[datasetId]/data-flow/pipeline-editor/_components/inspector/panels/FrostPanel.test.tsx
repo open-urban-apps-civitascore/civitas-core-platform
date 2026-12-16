@@ -194,4 +194,12 @@ describe('FrostPanel', () => {
     expect(valueOf('frostPanel.serverUrl')).toHaveTextContent('frostPanel.internalServer')
     expect(valueOf('frostPanel.version')).toHaveTextContent('1.1')
   })
+
+  it.each([
+    [false, 'notConfigured'],
+    [true, 'configured'],
+  ])('shows the configuration status next to the selection (configured: %s)', (configured, text) => {
+    renderPanel({ configured })
+    expect(screen.getByText(text)).toBeInTheDocument()
+  })
 })

@@ -203,6 +203,14 @@ export const isRemovalNotConfirmedError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'REMOVAL_NOT_CONFIRMED')
 }
 
+/** The names of the provisioned tables whose removal still needs a confirmation, else an empty list */
+export const unconfirmedTableNames = (error: unknown): string[] => {
+  if (!isAxiosError(error) || !isRemovalNotConfirmedError(error)) return []
+  const tables = (error.response?.data as { removal?: { tables?: unknown } } | undefined)?.removal?.tables
+  if (!Array.isArray(tables)) return []
+  return tables.flatMap((table: { name?: unknown } | null) => (typeof table?.name === 'string' ? [table.name] : []))
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
 export const isLayerNameError = (error: unknown) => {

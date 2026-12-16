@@ -22,6 +22,7 @@ import {
   isDataSinkLinkedByPipelineError,
   isNotDraftError,
   isNotFoundError,
+  isRemovalNotConfirmedError,
   isResourceInUseError,
   isSagaInFlightError,
 } from '@/utils/errors'
@@ -67,7 +68,7 @@ export const DataStorageMenu = (props: DataStorageMenuProps) => {
     if (isDataSinkLinkedByPipelineError(error)) {
       reloadStorages()
       toast.error(t('messages.deleteInUse'))
-    } else if (isResourceInUseError(error) || isNotFoundError(error)) {
+    } else if (isResourceInUseError(error) || isNotFoundError(error) || isRemovalNotConfirmedError(error)) {
       reloadStorages()
       toast.error(t('messages.deleteChanged'))
     } else if (isNotDraftError(error)) {

@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Database } from 'lucide-react'
+import { Database, Lock } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { RefObject } from 'react'
 
@@ -69,6 +69,18 @@ export const DataStorageCard = ({
   const canCreateApi = canEdit && isActive && storageApis.length === 0 && (!isNgsiLd || isNgsiLdEnabled)
   const createApiHref = `/datasets/${datasetId}/apis?type=${API_TYPE_QUERY_BY_DATASINK_TYPE[dataSink.dataSinkType]}`
 
+  const provisionedLabel = () => {
+    const { tables, entityTypes } = dataSink.configuration
+    const isProvisioned = (item: { status: string }) => item.status === DATASINK_STATUS.PROVISIONED
+    if (dataSink.dataSinkType === DATASINK_TYPES.POSTGIS && tables.some(isProvisioned)) {
+      return tStatus('provisionedTables', { count: tables.filter(isProvisioned).length })
+    }
+    if (isNgsiLd && entityTypes.some(isProvisioned)) {
+      return tStatus('provisionedEntityTypes', { count: entityTypes.filter(isProvisioned).length })
+    }
+    return tStatus('PROVISIONED')
+  }
+
   return (
     <div
       className="flex flex-col bg-white border rounded-sm overflow-hidden"
@@ -84,8 +96,8 @@ export const DataStorageCard = ({
             <span className="text-sm font-normal text-muted-foreground">{tTypes(dataSink.dataSinkType)}</span>
             {dataSink.status === DATASINK_STATUS.PROVISIONED && (
               <Badge variant="secondary" className="gap-1">
-                <Check className="h-3 w-3" />
-                {tStatus('PROVISIONED')}
+                <Lock className="h-3 w-3" />
+                {provisionedLabel()}
               </Badge>
             )}
             {dataSink.status === DATASINK_STATUS.SCHEDULED_FOR_DELETION && (

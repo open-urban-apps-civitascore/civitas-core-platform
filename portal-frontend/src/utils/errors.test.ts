@@ -32,6 +32,7 @@ import {
   ngsiLdEntityTypeTaken,
   takenTableName,
   toConnectionTestProblem,
+  unconfirmedTableNames,
   unreachableModelMembers,
 } from './errors'
 
@@ -598,6 +599,31 @@ describe('isReleaseBlockedError', () => {
 
   it('returns false for any other error', () => {
     expect(isReleaseBlockedError(mockApiError(500, 'Boom'))).toBe(false)
+  })
+})
+
+describe('unconfirmedTableNames', () => {
+  const REMOVAL_NOT_CONFIRMED = 'urn:civitas:error:REMOVAL_NOT_CONFIRMED'
+
+  it('returns the names of the tables whose data loss needs a confirmation', () => {
+    const error = mockApiError(409, 'Confirm', REMOVAL_NOT_CONFIRMED, {
+      removal: {
+        tables: [
+          { id: 't-1', name: 'roads' },
+          { id: 't-2', name: 'lakes' },
+        ],
+      },
+    })
+    expect(unconfirmedTableNames(error)).toEqual(['roads', 'lakes'])
+  })
+
+  it.each([
+    ['a refusal without tables', mockApiError(409, 'Confirm', REMOVAL_NOT_CONFIRMED, { removal: { tables: [] } })],
+    ['a refusal without a removal', mockApiError(409, 'Confirm', REMOVAL_NOT_CONFIRMED)],
+    ['another conflict', mockApiError(409, 'In use', 'urn:civitas:error:RESOURCE_IN_USE')],
+    ['an error without a response', new Error('request failed')],
+  ])('returns no names for %s', (_case, error) => {
+    expect(unconfirmedTableNames(error)).toEqual([])
   })
 })
 

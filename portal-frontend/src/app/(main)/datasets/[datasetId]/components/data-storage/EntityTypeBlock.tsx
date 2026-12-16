@@ -4,10 +4,7 @@ import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
 
-import {
-  parseCompositeKey,
-  useDatastructureVersionInfo,
-} from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
+import { parseCompositeKey } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_hooks/use-datastructure-version-info'
 import { useGetDatastructureVersion } from '@/app/services/api/datastructures/versions/clientRequests'
 import { rootClassKeyOf } from '@/components/datastructure-editor/services/jsonSchemaImportService'
 import { TextField } from '@/components/form/fields/TextField'
@@ -40,8 +37,7 @@ export const EntityTypeBlock = (props: EntityTypeBlockProps) => {
   const namePath = `entityTypes.${index}.entityType` as const
   const loadFailedPath = `entityTypes.${index}.isDataStructureLoadFailed` as const
   const dataStructurePath = `entityTypes.${index}.dataStructureVersionKey` as const
-  const dataStructureVersionKey = form.watch(dataStructurePath)
-  const { name: dataStructureName } = useDatastructureVersionInfo(dataStructureVersionKey || undefined)
+  const entityTypeName = form.watch(namePath)
   const usage = pipelineNames.length > 0 ? { pipelineNames, hints: [] } : undefined
 
   // The version whose root class name becomes the entity type once its model is loaded.
@@ -93,7 +89,7 @@ export const EntityTypeBlock = (props: EntityTypeBlockProps) => {
       data-testid={`entityTypeBlock-${index}`}
     >
       <StorageBlockHeader
-        title={dataStructureName ?? t('entityTypeBlockTitle')}
+        title={entityTypeName || t('entityTypeBlockTitle')}
         usage={usage}
         menuLabel={t('entityTypeActions', { number: index + 1 })}
         removeLabel={t('removeEntityType', { number: index + 1 })}

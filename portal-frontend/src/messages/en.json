@@ -355,6 +355,7 @@
             "title": "Storages & APIs",
             "empty": "No Data storage yet",
             "emptyHint": "Data storages can be created here or in a Pipeline.",
+            "loadError": "The Data storages could not be loaded.",
             "apiOfStorage": "API of this storage",
             "noApi": {
               "FROST": "No API yet · The Sensor Data storage is provided through a SensorThings API.",
@@ -1732,6 +1733,8 @@
     },
     "status": {
       "PROVISIONED": "Provisioned",
+      "provisionedTables": "{count, plural, one {# table provisioned} other {# tables provisioned}}",
+      "provisionedEntityTypes": "{count, plural, one {# entity type provisioned} other {# entity types provisioned}}",
       "SCHEDULED_FOR_DELETION": "Scheduled for deletion"
     },
     "typeSubtitles": {
@@ -1775,8 +1778,8 @@
       "previewTitleSaved": "Tables · {count}",
       "tableInUse": "A Pipeline node uses this table. First switch the node to another table.",
       "tableSaveError": "The table could not be saved. Try again.",
-      "dataLossTitle": "Remove provisioned table?",
-      "dataLossText": "The stored data of the table {name} is deleted at the next release.",
+      "dataLossTitle": "{count, plural, one {Remove provisioned table?} other {Remove provisioned tables?}}",
+      "dataLossText": "{count, plural, one {The stored data of the table {names} is deleted at the next release.} other {The stored data of the tables {names} is deleted at the next release.}}",
       "layerLossTitle": "Remove table with API Layers?",
       "layerLossText": "{count, plural, =0 {The API Layers of the table are deleted when you save.} one {The API Layer {names} is deleted when you save.} other {The API Layers {names} are deleted when you save.}}",
       "pipelinesLoadError": "The Pipelines could not be loaded, so saved tables cannot be removed right now.",

@@ -15,7 +15,8 @@ interface ScheduledTableBlockProps {
 export const ScheduledTableBlock = (props: ScheduledTableBlockProps) => {
   const { table } = props
   const t = useTranslations('dataStorages')
-  const { name: dataStructureName } = useDatastructureVersionInfo(
+  const tPicker = useTranslations('dataStructurePicker')
+  const { name: dataStructureName, versionNumber } = useDatastructureVersionInfo(
     compositeKeyOf(table.dataStructureVersion) || undefined,
   )
 
@@ -25,10 +26,15 @@ export const ScheduledTableBlock = (props: ScheduledTableBlockProps) => {
       data-testid={`scheduledTableBlock-${table.id}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="text-sm font-semibold">{dataStructureName ?? table.name}</h4>
+        <h4 className="text-sm font-semibold">{table.name}</h4>
         <Badge variant="secondary">{t('status.SCHEDULED_FOR_DELETION')}</Badge>
       </div>
-      <span className="font-mono text-sm text-muted-foreground">{table.name}</span>
+      {dataStructureName && (
+        <span className="text-sm text-muted-foreground">
+          {dataStructureName}
+          {versionNumber && ` ${tPicker('versionSuffix', { version: versionNumber })}`}
+        </span>
+      )}
     </div>
   )
 }

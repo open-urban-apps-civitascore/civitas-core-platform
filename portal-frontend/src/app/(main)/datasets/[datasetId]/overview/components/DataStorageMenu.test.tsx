@@ -214,6 +214,12 @@ describe('DataStorageMenu', () => {
       ],
       ['a storage that is gone', mockApiError(404, 'not found'), texts.messages.deleteChanged, true],
       [
+        'a storage that holds data meanwhile',
+        mockApiError(409, 'Confirm the data loss', 'urn:civitas:error:REMOVAL_NOT_CONFIRMED'),
+        texts.messages.deleteChanged,
+        true,
+      ],
+      [
         'a dataset that is no draft',
         mockApiError(400, '', 'urn:civitas:error:DATASET_NOT_EDITABLE'),
         messages.pipelineEditor.header.notDraftError,

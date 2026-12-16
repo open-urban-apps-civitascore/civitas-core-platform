@@ -46,4 +46,15 @@ describe('InspectorHeader', () => {
     render(<InspectorHeader nodeType="frost" label="Test Storage 1" isConfigured />)
     expect(screen.queryByRole('button', { name: 'menuLabel' })).not.toBeInTheDocument()
   })
+
+  it('shows the configuration status when it is given', () => {
+    render(<InspectorHeader nodeType="mapping" label="Sensor to Observation" isConfigured={false} />)
+    expect(screen.getByText('notConfigured')).toBeInTheDocument()
+  })
+
+  it('shows no configuration status without one, as for a sink node', () => {
+    render(<InspectorHeader nodeType="frost" label="Test Storage 1" />)
+    expect(screen.queryByText('configured')).not.toBeInTheDocument()
+    expect(screen.queryByText('notConfigured')).not.toBeInTheDocument()
+  })
 })

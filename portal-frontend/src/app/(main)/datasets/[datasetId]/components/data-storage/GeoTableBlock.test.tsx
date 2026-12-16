@@ -175,7 +175,6 @@ describe('GeoTableBlock', () => {
       dataStructureVersionKey: 'ds-stations/v-1',
       element: STATIONS_URN,
     })
-    expect(screen.getByRole('heading', { name: 'Stations' })).toBeInTheDocument()
   })
 
   it('counts the characters of the main table name up to the maximum', async () => {

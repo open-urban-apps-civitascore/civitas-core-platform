@@ -24,6 +24,7 @@ import { useDatastructureVersionInfo } from '../../../_hooks/use-datastructure-v
 import { useStorageModalFromSelect } from '../../../_hooks/use-storage-modal-from-select'
 import { isNgsiLdNodeConfigured } from '../../../_services/ngsiLdService'
 import type { NgsiLdNodeData } from '../../../_types/nodes'
+import { ConfigurationStatusBadge } from '../components/ConfigurationStatusBadge'
 import { EntityMetadata } from '../components/EntityMetadata'
 
 const CREATE_ENTITY_TYPE_OPTION = '__createEntityType__'
@@ -76,9 +77,12 @@ export const NgsiLdPanel: React.FC<NgsiLdPanelProps> = ({ data, onUpdate, isLock
   return (
     <div className="space-y-4 p-4">
       <div className="space-y-2">
-        <Label htmlFor="ngsi-ld-entity-type">
-          {t('ngsiLdPanel.entityType')} <span className="text-destructive">*</span>
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="ngsi-ld-entity-type">
+            {t('ngsiLdPanel.entityType')} <span className="text-destructive">*</span>
+          </Label>
+          <ConfigurationStatusBadge isConfigured={!!data.configured} />
+        </div>
         <Select value={data.entityTypeId || ''} onValueChange={handleEntityTypeChange} disabled={isLocked} required>
           <SelectTrigger
             ref={selectTriggerRef}

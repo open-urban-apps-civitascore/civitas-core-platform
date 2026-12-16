@@ -111,9 +111,9 @@ export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = ''
               return {
                 def,
                 label: storage ? storage.name : t(`paletteItems.${def.paletteKey}`),
-                description: def.dataSinkType
-                  ? t(`paletteItems.${def.paletteKey}`)
-                  : t(`paletteItems.${def.paletteKey}Desc` as Parameters<typeof t>[0]),
+                description: def.paletteDescKey
+                  ? t(`paletteItems.${def.paletteDescKey}`)
+                  : t(`paletteItems.${def.paletteKey}`),
               }
             })
             .filter((item): item is { def: PipelineNodeDef; label: string; description: string } => item !== null)
