@@ -500,6 +500,46 @@ describe('DatasetOverview', () => {
         },
       )
 
+      describe('with a Data storage as the only distribution', () => {
+        const storageOnlyProps = {
+          ...defaultProps,
+          dataset: makeDraftDataset({ dataSetStatus: 'READY', pipelines: [], namedApis: [] }),
+        }
+        const renderStorageOnly = () => {
+          mockIsDataSinkListLoaded = false
+          const view = renderComponent(storageOnlyProps)
+          const finishLoading = () =>
+            act(async () => {
+              mockIsDataSinkListLoaded = true
+              view.rerender(
+                <QueryClientProvider client={new QueryClient()}>
+                  <DatasetOverview {...storageOnlyProps} />
+                </QueryClientProvider>,
+              )
+            })
+          return finishLoading
+        }
+
+        it('keeps READY while the Data storages load', async () => {
+          const finishLoading = renderStorageOnly()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
+
+          await finishLoading()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
+          expect(toast.info).not.toHaveBeenCalled()
+        })
+
+        it('reverts to DRAFT once the loaded list has no Data storage', async () => {
+          mockDataSinks = []
+          const finishLoading = renderStorageOnly()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
+
+          await finishLoading()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('DRAFT')
+          expect(toast.info).toHaveBeenCalledWith('info.switchMode')
+        })
+      })
+
       it('reverts from READY to DRAFT and shows toast when description is removed', async () => {
         const { rerender } = renderComponent({
           dataset: makeDraftDataset({

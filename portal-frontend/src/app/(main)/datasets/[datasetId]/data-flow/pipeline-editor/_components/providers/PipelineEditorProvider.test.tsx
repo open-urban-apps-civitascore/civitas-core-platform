@@ -1967,6 +1967,37 @@ describe('PipelineEditorProviderComponent', () => {
         expect(validatedPipelineIds()).toEqual(['pipeline-a'])
       })
 
+      it('waits until the Data storages are loaded and validates with them', () => {
+        const storage = { id: 'sink-1', dataSinkType: DATASINK_TYPES.POSTGIS } as unknown as DataSink
+        vi.mocked(useGetDataSinks).mockReturnValue({
+          data: undefined,
+          isLoading: true,
+        } as unknown as ReturnType<typeof useGetDataSinks>)
+        const { rerender } = loadPipelines([pipelineDto('pipeline-a')])
+        expect(validatePipelineWithNodeStatus).not.toHaveBeenCalled()
+
+        vi.mocked(useGetDataSinks).mockReturnValue({
+          data: { data: [storage] },
+          isLoading: false,
+        } as unknown as ReturnType<typeof useGetDataSinks>)
+        rerender()
+
+        expect(validatedPipelineIds()).toEqual(['pipeline-a'])
+        expect(vi.mocked(validatePipelineWithNodeStatus).mock.calls[0][1]).toMatchObject({ dataSinks: [storage] })
+      })
+
+      it('skips the Data storage check when the Data storages fail to load', () => {
+        vi.mocked(useGetDataSinks).mockReturnValue({
+          data: undefined,
+          isLoading: false,
+        } as unknown as ReturnType<typeof useGetDataSinks>)
+
+        loadPipelines([pipelineDto('pipeline-a')])
+
+        expect(validatedPipelineIds()).toEqual(['pipeline-a'])
+        expect(vi.mocked(validatePipelineWithNodeStatus).mock.calls[0][1]?.dataSinks).toBeUndefined()
+      })
+
       it('validates with the fetched Data source list, not with the cached list', () => {
         mockDatasources.entities = [{ id: 'ds-1', connector: { connectorType: 'SQL' } } as unknown as Datasource]
         mockDatasources.isFetching = true

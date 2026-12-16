@@ -142,7 +142,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
 
   // The Dataset's Data storages. A sink node writes into the storage of its type; the pipeline
   // payload resolves the referenced storages from this list.
-  const { dataSinks, isLoading: isLoadingStorages } = useDatasetStorages()
+  const { dataSinks, isLoading: isLoadingStorages, isLoaded: isStorageListLoaded } = useDatasetStorages()
 
   const { entities: datasources, isFetching: isFetchingDatasources } = usePipelineDatasources()
 
@@ -458,11 +458,12 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
         datasource.connector?.connectorType === CONNECTOR_TYPES.HTTP && isConnectorReadable(datasource.connector),
     )
     return {
-      dataSinks,
+      // Without a loaded list the sink references are not checked.
+      dataSinks: isStorageListLoaded ? dataSinks : undefined,
       apiCallIdsByDatasourceId: new Map(httpDatasources.map(datasource => [datasource.id, apiCallIdsOf(datasource)])),
       nodeName,
     }
-  }, [datasources, dataSinks, nodeName])
+  }, [datasources, dataSinks, isStorageListLoaded, nodeName])
 
   // ===== Validation Operations =====
   const runValidation = useCallback(() => {
@@ -497,7 +498,15 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
   const hasValidatedOnLoadRef = useRef(false)
   useEffect(() => {
     const loadedPipelineIds = loadedPipelineIdsRef.current
-    if (hasValidatedOnLoadRef.current || !loadedPipelineIds || isFetchingDatasources || isReadOnly) return
+    if (
+      hasValidatedOnLoadRef.current ||
+      !loadedPipelineIds ||
+      isFetchingDatasources ||
+      isLoadingStorages ||
+      isReadOnly
+    ) {
+      return
+    }
     const savedSessions = sessionManager.sessions.filter(session => session.pipeline.id)
     const sessionPipelineIds = new Set(savedSessions.map(session => session.pipeline.id))
     if (!loadedPipelineIds.every(pipelineId => sessionPipelineIds.has(pipelineId))) return
@@ -511,6 +520,7 @@ export const PipelineEditorProviderComponent: React.FC<PipelineEditorProviderCom
     showValidationPanelFor(savedSessions.map(session => session.id))
   }, [
     isFetchingDatasources,
+    isLoadingStorages,
     isReadOnly,
     sessionManager,
     sessionManager.sessions,

@@ -218,18 +218,19 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
 
   const formValues = useWatch({ control: form.control })
 
-  const canStage = useMemo(() => {
-    // A Dataset is distributable through a Pipeline, any Data storage (even one scheduled for
-    // deletion, as the release runs that deletion), or a named API.
-    const hasDistribution = !!dataset.pipelines?.length || dataSinkList.length > 0 || !!dataset.namedApis?.length
-    return DatasetFormAvailableSchema.safeParse(formValues).success && hasDistribution
-  }, [formValues, dataset.pipelines, dataset.namedApis, dataSinkList])
+  const isFormStageable = useMemo(() => DatasetFormAvailableSchema.safeParse(formValues).success, [formValues])
+  // A Dataset is distributable through a Pipeline, any Data storage (even one scheduled for
+  // deletion, as the release runs that deletion), or a named API.
+  const hasDistribution = !!dataset.pipelines?.length || dataSinkList.length > 0 || !!dataset.namedApis?.length
+  const canStage = isFormStageable && hasDistribution
+  // Until the Data storages are loaded, only an invalid form reverts the status.
+  const shouldRevertToDraft = !isFormStageable || (isDataSinkListLoaded && !hasDistribution)
 
   // Auto-revert status to draft when required fields become invalid
   const revalidateDraftMode = () => {
     const isReadyOrAvailable =
       dataSetStatus === DATASET_STATUS_TYPES.READY || dataSetStatus === DATASET_STATUS_TYPES.AVAILABLE
-    if (isReadyOrAvailable && !canStage) {
+    if (isReadyOrAvailable && shouldRevertToDraft) {
       setDataSetStatus(DATASET_STATUS_TYPES.DRAFT)
       toast.info(tCommon('info.switchMode'))
     }
@@ -247,7 +248,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   useEffect(() => {
     revalidateDraftMode()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canStage, dataSetStatus])
+  }, [shouldRevertToDraft, dataSetStatus])
 
   const getTransitionSteps = (
     oldStatus: DatasetStatusTypes,

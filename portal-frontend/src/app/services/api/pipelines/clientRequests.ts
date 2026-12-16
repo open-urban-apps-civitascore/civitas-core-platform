@@ -5,7 +5,7 @@ import { PipelineOutputDTO } from '@/app/(main)/datasets/[datasetId]/data-flow/p
 import { DATASETS_QUERY_KEY } from '@/app/services/api/datasets/clientRequests'
 import { DATASINKS_QUERY_KEY } from '@/app/services/api/datasets/datasinks/clientRequests'
 import { LAYERS_QUERY_KEY } from '@/app/services/api/datasets/layers/clientRequests'
-import { apiRequest, type ApiServiceResponse } from '@/app/services/api/request/apiRequest'
+import { apiRequest, apiRequestAllPages, type ApiServiceResponse } from '@/app/services/api/request/apiRequest'
 
 const API_REQUEST_HEADER = 'x-api-request'
 export const PIPELINES_QUERY_KEY = 'pipelines'
@@ -22,15 +22,14 @@ const invalidateRemovalQueries = (queryClient: QueryClient, datasetId: string) =
 }
 
 /**
- * Fetches all pipelines for a dataset.
+ * Fetches all pipelines for a dataset, page by page.
  * GET /datasets/{datasetId}/pipelines
  */
 export const useGetPipelines = (datasetId: string, { isEnabled = true }: { isEnabled?: boolean } = {}) => {
   return useQuery<ApiServiceResponse<PipelineOutputDTO[]>>({
     queryKey: [PIPELINES_QUERY_KEY, datasetId],
     queryFn: () =>
-      apiRequest<PipelineOutputDTO[]>({
-        method: 'GET',
+      apiRequestAllPages<PipelineOutputDTO>({
         endpoint: `/datasets/${datasetId}/pipelines`,
         headers: { [API_REQUEST_HEADER]: 'true' },
         errorMessage: 'An error occurred while loading pipelines.',
