@@ -323,7 +323,7 @@ class NifiDataFlowIT extends AbstractNifiIT {
         dockerHost.matches("\\d{1,3}(\\.\\d{1,3}){3}") ? ",IP:" + dockerHost : ",DNS:" + dockerHost;
     // renovate: datasource=docker
     GenericContainer<?> openssl =
-        new GenericContainer<>(DockerImageName.parse("alpine/openssl:3.5.4"))
+        new GenericContainer<>(DockerImageName.parse("alpine/openssl:3.5.9"))
             .withCreateContainerCmdModifier(command -> command.withEntrypoint("sh"))
             .withCommand(
                 "-c",
