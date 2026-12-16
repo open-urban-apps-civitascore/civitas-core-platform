@@ -190,7 +190,7 @@ const EntityTypesSchema = z.array(DataSinkEntityTypeFormSchema)
 export const MAX_MAIN_TABLE_NAME_LENGTH = 30
 const MAIN_TABLE_NAME_PATTERN = /^[a-z_][a-z0-9_]*$/
 
-export const isValidMainTableName = (name: string): boolean =>
+const isValidMainTableName = (name: string): boolean =>
   name.length <= MAX_MAIN_TABLE_NAME_LENGTH && MAIN_TABLE_NAME_PATTERN.test(name)
 
 export const GeoTableFormSchema = z

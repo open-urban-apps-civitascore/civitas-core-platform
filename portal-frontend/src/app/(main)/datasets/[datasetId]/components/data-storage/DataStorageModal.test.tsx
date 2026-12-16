@@ -842,18 +842,6 @@ describe('DataStorageModal — Geospatial tables', () => {
     expect(screen.queryByRole('heading', { name: 'Weather' })).not.toBeInTheDocument()
   })
 
-  it('previews the main table once its name is valid', async () => {
-    renderModal(DATASINK_TYPES.POSTGIS)
-    await userEvent.type(tableNameFields()[0], 'Stations')
-    expect(screen.queryByTestId('tablePreview')).not.toBeInTheDocument()
-
-    await userEvent.clear(tableNameFields()[0])
-    await userEvent.type(tableNameFields()[0], 'stations')
-    const preview = screen.getByTestId('tablePreview')
-    expect(preview).toHaveTextContent('Erzeugte Tabellen (Vorschau) · 1')
-    expect(preview).toHaveTextContent('stations')
-  })
-
   it('rejects a name that breaks the rule for main table names', async () => {
     renderModal(DATASINK_TYPES.POSTGIS)
     await userEvent.type(nameField(), 'Test Storage 1')

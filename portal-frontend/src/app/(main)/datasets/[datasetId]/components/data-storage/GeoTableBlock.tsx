@@ -11,7 +11,6 @@ import {
   DATASINK_STATUS,
   type DataSinkTable,
   type DataStorageFormValues,
-  isValidMainTableName,
   MAX_MAIN_TABLE_NAME_LENGTH,
 } from '@/types/datasinks'
 
@@ -23,7 +22,6 @@ import {
 } from './blockLayout'
 import { DataStructureField } from './DataStructureField'
 import { StorageBlockHeader } from './StorageBlockHeader'
-import { TablePreview } from './TablePreview'
 import type { StorageUsage } from './UsageIndicator'
 
 interface GeoTableBlockProps {
@@ -117,11 +115,6 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
         disabled={isProvisioned || isDisabled}
         required={!isProvisioned}
       />
-
-      <p className="text-sm text-muted-foreground">{t('modal.tablesHint')}</p>
-
-      {isProvisioned && <TablePreview mainTableName={mainTableName} isProvisioned />}
-      {!isProvisioned && isValidMainTableName(mainTableName) && <TablePreview mainTableName={mainTableName} />}
     </div>
   )
 }

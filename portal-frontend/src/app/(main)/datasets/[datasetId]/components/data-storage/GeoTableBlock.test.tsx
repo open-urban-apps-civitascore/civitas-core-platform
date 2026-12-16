@@ -193,12 +193,6 @@ describe('GeoTableBlock', () => {
     expect(tableNameField()).toHaveAccessibleDescription(texts.mainTableNameHint)
   })
 
-  it('says below the inputs that the tables are created from the Data structure', () => {
-    renderBlock()
-    const blockHint = screen.getByText(texts.tablesHint)
-    expect(tableNameField().compareDocumentPosition(blockHint)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  })
-
   describe('saved table', () => {
     it('lets the user change the Data structure and the name of a table that is not provisioned', () => {
       renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED) })
@@ -207,14 +201,12 @@ describe('GeoTableBlock', () => {
       expect(screen.queryByText(messages.dataStorages.status.PROVISIONED)).not.toBeInTheDocument()
     })
 
-    it('locks a provisioned table and marks it in the block and in the preview', () => {
+    it('locks a provisioned table and marks it in the block', () => {
       renderBlock({ table: savedTable(DATASINK_STATUS.PROVISIONED) })
       expect(dataStructureButton()).toBeDisabled()
       expect(tableNameField()).toBeDisabled()
       expect(screen.getByText(texts.provisionedHint)).toBeInTheDocument()
-      const preview = screen.getByTestId('tablePreview')
-      expect(preview).toHaveTextContent('Tabellen · 1')
-      expect(within(preview).getByText(messages.dataStorages.status.PROVISIONED)).toBeInTheDocument()
+      expect(screen.getByText(messages.dataStorages.status.PROVISIONED)).toBeInTheDocument()
     })
 
     it('names the pipelines that use the table and locks its Data structure but not its name', () => {
