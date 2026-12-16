@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 
 import { apiRequest, apiRequestAllPages, type ApiServiceResponse } from '@/app/services/api/request/apiRequest'
@@ -12,8 +12,8 @@ const confirmDataLossParams = (isConfirmed = false): URLSearchParams | undefined
   isConfirmed ? new URLSearchParams({ confirmDataLoss: 'true' }) : undefined
 
 /** Loads every Data sink of the Dataset. */
-export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListInput, 'isEnabled'> = {}) =>
-  useQuery<ApiServiceResponse<DataSink[]>>({
+export const dataSinksQueryOptions = (datasetId: string) =>
+  queryOptions<ApiServiceResponse<DataSink[]>>({
     queryKey: [DATASINKS_QUERY_KEY, datasetId],
     queryFn: () =>
       apiRequestAllPages<DataSink>({
@@ -21,8 +21,10 @@ export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListIn
         headers: { 'x-api-request': 'true' },
         errorMessage: 'An error occurred while loading data sinks.',
       }),
-    enabled: isEnabled,
   })
+
+export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListInput, 'isEnabled'> = {}) =>
+  useQuery({ ...dataSinksQueryOptions(datasetId), enabled: isEnabled })
 
 export const useCreateDataSink = () => {
   const queryClient = useQueryClient()

@@ -85,6 +85,17 @@ export const toEntityTypeInputs = (entityTypes: DataSinkEntityTypeFormData[]): D
 export const toTableInputs = (tables: GeoTableFormData[]): DataSinkTableInput[] =>
   tables.map(({ id, name, element }) => (id ? { id, name, element } : { name, element }))
 
+/** Adds the active tables that were saved after the modal opened, so that the update keeps them. */
+export const withTablesAddedMeanwhile = (
+  inputs: DataSinkTableInput[],
+  latestTables: DataSinkTable[],
+  removedTableIds: ReadonlySet<string>,
+): DataSinkTableInput[] => {
+  const sentIds = new Set(inputs.map(input => input.id))
+  const addedMeanwhile = latestTables.filter(table => !sentIds.has(table.id) && !removedTableIds.has(table.id))
+  return [...inputs, ...addedMeanwhile.map(({ id, name, element }) => ({ id, name, element: element ?? '' }))]
+}
+
 export const removedTablesOf = (dataSink: DataSink | undefined, tables: GeoTableFormData[]): DataSinkTable[] => {
   const keptIds = new Set(tables.map(table => table.id))
   return activeTablesOf(dataSink).filter(table => !keptIds.has(table.id))

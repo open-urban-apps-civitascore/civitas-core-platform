@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 
 import {
   DATASINKS_QUERY_KEY,
+  dataSinksQueryOptions,
   useCreateDataSink,
   useUpdateDataSink,
 } from '@/app/services/api/datasets/datasinks/clientRequests'
@@ -41,7 +42,7 @@ import {
   dataStorageFormSchemaFor,
   type DataStorageFormValues,
 } from '@/types/datasinks'
-import { pipelinesUsingEntityType, pipelinesUsingTable, tableOfId } from '@/utils/dataStorages'
+import { activeTablesOf, pipelinesUsingEntityType, pipelinesUsingTable, tableOfId } from '@/utils/dataStorages'
 import {
   isNgsiLdEntityTypeInvalidError,
   isNotDraftError,
@@ -64,6 +65,7 @@ import {
   scheduledTablesOf,
   toEntityTypeInputs,
   toTableInputs,
+  withTablesAddedMeanwhile,
 } from './dataStorageFormValues'
 import { EntityTypeBlock } from './EntityTypeBlock'
 import { GeoTableBlock } from './GeoTableBlock'
@@ -118,6 +120,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const addEntityTypeRef = useRef<HTMLButtonElement>(null)
   const addTableRef = useRef<HTMLButtonElement>(null)
   const saveButtonRef = useRef<HTMLButtonElement>(null)
+  const removedTableIdsRef = useRef(new Set<string>())
   const { confirm: confirmRemoval, dialog: removalDialog } = useConfirmation()
   const [removalImpact, setRemovalImpact] = useState<RemovalImpact | null>(null)
   const { returnFocusRef: removalFocusRef, handleCloseAutoFocus: handleRemovalCloseAutoFocus } = useFocusReturn()
@@ -165,6 +168,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
       if (!(await confirmRemoval())) return
       removalFocusRef.current = addTableRef.current
     }
+    if (savedTable) removedTableIdsRef.current.add(savedTable.id)
     tableFields.remove(index)
     addTableRef.current?.focus()
   }
@@ -235,11 +239,17 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     }
   }
 
+  const latestTablesOf = async (savedDataSink: DataSink): Promise<DataSinkTable[]> => {
+    const { data } = await queryClient.fetchQuery({ ...dataSinksQueryOptions(datasetId), staleTime: 0 })
+    return activeTablesOf(data.find(latest => latest.id === savedDataSink.id))
+  }
+
   const save = async (values: DataStorageFormValues, isDataLossConfirmed: boolean): Promise<DataSink> => {
     const { name, description, entityTypes, tables } = values
     const entityTypeInputs = toEntityTypeInputs(entityTypes)
     const tableInputs = toTableInputs(tables)
     if (dataSink) {
+      const latestTables = isPostgis ? await latestTablesOf(dataSink) : []
       const response = await updateDataSink.mutateAsync({
         datasetId,
         dataSinkId: dataSink.id,
@@ -247,7 +257,10 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           dataSinkType,
           name,
           description: description || undefined,
-          configuration: { tables: tableInputs, entityTypes: entityTypeInputs },
+          configuration: {
+            tables: withTablesAddedMeanwhile(tableInputs, latestTables, removedTableIdsRef.current),
+            entityTypes: entityTypeInputs,
+          },
         },
         isDataLossConfirmed,
       })

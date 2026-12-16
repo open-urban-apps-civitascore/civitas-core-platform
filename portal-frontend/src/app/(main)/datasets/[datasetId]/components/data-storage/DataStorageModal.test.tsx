@@ -30,8 +30,13 @@ vi.mock('@/app/services/api/datasets/layers/clientRequests', () => ({
   useGetLayers: () => ({ data: mockLayers.data && { data: mockLayers.data } }),
 }))
 
+const { latestDataSinks } = vi.hoisted(() => ({ latestDataSinks: { current: [] as unknown[] } }))
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
   DATASINKS_QUERY_KEY: 'datasinks',
+  dataSinksQueryOptions: (datasetId: string) => ({
+    queryKey: ['datasinks', datasetId],
+    queryFn: () => Promise.resolve({ data: latestDataSinks.current }),
+  }),
   useCreateDataSink: () => ({ mutateAsync: mockMutateAsync, isPending: mockMutationState.isPending }),
   useUpdateDataSink: () => ({ mutateAsync: mockUpdateAsync, isPending: false }),
 }))
@@ -821,6 +826,7 @@ describe('DataStorageModal — Geospatial tables', () => {
     mockMutationState.isPending = false
     mockMutateAsync.mockResolvedValue({ data: { id: 'sink-geo' } })
     mockUpdateAsync.mockResolvedValue({ data: { id: 'sink-geo' } })
+    latestDataSinks.current = []
     queryClient = new QueryClient()
   })
 
@@ -1087,6 +1093,40 @@ describe('DataStorageModal — Geospatial tables', () => {
         ]
         return dataSink
       }
+
+      describe('with a table that another user saved after the modal opened', () => {
+        const withParks = () => {
+          const latest = configuredStorage()
+          latest.configuration.tables.push(table('table-new', 'parks', 'CONFIGURED'))
+          return latest
+        }
+
+        it('keeps that table in the update', async () => {
+          latestDataSinks.current = [withParks()]
+          renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
+          await userEvent.click(saveButton())
+
+          await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+          expect(mockUpdateAsync.mock.calls[0][0].data.configuration.tables).toEqual([
+            { id: 'table-1', name: 'roads', element: 'urn:test:element:roads' },
+            { id: 'table-2', name: 'lakes', element: 'urn:test:element:lakes' },
+            { id: 'table-new', name: 'parks', element: 'urn:test:element:parks' },
+          ])
+        })
+
+        it('does not bring back a table the user removed', async () => {
+          latestDataSinks.current = [withParks()]
+          renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
+          await removeVia(tableMenuName(2))
+          await userEvent.click(saveButton())
+
+          await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+          expect(mockUpdateAsync.mock.calls[0][0].data.configuration.tables.map((t: { id: string }) => t.id)).toEqual([
+            'table-1',
+            'table-new',
+          ])
+        })
+      })
 
       it('renames a table that is not provisioned and sends it with its id', async () => {
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
