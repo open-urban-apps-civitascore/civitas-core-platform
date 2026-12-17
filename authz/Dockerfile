@@ -49,7 +49,7 @@ RUN mkdir /out && \
 # Pinned: openpolicyagent/opa:1.21.1-static (the OPA of the cicd image that builds the bundle). Update digest on base image updates.
 # Bumps golang.org/x/crypto to v0.55.0 (CVE-2026-56854) and google.golang.org/grpc
 # to v1.83.2 (CVE-2026-84304, CVE-2026-84445).
-FROM openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d AS opa
+FROM openpolicyagent/opa:1.23.2-static@sha256:b80fa434c2b3bc6ebe218cb5d49dc4569eaf9fa2c17f49240345c87e63983de3 AS opa
 
 COPY --from=fetcher /out/config.json /data/config.json
 COPY --from=fetcher /out/bundle/policy /policies
