@@ -476,7 +476,7 @@ final class SupersetResourceClient {
      * Version of the fixed settings in {@link #toSupersetPayload()}. It is part of the fingerprint.
      * Raise it when these settings change, so that the adapter rewrites existing connections.
      */
-    private static final String PAYLOAD_VERSION = "2";
+    private static final String PAYLOAD_VERSION = "3";
 
     @Override
     public String toString() {
@@ -556,7 +556,14 @@ final class SupersetResourceClient {
               + encodeUriPart(catalog)
               + "/"
               + encodeUriPart(schema);
-      Map<String, Object> connectArgs = Map.of("http_scheme", httpScheme, "verify", verifyTls);
+      Map<String, Object> connectArgs = new LinkedHashMap<>();
+      connectArgs.put("http_scheme", httpScheme);
+      connectArgs.put("verify", verifyTls);
+      if ("http".equals(httpScheme)) {
+        // From trino 0.340.0 on, the client sends no password over plain HTTP unless this option
+        // is set. With http, the deployment encrypts the connection below HTTP (Linkerd mTLS).
+        connectArgs.put("allow_insecure_auth", true);
+      }
       String extra;
       try {
         extra =
