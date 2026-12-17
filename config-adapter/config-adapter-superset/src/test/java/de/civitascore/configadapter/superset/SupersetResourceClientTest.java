@@ -989,6 +989,42 @@ class SupersetResourceClientTest {
   }
 
   @Test
+  void toSupersetPayload_withHttp_allowsPasswordOverHttp() throws Exception {
+    SupersetResourceClient.TrinoDatabaseConfig config =
+        new SupersetResourceClient.TrinoDatabaseConfig(
+            "CORE",
+            URI.create("http://trino:8080"),
+            "superset_trino",
+            "secret",
+            "geodata",
+            "information_schema",
+            "http",
+            true);
+
+    var connectArgs =
+        new ObjectMapper()
+            .readTree((String) config.toSupersetPayload().get("extra"))
+            .path("engine_params")
+            .path("connect_args");
+
+    // The trino client refuses a password over plain HTTP without this option.
+    assertEquals("http", connectArgs.path("http_scheme").asText());
+    assertTrue(connectArgs.path("allow_insecure_auth").asBoolean(false));
+  }
+
+  @Test
+  void toSupersetPayload_withHttps_doesNotAllowInsecureAuth() throws Exception {
+    var connectArgs =
+        new ObjectMapper()
+            .readTree((String) trinoConfig("secret").toSupersetPayload().get("extra"))
+            .path("engine_params")
+            .path("connect_args");
+
+    assertEquals("https", connectArgs.path("http_scheme").asText());
+    assertFalse(connectArgs.has("allow_insecure_auth"));
+  }
+
+  @Test
   void toSupersetPayload_withConfig_doesNotSendTopLevelMultiCatalogFlag() throws Exception {
     Map<String, Object> payload = trinoConfig("secret").toSupersetPayload();
 
