@@ -578,14 +578,9 @@ final class SupersetResourceClient {
               + encodeUriPart(catalog)
               + "/"
               + encodeUriPart(schema);
-      Map<String, Object> connectArgs = new LinkedHashMap<>();
-      connectArgs.put("http_scheme", httpScheme);
-      connectArgs.put("verify", verifyTls);
-      if ("http".equals(httpScheme)) {
-        // From trino 0.340.0 on, the client sends no password over plain HTTP unless this option
-        // is set. With http, the deployment encrypts the connection below HTTP (Linkerd mTLS).
-        connectArgs.put("allow_insecure_auth", true);
-      }
+      // No allow_insecure_auth: Trino accepts a password only over HTTPS, and trino clients
+      // before 0.340.0 refuse the unknown argument.
+      Map<String, Object> connectArgs = Map.of("http_scheme", httpScheme, "verify", verifyTls);
       String extra;
       try {
         extra =

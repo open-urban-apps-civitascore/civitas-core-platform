@@ -989,7 +989,7 @@ class SupersetResourceClientTest {
   }
 
   @Test
-  void toSupersetPayload_withHttp_allowsPasswordOverHttp() throws Exception {
+  void toSupersetPayload_withHttp_sendsNoAllowInsecureAuth() throws Exception {
     SupersetResourceClient.TrinoDatabaseConfig config =
         new SupersetResourceClient.TrinoDatabaseConfig(
             "CORE",
@@ -1007,9 +1007,9 @@ class SupersetResourceClientTest {
             .path("engine_params")
             .path("connect_args");
 
-    // The trino client refuses a password over plain HTTP without this option.
+    // Trino accepts no password over HTTP, and trino clients before 0.340.0 refuse the argument.
     assertEquals("http", connectArgs.path("http_scheme").asText());
-    assertTrue(connectArgs.path("allow_insecure_auth").asBoolean(false));
+    assertFalse(connectArgs.has("allow_insecure_auth"));
   }
 
   @Test
