@@ -1,0 +1,56 @@
+meta {
+  name: 6a. Add the table to the POSTGIS Data storage
+  type: http
+  seq: 13
+}
+
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{pgDataSetId}}
+  dataSinkId: {{pgDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "Geodaten-Speicher",
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": [
+        {
+          "name": "saga_geo_observations",
+          "element": "{{pgTargetModelUrn}}"
+        }
+      ]
+    }
+  }
+}
+
+script:post-response {
+  const tables = res.body && res.body.configuration ? res.body.configuration.tables : [];
+  const table = tables.find(t => t.name === 'saga_geo_observations');
+  if (table) {
+    bru.setVar('pgTableId', table.id);
+  }
+}
+
+tests {
+  test("Table added", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Table waits for the release", function() {
+    const table = res.body.configuration.tables.find(t => t.name === 'saga_geo_observations');
+    expect(table.status).to.equal('CONFIGURED');
+  });
+}
+
+docs {
+  Adds the table `saga_geo_observations` with its Data structure version to the configuration of the POSTGIS Data storage. The release creates it in the PostGIS schema of the Dataset. A sink node selects it by its id.
+
+  **Post-condition:** Save `pgTableId`.
+}

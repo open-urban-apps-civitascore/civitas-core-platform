@@ -12,10 +12,14 @@ import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
+import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
@@ -935,6 +939,61 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       dataSource.setDataStructureVersion(
           dataStructureVersionRepository.findById(versionId1).orElseThrow());
       dataSourceRepository.save(dataSource);
+
+      ResponseEntity<String> response = delete(versionId1);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getBody()).contains("RESOURCE_IN_USE");
+      assertThat(dataStructureVersionRepository.existsById(versionId1)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Should return 409 RESOURCE_IN_USE and keep the version a table uses")
+    void shouldRefuseAVersionATableUses() {
+      DataSink storage =
+          portalData.dataSink(
+              portalData.dataSet(), null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+      portalData.table(
+          storage,
+          "readings",
+          dataStructureVersionRepository.findById(versionId1).orElseThrow().getModelUrn());
+
+      ResponseEntity<String> response = delete(versionId1);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+      assertThat(response.getBody()).contains("RESOURCE_IN_USE");
+      assertThat(dataStructureVersionRepository.existsById(versionId1)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Should return 409 RESOURCE_IN_USE and keep the version a sink node writes")
+    void shouldRefuseAVersionASinkNodeWrites() {
+      DataSet dataSet = portalData.dataSet();
+      DataSink storage =
+          portalData.attachSinkConfiguration(portalData.dataSink(dataSet, null), Map.of());
+      Pipeline pipeline = portalData.pipeline(dataSet);
+      portalData.attachPipelineDefinition(
+          pipeline,
+          Map.of(
+              "nodes",
+              List.of(
+                  Map.of(
+                      "id",
+                      "sink-1",
+                      "kind",
+                      "sink",
+                      "sinkRef",
+                      storage.getConfigurationLogicalUrn() + ":latest",
+                      "port",
+                      "Things",
+                      "element",
+                      dataStructureVersionRepository
+                          .findById(versionId1)
+                          .orElseThrow()
+                          .getModelUrn())),
+              "edges",
+              List.of()),
+          null);
 
       ResponseEntity<String> response = delete(versionId1);
 
@@ -2103,9 +2162,15 @@ class DataStructureVersionControllerIntegrationTest extends BaseKeycloakIntegrat
       String grouping = UrnParser.withArtifactType(copy.getModelUrn(), "datastructure");
       assertThat(modelRegistryGateway.dependencyUrns(grouping)).contains(copy.getModelUrn());
       DataSet dataSet = portalData.dataSet();
+      DataSinkTableInputDTO table = new DataSinkTableInputDTO();
+      table.setName("copied_readings");
+      table.setElement(copy.getModelUrn());
+      DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
+      configuration.getTables().add(table);
       DataSinkInputDTO input = new DataSinkInputDTO();
+      input.setName("Geodaten-Speicher");
       input.setDataSinkType(DataSinkType.POSTGIS);
-      input.setConfiguration(Map.of("tableName", "copied_readings", "element", copy.getModelUrn()));
+      input.setConfiguration(configuration);
       HttpHeaders sinkHeaders = createAuthHeaders();
       sinkHeaders.set(AllowedScopesFilter.HEADER_NAME, "*");
       ResponseEntity<String> created =

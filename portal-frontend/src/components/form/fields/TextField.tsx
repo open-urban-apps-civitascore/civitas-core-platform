@@ -14,8 +14,10 @@ interface TextFieldProps<T extends FieldValues> extends InputPropsWithoutForm {
   form: UseFormReturn<T>
   name: Path<T>
   placeholder?: string
+  shouldShowPlaceholderWhenDisabled?: boolean
   label: string
   hint?: string
+  isHintBelowInput?: boolean
   // eslint-disable-next-line react/boolean-prop-naming
   required?: boolean
   formItemProps?: DetailedHTMLProps<HTMLAttributes<HTMLDivElement>, HTMLDivElement>
@@ -34,8 +36,10 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
     form,
     name,
     placeholder,
+    shouldShowPlaceholderWhenDisabled = false,
     label,
     hint,
+    isHintBelowInput = false,
     required = false,
     formItemProps,
     disabled,
@@ -76,7 +80,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
               formItemProps?.className,
             )}
           >
-            {isHintShown ? (
+            {isHintShown && !isHintBelowInput ? (
               <div>
                 {renderFormLabel(isFieldErrorHidden)}
                 <FormDescription data-testid={`${name}Hint`} className="mt-1">
@@ -95,7 +99,7 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
                   inputMode={inputMode}
                   autoComplete={autoComplete ?? (type === 'password' ? 'new-password' : undefined)}
                   className={cn(DISABLED_INPUT_CLASS_NAME, inputClassName)}
-                  placeholder={disabled ? undefined : placeholder}
+                  placeholder={disabled && !shouldShowPlaceholderWhenDisabled ? undefined : placeholder}
                   maxLength={maxLength}
                   {...field}
                   onChange={event => {
@@ -122,6 +126,11 @@ export const TextField = <T extends FieldValues>(props: TextFieldProps<T>) => {
                     <FormMessage data-testid={`${name}ManualFormMessage`} className="mt-2">
                       {manualError}
                     </FormMessage>
+                  )}
+                  {isHintShown && isHintBelowInput && (
+                    <FormDescription data-testid={`${name}Hint`} className="mt-2">
+                      {hint}
+                    </FormDescription>
                   )}
                 </div>
                 {hasCharacterCount && maxLength && !disabled && (

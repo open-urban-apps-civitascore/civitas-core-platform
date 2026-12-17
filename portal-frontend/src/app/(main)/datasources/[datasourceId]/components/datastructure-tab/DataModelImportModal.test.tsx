@@ -178,6 +178,18 @@ describe('DataModelImportModal', () => {
     expect(mockOnOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it('shows no back arrow by default', () => {
+    render(<DataModelImportModal {...defaultProps} />)
+    expect(screen.queryByRole('button', { name: 'actions.back' })).not.toBeInTheDocument()
+  })
+
+  it('closes from the back arrow when it is shown', () => {
+    render(<DataModelImportModal {...defaultProps} isBackShown />)
+    fireEvent.click(screen.getByRole('button', { name: 'actions.back' }))
+
+    expect(mockOnOpenChange).toHaveBeenCalledWith(false)
+  })
+
   it('disables confirm button when isUpdating', () => {
     render(<DataModelImportModal {...defaultProps} isUpdating={true} />)
     expect(screen.getByTestId('confirmButton')).toBeDisabled()

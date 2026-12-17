@@ -2,13 +2,13 @@ package de.civitascore.portal.service;
 
 import de.civitascore.portal.mapper.LayerMapper;
 import de.civitascore.portal.model.entity.DataSet;
-import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.input.LayerInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
-import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.StyleRepository;
 import de.civitascore.portal.util.InvalidInputException;
@@ -25,7 +25,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Service for managing {@link Layer} entities nested under a parent {@link DataSet}. Handles
- * dataset-scoped access and relationship resolution for DataSink, default Style, and alternative
+ * dataset-scoped access and relationship resolution for the table, default Style, and alternative
  * Styles.
  */
 @Slf4j
@@ -35,21 +35,21 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
   private final LayerRepository layerRepository;
   private final LayerMapper layerMapper;
   private final DataSetRepository dataSetRepository;
-  private final DataSinkRepository dataSinkRepository;
+  private final DataSinkTableRepository dataSinkTableRepository;
   private final StyleRepository styleRepository;
 
   public LayerService(
       LayerRepository layerRepository,
       LayerMapper layerMapper,
       DataSetRepository dataSetRepository,
-      DataSinkRepository dataSinkRepository,
+      DataSinkTableRepository dataSinkTableRepository,
       StyleRepository styleRepository,
       DataSetMutationGuard dataSetMutationGuard) {
     super(dataSetMutationGuard);
     this.layerRepository = layerRepository;
     this.layerMapper = layerMapper;
     this.dataSetRepository = dataSetRepository;
-    this.dataSinkRepository = dataSinkRepository;
+    this.dataSinkTableRepository = dataSinkTableRepository;
     this.styleRepository = styleRepository;
   }
 
@@ -118,12 +118,13 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
   }
 
   /**
-   * Resolves the parent dataset, DataSink, default Style, and alternative Styles from the input
+   * Resolves the parent dataset, the table, default Style, and alternative Styles from the input
    * DTO, and links the Layer to the dataset's API that publishes Layers.
    *
-   * @throws ResourceNotFoundException if the dataset, an active DataSink, or any referenced Style
-   *     is not found
-   * @throws InvalidInputException if the dataset has no API that publishes Layers
+   * @throws ResourceNotFoundException if the dataset, a table of the dataset, or any referenced
+   *     Style is not found
+   * @throws InvalidInputException if the table is scheduled for deletion, or the dataset has no API
+   *     that publishes Layers
    */
   @Override
   protected Layer postConvertToEntity(Layer entity, LayerInputDTO input) {
@@ -136,17 +137,20 @@ public class LayerService extends DataSetOwnedService<Layer, LayerInputDTO> {
                   DataSet.class.getSimpleName(), input.getDataSetId());
             });
 
-    DataSink dataSink =
-        Optional.ofNullable(input.getDataSinkId())
-            .flatMap(dataSinkRepository::findById)
-            .filter(DataSink::isActive)
+    DataSinkTable table =
+        Optional.ofNullable(input.getTableId())
+            .flatMap(dataSinkTableRepository::findById)
+            .filter(found -> entity.getDataSet().getId().equals(found.getDataSet().getId()))
             .orElseThrow(() ->
                 new ResourceNotFoundException(
-                    DataSink.class.getSimpleName(), input.getDataSinkId()));
-    if (!entity.getDataSet().getId().equals(dataSink.getDataSet().getId())) {
-      throw new ResourceNotFoundException(DataSink.class.getSimpleName(), input.getDataSinkId());
+                    DataSinkTable.class.getSimpleName(), input.getTableId()));
+    if (!table.isActive() || !table.getDataSink().isActive()) {
+      throw new InvalidInputException(
+          getEntityName(),
+          "tableId",
+          "Table '%s' is scheduled for deletion at the next release".formatted(table.getName()));
     }
-    entity.setDataSink(dataSink);
+    entity.setTable(table);
     entity.setNamedApi(publishingApiOf(entity.getDataSet()));
 
     if (input.getDefaultStyleId() != null) {

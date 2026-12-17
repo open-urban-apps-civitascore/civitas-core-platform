@@ -105,12 +105,6 @@ export interface DataSourceNodeData extends BasePipelineNodeData {
  */
 export interface FrostNodeData extends BasePipelineNodeData {
   entityType: typeof ENTITY_TYPES.Frost
-  entityId?: string
-  /**
-   * Versioned CORE URN of the created DataSink's configuration artifact, stashed after the sink is
-   * saved and emitted as the CORE pipeline node's `sinkRef`. Round-trips via `styles`.
-   */
-  configurationUrn?: string
   /**
    * The write logic the modeller selected. Absent means the node is not configured: the platform
    * must not decide what a Pipeline writes.
@@ -127,33 +121,18 @@ export interface FrostNodeData extends BasePipelineNodeData {
  */
 export interface GeoPersistenceNodeData extends BasePipelineNodeData {
   entityType: typeof ENTITY_TYPES.Persistence
-  entityId?: string
   /**
-   * Versioned CORE URN of the created DataSink's configuration artifact, stashed after the sink is
-   * saved and emitted as the CORE pipeline node's `sinkRef`. Round-trips via `styles`.
+   * Id of the table of the Data storage the node writes into (`''` = none selected). The displayed
+   * table name and its Data structure version are resolved from the Dataset's storage list by this
+   * id; the node writes with the Data structure version of that table.
    */
-  configurationUrn?: string
-  /** Table name for geo data storage */
-  tableName: string
-  /**
-   * "datastructureId/versionId" composite key of the selected data structure version
-   */
-  dataStructureVersionId?: string
-  /** Versioned CORE URN of the selected data structure version */
-  dataStructureUrn?: string
+  tableId: string
 }
 
 export interface NgsiLdNodeData extends BasePipelineNodeData {
   entityType: typeof ENTITY_TYPES.NgsiLd
-  entityId?: string
-  /** Versioned CORE URN of the created DataSink's configuration artifact (emitted as `sinkRef`). */
-  configurationUrn?: string
-  /** "datastructureId/versionId" composite key of the selected data structure version */
-  dataStructureVersionId?: string
-  /** Versioned CORE URN of the selected data structure version (the sink's `element`) */
-  dataStructureUrn?: string
-  /** The `entityType` of the sink configuration. `entityType` is already the node discriminator. */
-  ngsiLdEntityType: string
+  /** Id of the selected entity type of the NGSI-LD Data storage; '' while none is selected. */
+  entityTypeId: string
 }
 
 // ============================================================================

@@ -28,6 +28,7 @@ import type { Messages } from 'next-intl'
 import { type ComponentType, createElement, forwardRef } from 'react'
 
 import type { MessageKeysOf } from '@/i18n/messageKeys'
+import { DATASINK_TYPES, type DataSinkType } from '@/types/datasinks'
 
 import { ControlPanel } from '../_components/inspector/panels/ControlPanel'
 import { CronPanel } from '../_components/inspector/panels/CronPanel'
@@ -39,7 +40,9 @@ import { NgsiLdPanel } from '../_components/inspector/panels/NgsiLdPanel'
 import { emptyMappingConfig } from '../_components/mapping-editor/_types'
 import { DataSourceSublabel } from '../_components/nodes/DataSourceSublabel'
 import { FrostSublabel } from '../_components/nodes/FrostSublabel'
+import { GeoPersistenceSublabel } from '../_components/nodes/GeoPersistenceSublabel'
 import { MappingSublabel } from '../_components/nodes/MappingSublabel'
+import { NgsiLdSublabel } from '../_components/nodes/NgsiLdSublabel'
 import { NODE_CATEGORIES, type NodeCategory } from '../_constants/nodeCategories'
 import {
   type ControlNodeData,
@@ -76,9 +79,8 @@ export interface NodeInspectorPanelProps<D extends PipelineNodeData = PipelineNo
 // ============================================================================
 
 type PaletteItems = Messages['pipelineEditor']['paletteItems']
-type PaletteKey = {
-  [K in keyof PaletteItems & string]: `${K}Desc` extends keyof PaletteItems ? K : never
-}[keyof PaletteItems & string]
+type PaletteKey = keyof PaletteItems & string
+type PaletteDescKey = Extract<PaletteKey, `${string}Desc`>
 
 export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> {
   /** Unique node type id (matches PIPELINE_NODE_TYPES). */
@@ -96,11 +98,19 @@ export interface PipelineNodeDef<D extends PipelineNodeData = PipelineNodeData> 
    * i18n key suffix used to resolve labels/descriptions. The registry stores keys only;
    * components translate. Defaults are derived from existing locale namespaces:
    *  - palette label:        `paletteItems.{paletteKey}`
-   *  - palette description:  `paletteItems.{paletteKey}Desc`
+   *  - palette description:  `paletteItems.{paletteDescKey}`
    *  - inspector type label: `nodeTypes.{inspectorKey}`
    */
   paletteKey: PaletteKey
+  /** The palette description of a node without a Data storage; a sink node shows its storage type. */
+  paletteDescKey?: PaletteDescKey
   inspectorKey: MessageKeysOf<Messages['pipelineEditor']['nodeTypes']>
+  /**
+   * The Data storage type this node writes into, for the three sink nodes. The node refers to the
+   * Dataset's storage of this type; the palette offers the node only while an active storage of the
+   * type exists, and the node name is the storage's name.
+   */
+  dataSinkType?: DataSinkType
   /** When true, only one instance per pipeline is allowed. */
   singleUse?: boolean
   /** Platform feature the palette needs to offer this node */
@@ -144,6 +154,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: FilledCircle,
     shape: 'controlStart',
     paletteKey: 'flowStart',
+    paletteDescKey: 'flowStartDesc',
     inspectorKey: 'start',
     singleUse: true,
     handles: { left: false, right: true },
@@ -167,6 +178,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Circle,
     shape: 'controlEnd',
     paletteKey: 'flowEnd',
+    paletteDescKey: 'flowEndDesc',
     inspectorKey: 'end',
     handles: { left: true, right: false },
     createDefaultData: (): ControlNodeData => ({
@@ -188,6 +200,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     category: NODE_CATEGORIES.SOURCES,
     icon: Radio,
     paletteKey: 'dataSource',
+    paletteDescKey: 'dataSourceDesc',
     inspectorKey: 'dataSource',
     handles: { left: true, right: true },
     createDefaultData: (): DataSourceNodeData => ({
@@ -207,6 +220,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     category: NODE_CATEGORIES.TRIGGER,
     icon: Clock,
     paletteKey: 'cron',
+    paletteDescKey: 'cronDesc',
     inspectorKey: 'cronTrigger',
     handles: { left: true, right: true },
     createDefaultData: (): CronNodeData => ({
@@ -225,6 +239,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Database,
     paletteKey: 'frostServer',
     inspectorKey: 'frostStorage',
+    dataSinkType: DATASINK_TYPES.FROST,
     handles: { left: true, right: true },
     createDefaultData: (): FrostNodeData => ({
       label: 'Sensor Data storage',
@@ -247,16 +262,17 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Database,
     paletteKey: 'geoPersistence',
     inspectorKey: 'geoPersistence',
+    dataSinkType: DATASINK_TYPES.POSTGIS,
     handles: { left: true, right: true },
     createDefaultData: (): GeoPersistenceNodeData => ({
       label: 'Geospatial Data storage',
       configured: false,
       entityType: ENTITY_TYPES.Persistence,
-      tableName: '',
+      tableId: '',
     }),
     isData: (data): data is GeoPersistenceNodeData =>
       'entityType' in data && (data as GeoPersistenceNodeData).entityType === ENTITY_TYPES.Persistence,
-    getSublabel: data => (data as GeoPersistenceNodeData).tableName || undefined,
+    SublabelComponent: GeoPersistenceSublabel,
     InspectorPanel: GeoPersistencePanel,
   },
 
@@ -267,17 +283,18 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     icon: Network,
     paletteKey: 'ngsiLd',
     inspectorKey: 'ngsiLd',
+    dataSinkType: DATASINK_TYPES.NGSI_LD,
     requiresFeature: 'ngsiLd',
     handles: { left: true, right: true },
     createDefaultData: (): NgsiLdNodeData => ({
       label: 'NGSI-LD Storage',
       configured: false,
       entityType: ENTITY_TYPES.NgsiLd,
-      ngsiLdEntityType: '',
+      entityTypeId: '',
     }),
     isData: (data): data is NgsiLdNodeData =>
       'entityType' in data && (data as NgsiLdNodeData).entityType === ENTITY_TYPES.NgsiLd,
-    getSublabel: data => (data as NgsiLdNodeData).ngsiLdEntityType || undefined,
+    SublabelComponent: NgsiLdSublabel,
     InspectorPanel: NgsiLdPanel,
   },
 
@@ -287,6 +304,7 @@ export const PIPELINE_NODE_DEFS: PipelineNodeDef[] = [
     category: NODE_CATEGORIES.TRANSFORMATION,
     icon: Workflow,
     paletteKey: 'mapping',
+    paletteDescKey: 'mappingDesc',
     inspectorKey: 'mapping',
     hasEditableLabel: true,
     handles: { left: true, right: true },

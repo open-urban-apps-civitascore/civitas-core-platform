@@ -67,6 +67,7 @@ class ProblemExamples {
     UUID id = UUID.fromString(EXAMPLE_ID);
     return new UnconfirmedRemoval(
         List.of(new RemovedDataSink(id, DataSinkType.POSTGIS, true)),
+        List.of(),
         List.of(new RemovedLayer(id, "roads", "Roads")),
         List.of(new RemovedApi(id, "roads", "Roads", ApiStandard.OWS)));
   }

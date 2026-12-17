@@ -6,15 +6,13 @@ import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
-import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.base.BaseEntity;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -45,24 +43,18 @@ class DataSinkRemovalPlanSharedCasesTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("cases")
   void compute_sharedCase_removesWhatTheFrontendShows(String name, JsonNode removalCase) {
-    Map<String, Pipeline> pipelines = new HashMap<>();
-    List<DataSink> sinks = list(removalCase.get("dataSinks"), node -> sink(node, pipelines));
+    List<DataSink> sinks =
+        list(removalCase.get("dataSinks"), DataSinkRemovalPlanSharedCasesTest::sink);
     List<NamedApi> apis = list(removalCase.get("apis"), DataSinkRemovalPlanSharedCasesTest::api);
     List<Layer> layers = list(removalCase.get("layers"), node -> layer(node, sinks, apis));
-    JsonNode request = removalCase.get("request");
-    DataSinkRemovalRequest removal =
-        new DataSinkRemovalRequest(
-            Set.copyOf(
-                list(
-                    request.get("removedLinks"),
-                    link ->
-                        new PipelineDataSinkLink(
-                            id(link.get("pipelineId")), id(link.get("dataSinkId"))))),
-            Set.copyOf(
-                list(request.get("deletedDataSinkIds"), DataSinkRemovalPlanSharedCasesTest::id)));
+    Set<UUID> deleted =
+        Set.copyOf(
+            list(
+                removalCase.get("request").get("deletedDataSinkIds"),
+                DataSinkRemovalPlanSharedCasesTest::id));
 
     DataSinkRemovalPlan plan =
-        DataSinkRemovalPlan.compute(new DataSet(), sinks, layers, apis, removal);
+        DataSinkRemovalPlan.compute(new DataSet(), sinks, layers, apis, deleted);
 
     JsonNode expected = removalCase.get("expected");
     assertThat(ids(plan.deactivatedDataSinks()))
@@ -74,22 +66,12 @@ class DataSinkRemovalPlanSharedCasesTest {
     assertThat(plan.deletesStoredData()).isEqualTo(expected.get("deletesStoredData").asBoolean());
   }
 
-  private static DataSink sink(JsonNode node, Map<String, Pipeline> pipelines) {
+  private static DataSink sink(JsonNode node) {
     DataSink sink = new DataSink();
     sink.setId(id(node.get("id")));
     sink.setDataSinkType(DataSinkType.valueOf(node.get("type").asString()));
     sink.setProvisioned(node.get("provisioned").asBoolean());
-    for (JsonNode pipelineId : node.get("pipelineIds")) {
-      sink.getPipelines()
-          .add(pipelines.computeIfAbsent(pipelineId.asString(), label -> pipeline(pipelineId)));
-    }
     return sink;
-  }
-
-  private static Pipeline pipeline(JsonNode label) {
-    Pipeline pipeline = new Pipeline();
-    pipeline.setId(id(label));
-    return pipeline;
   }
 
   private static NamedApi api(JsonNode node) {
@@ -102,10 +84,22 @@ class DataSinkRemovalPlanSharedCasesTest {
   private static Layer layer(JsonNode node, List<DataSink> sinks, List<NamedApi> apis) {
     Layer layer = new Layer();
     layer.setId(id(node.get("id")));
-    layer.setDataSink(byId(sinks, id(node.get("dataSinkId"))));
+    layer.setTable(tableOf(byId(sinks, id(node.get("dataSinkId")))));
     JsonNode namedApiId = node.get("namedApiId");
     layer.setNamedApi(namedApiId.isNull() ? null : byId(apis, id(namedApiId)));
     return layer;
+  }
+
+  /** The cases name the Data storage of a Layer; the Layer refers to it through a table. */
+  private static DataSinkTable tableOf(DataSink sink) {
+    if (sink.getTables().isEmpty()) {
+      DataSinkTable table = new DataSinkTable();
+      table.setId(UUID.randomUUID());
+      table.setDataSink(sink);
+      table.setName("table");
+      sink.getTables().add(table);
+    }
+    return sink.getTables().iterator().next();
   }
 
   private static <T extends BaseEntity> T byId(List<T> entities, UUID id) {

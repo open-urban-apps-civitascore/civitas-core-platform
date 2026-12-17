@@ -10,6 +10,8 @@ import type { Messages } from 'next-intl'
 
 import { CONNECTOR_TYPES } from '@/const/connectors'
 import type { MessageKeysOf } from '@/i18n/messageKeys'
+import { type DataSink, DATASINK_TYPES } from '@/types/datasinks'
+import { activeEntityTypesOf, activeTablesOf, dataSinkOfType, isActiveDataSink } from '@/utils/dataStorages'
 
 import { isFormAccepted, NODE_FLOW_DECLARATIONS, type NodeFlowDeclaration } from '../_config/nodeFlow'
 import type { FrostSinkPort } from '../_constants/frostPorts'
@@ -33,14 +35,6 @@ import {
   isNgsiLdNodeData,
 } from '../_types/nodes'
 import { type Pipeline, PIPELINE_NODE_TYPES, type PipelineNode } from '../_types/pipeline'
-import { normalizeTableName, type TableNameOwners } from './dataSinkNameService'
-import {
-  conflictingNgsiLdUsage,
-  isNgsiLdCoreTerm,
-  isValidNgsiLdEntityType,
-  type NgsiLdEntityTypeUsage,
-  type NgsiLdEntityTypeUsages,
-} from './ngsiLdService'
 
 // ============================================================================
 // NiFi Cron Validation
@@ -155,10 +149,8 @@ interface ValidationRule {
  *
  */
 export interface PipelineValidationContext {
-  /** Table names used outside this pipeline, mapped to the pipeline using them (see dataSinkNameService). */
-  tableNameOwners?: TableNameOwners
-  /** NGSI-LD entity types used outside this pipeline, mapped to their uses (see ngsiLdService). */
-  ngsiLdEntityTypeUsages?: NgsiLdEntityTypeUsages
+  /** The Dataset's Data storages, used to check that each sink node references an available one. */
+  dataSinks?: DataSink[]
   /** API call ids of each HTTP data source, by data source id. A missing entry is not checked. */
   apiCallIdsByDatasourceId?: ReadonlyMap<string, readonly string[]>
   /** Name of a node as the UI shows it, in the UI language. */
@@ -372,75 +364,46 @@ const validateOrphanNodes: ValidationRule = {
   },
 }
 
-const validateUniqueGeoPersistenceTableNames: ValidationRule = {
-  id: 'unique-geo-persistence-table-names',
-  name: 'Unique Geo Persistence Table Names',
-  description: 'A geo persistence table name may be used only once per dataset',
+/**
+ * A sink node must reference an available Data storage of its type, and a PostGIS node an available
+ * table of it. The Dataset owns one storage per type; a node resolves to that storage through its
+ * type. This client rule is the only check — the backend does not validate sink references on save.
+ */
+const validateSinkNodeReferences: ValidationRule = {
+  id: 'sink-node-references',
+  name: 'Sink Node References',
+  description: 'A sink node must reference an available Data storage (and table or entity type)',
   validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
     const errors: PipelineValidationError[] = []
-    const ownersElsewhere = context.tableNameOwners ?? {}
-    const seen = new Set<string>()
+    const dataSinks = context.dataSinks
+    if (!dataSinks) return { errors, warnings: [] }
 
     pipeline.nodes.forEach(node => {
-      if (!isGeoPersistenceNodeData(node.data)) return
-      const tableName = normalizeTableName(node.data.tableName)
-      if (!tableName) return
+      const sinkType = isGeoPersistenceNodeData(node.data)
+        ? DATASINK_TYPES.POSTGIS
+        : isFrostNodeData(node.data)
+          ? DATASINK_TYPES.FROST
+          : isNgsiLdNodeData(node.data)
+            ? DATASINK_TYPES.NGSI_LD
+            : undefined
+      if (!sinkType) return
 
-      const owner = seen.has(tableName) ? pipeline.name : ownersElsewhere[tableName]
-      if (owner) {
-        errors.push(
-          errorAt(node, 'validation.messages.duplicateTableName', {
-            tableName: node.data.tableName.trim(),
-            pipeline: owner,
-          }),
-        )
+      const storage = dataSinkOfType(dataSinks, sinkType)
+      if (!storage || !isActiveDataSink(storage)) {
+        errors.push(errorAt(node, 'validation.messages.dataStorageUnavailable', { label: nodeLabel(node, context) }))
+        return
       }
-      seen.add(tableName)
-    })
 
-    return { errors, warnings: [] }
-  },
-}
-
-const validateNgsiLdSinks: ValidationRule = {
-  id: 'ngsi-ld-sinks',
-  name: 'NGSI-LD Sinks',
-  description: 'NGSI-LD entity types must be valid and use one data structure version per dataset',
-  validate: (pipeline: Pipeline, context: PipelineValidationContext) => {
-    const errors: PipelineValidationError[] = []
-    const usagesElsewhere = context.ngsiLdEntityTypeUsages ?? {}
-    // Entity type → the uses of the nodes already checked in this pipeline
-    const seen: Record<string, NgsiLdEntityTypeUsage[]> = {}
-
-    pipeline.nodes.forEach(node => {
-      if (isNgsiLdNodeData(node.data)) {
-        const { ngsiLdEntityType: entityType } = node.data
-        if (entityType !== '' && !isValidNgsiLdEntityType(entityType)) {
-          errors.push(
-            errorAt(
-              node,
-              isNgsiLdCoreTerm(entityType)
-                ? 'validation.messages.ngsiLdEntityTypeCoreTerm'
-                : 'validation.messages.ngsiLdEntityTypeInvalid',
-              { label: nodeLabel(node, context) },
-            ),
-          )
-        } else if (entityType !== '') {
-          const usages = [...(seen[entityType] ?? []), ...(usagesElsewhere[entityType] ?? [])]
-          const conflict = conflictingNgsiLdUsage(usages, node.data)
-          if (conflict) {
-            errors.push(
-              errorAt(node, 'validation.messages.ngsiLdEntityTypeVersionConflict', {
-                entityType,
-                pipeline: conflict.pipelineName,
-              }),
-            )
-          }
-          const { dataStructureVersionId, dataStructureUrn } = node.data
-          seen[entityType] = [
-            ...(seen[entityType] ?? []),
-            { pipelineName: pipeline.name, dataStructureVersionId, dataStructureUrn },
-          ]
+      if (isGeoPersistenceNodeData(node.data) && node.data.tableId) {
+        const tableId = node.data.tableId
+        if (!activeTablesOf(storage).some(table => table.id === tableId)) {
+          errors.push(errorAt(node, 'validation.messages.tableUnavailable', { label: nodeLabel(node, context) }))
+        }
+      }
+      if (isNgsiLdNodeData(node.data) && node.data.entityTypeId) {
+        const entityTypeId = node.data.entityTypeId
+        if (!activeEntityTypesOf(storage).some(entityType => entityType.id === entityTypeId)) {
+          errors.push(errorAt(node, 'validation.messages.entityTypeUnavailable', { label: nodeLabel(node, context) }))
         }
       }
     })
@@ -1253,8 +1216,7 @@ export const VALIDATION_RULES: ValidationRule[] = [
   validateNodeConfiguration,
   validateCronExpression,
   validateOrphanNodes,
-  validateUniqueGeoPersistenceTableNames,
-  validateNgsiLdSinks,
+  validateSinkNodeReferences,
   validateFlowShape,
   validateEdgeCompatibility,
   validateMappingChainStructure,

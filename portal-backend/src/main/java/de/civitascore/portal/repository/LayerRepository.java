@@ -10,7 +10,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface LayerRepository extends BaseRepository<Layer, UUID> {
 
-  boolean existsByDataSinkId(UUID dataSinkId);
+  boolean existsByTableId(UUID tableId);
+
+  boolean existsByTableDataSinkId(UUID dataSinkId);
 
   boolean existsByDataSetId(UUID dataSetId);
 
@@ -22,8 +24,8 @@ public interface LayerRepository extends BaseRepository<Layer, UUID> {
 
   /**
    * Deletes the dataset's layers, including their {@code layer_alternative_styles} join rows.
-   * Callers holding an initialised {@code layers} collection on the DataSet or DataSink must not
-   * flush it afterwards — its {@code cascade = ALL} would re-insert the rows.
+   * Callers holding an initialised {@code layers} collection on the DataSet or DataSinkTable must
+   * not flush it afterwards — its {@code cascade = ALL} would re-insert the rows.
    */
   int deleteByDataSetId(UUID dataSetId);
 }

@@ -227,6 +227,7 @@ const resolveRecordRoot = (root: SchemaNode, defs: Record<string, SchemaNode>): 
   return { className: selected, definition: mergeDefinition(defs[selected], defs) }
 }
 
+/** The name of the model's root class, or null for a flat root, an enumeration or a broken model. */
 const scalarTypeOf = (node: SchemaNode): FieldType => {
   const type = asString(node.type)
   if (type === 'integer') return 'int'

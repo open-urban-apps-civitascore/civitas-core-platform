@@ -82,14 +82,43 @@ export const MappingNodeSchema = PipelineNodeBaseSchema.extend({
   mappingRef: z.string().optional(),
 })
 
-/** Writes transformed data to a DataSink (e.g. SQL database). */
+/** Writes transformed data into a Data storage of the Dataset. The node refers to the storage by its ':latest' URN and selects what it writes into. */
 export const SinkNodeSchema = PipelineNodeBaseSchema.extend({
   kind: z.literal('sink'),
   /**
-   * CORE URN of the referenced DataSink.
+   * CORE URN of the Data storage (DataSink) the node writes into, in its ':latest' form.
    * @coreRef { type: "urn:core:type:DataSink" }
    */
   sinkRef: z.string().optional(),
+  /** PostGIS storage: identifier of the table of the storage the node writes into. The node writes with the Data structure version of that table. */
+  tableId: z
+    .string()
+    .regex(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    )
+    .optional(),
+  /** FROST storage: the write logic of the node: the data model it expects, the write operation it applies and the references it resolves. There is no default; the Dataset cannot be released while a node has no port. */
+  port: z.enum(['Things', 'Observations', 'Datastream', 'ThingTree']).optional(),
+  /**
+   * FROST storage: versioned CORE URN of the Thing-shaped target structure (optional).
+   * @coreRef { type: "urn:core:type:DataStructure" }
+   */
+  element: z
+    .string()
+    .regex(
+      /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
+      'Must be a versioned CORE DataStructure URN',
+    )
+    .optional(),
+  /** NGSI-LD storage: identifier of the entity type of the storage the node writes. The node writes with the Data structure version of that entity type. */
+  entityTypeId: z
+    .string()
+    .regex(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    )
+    .optional(),
 })
 
 /** Splits one incoming flow record into multiple outgoing records. */

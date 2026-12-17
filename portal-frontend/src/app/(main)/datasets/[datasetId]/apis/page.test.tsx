@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getDataSinks } from '@/app/services/api/datasets/datasinks/serverRequests'
 import { getDataset } from '@/app/services/api/datasets/serverRequests'
 import { Dataset, DATASET_STATUS_TYPES, DatasetStatusTypes } from '@/types/datasets'
-import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES } from '@/types/datasinks'
 import { NamedApi } from '@/types/namedApis'
 
 import ApisPage from './page'
@@ -48,8 +48,12 @@ const makeDataset = (overrides: Partial<Dataset> = {}): Dataset => ({
 const mockDataset = (overrides: Partial<Dataset> = {}) =>
   vi.mocked(getDataset).mockResolvedValue({ data: makeDataset(overrides) } as Awaited<ReturnType<typeof getDataset>>)
 
-const frostSink = { id: 'sink-1', dataSinkType: DATASINK_TYPES.FROST, pipelineIds: ['pipeline-1'] } as DataSink
-const postgisSink = { id: 'sink-2', dataSinkType: DATASINK_TYPES.POSTGIS, pipelineIds: ['pipeline-1'] } as DataSink
+const frostSink = { id: 'sink-1', dataSinkType: DATASINK_TYPES.FROST, status: DATASINK_STATUS.CONFIGURED } as DataSink
+const postgisSink = {
+  id: 'sink-2',
+  dataSinkType: DATASINK_TYPES.POSTGIS,
+  status: DATASINK_STATUS.CONFIGURED,
+} as DataSink
 
 const mockDataSinks = (dataSinks: DataSink[]) =>
   vi.mocked(getDataSinks).mockResolvedValue({ data: dataSinks } as Awaited<ReturnType<typeof getDataSinks>>)
@@ -115,14 +119,28 @@ describe('ApisPage', () => {
   })
 
   describe('data sink guard', () => {
-    it('redirects to the dataset when no FROST sink of a pipeline exists for a SensorThings api', async () => {
-      mockDataSinks([postgisSink, { ...frostSink, pipelineIds: [] }])
+    it('redirects to the dataset when no FROST storage exists for a SensorThings api', async () => {
+      mockDataSinks([postgisSink])
 
       await expect(openPage('sensorthings')).rejects.toThrow(REDIRECT)
       expect(redirect).toHaveBeenCalledWith(`/datasets/${DATASET_ID}`)
     })
 
-    it('redirects to the dataset when no POSTGIS sink exists for an OWS api', async () => {
+    it('redirects to the dataset when the FROST storage is scheduled for deletion', async () => {
+      mockDataSinks([postgisSink, { ...frostSink, status: DATASINK_STATUS.SCHEDULED_FOR_DELETION }])
+
+      await expect(openPage('sensorthings')).rejects.toThrow(REDIRECT)
+      expect(redirect).toHaveBeenCalledWith(`/datasets/${DATASET_ID}`)
+    })
+
+    it('renders the SensorThings create form for a FROST storage even without a pipeline', async () => {
+      mockDataSinks([{ ...frostSink, pipelineIds: [] } as DataSink])
+
+      await expect(openPage('sensorthings')).resolves.toBeTruthy()
+      expect(redirect).not.toHaveBeenCalled()
+    })
+
+    it('redirects to the dataset when no POSTGIS storage exists for an OWS api', async () => {
       mockDataSinks([frostSink])
 
       await expect(openPage('ows')).rejects.toThrow(REDIRECT)

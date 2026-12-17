@@ -17,9 +17,9 @@ params:path {
 body:json {
   {
     "name": "HTTP Saga Pipeline invalid",
-    "description": "Reads the API call invalid into the FROST Data sink",
+    "description": "Reads the API call invalid into the FROST Data storage",
     "dataSourceIds": ["{{httpSagaDataSourceId}}"],
-    "dataSinkIds": ["{{httpSagaInvalidSinkId}}"],
+    "dataSinkIds": ["{{httpSagaFrostSinkId}}"],
     "model": {
       "nodes": [
         { "id": "start", "kind": "start", "label": "Start" },
@@ -35,7 +35,8 @@ body:json {
           "id": "sink",
           "kind": "sink",
           "label": "Sensor Data Storage",
-          "sinkRef": "{{httpSagaInvalidSinkConfigurationUrn}}"
+          "sinkRef": "{{httpSagaFrostSinkLatestUrn}}",
+          "port": "ThingTree"
         },
         { "id": "end", "kind": "end", "label": "End" }
       ],

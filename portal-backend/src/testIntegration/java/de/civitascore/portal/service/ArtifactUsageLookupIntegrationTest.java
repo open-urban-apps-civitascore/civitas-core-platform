@@ -5,11 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -18,6 +20,7 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
@@ -56,6 +59,7 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DataSinkTableRepository dataSinkTableRepository;
   @Autowired private DataSourceRepository dataSourceRepository;
   @Autowired private DataStructureRepository dataStructureRepository;
   @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
@@ -263,8 +267,7 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
     void sinkOfDraftDataSet_isNotReleased() {
       DataStructureVersion version = releasedVersion("Reading");
       DataSet dataSet = portalData.dataSet();
-      DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
-      portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
+      tableOf(dataSet, version, false);
 
       ArtifactUsage usage = usageOf(version);
 
@@ -277,8 +280,7 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
     void sinkOfAvailableDataSet_isReleased() {
       DataStructureVersion version = releasedVersion("Reading");
       DataSet dataSet = portalData.dataSet();
-      DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
-      portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
+      tableOf(dataSet, version, false);
       withStatus(dataSet, DataSetStatus.AVAILABLE);
 
       ArtifactUsage usage = usageOf(version);
@@ -289,16 +291,11 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
     }
 
     @Test
-    @DisplayName("a provisioned sink of a DRAFT dataset uses a version as released work")
+    @DisplayName("a provisioned table of a DRAFT dataset uses a version as released work")
     void provisionedSinkOfDraftDataSet_isReleased() {
       DataStructureVersion version = releasedVersion("Reading");
       DataSet dataSet = portalData.dataSet();
-      DataSink sink =
-          portalData.dataSink(
-              dataSet,
-              portalData.pipeline(dataSet),
-              provisioned -> provisioned.setProvisioned(true));
-      portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
+      tableOf(dataSet, version, true);
 
       ArtifactUsage usage = usageOf(version);
 
@@ -552,8 +549,7 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
     void sinkOfUnreleasingDataSet_isReleased() {
       DataStructureVersion version = releasedVersion("Reading");
       DataSet dataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.AVAILABLE));
-      DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
-      portalData.attachSinkConfiguration(sink, Map.of("element", version.getModelUrn()));
+      tableOf(dataSet, version, false);
       unreleasing(dataSet);
 
       assertThat(usageOf(version).releasedReferrers())
@@ -623,5 +619,17 @@ class ArtifactUsageLookupIntegrationTest extends BaseKeycloakIntegrationTest {
 
   private String field(String body, String name) {
     return new ObjectMapper().readTree(body).get(name).asText();
+  }
+
+  /** A POSTGIS storage of the dataset with one table of the version. */
+  private void tableOf(DataSet dataSet, DataStructureVersion version, boolean provisioned) {
+    DataSink sink =
+        portalData.dataSink(
+            dataSet, portalData.pipeline(dataSet), s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    DataSinkTable table = portalData.table(sink, "readings", version.getModelUrn());
+    if (provisioned) {
+      table.setProvisioned(true);
+      dataSinkTableRepository.save(table);
+    }
   }
 }

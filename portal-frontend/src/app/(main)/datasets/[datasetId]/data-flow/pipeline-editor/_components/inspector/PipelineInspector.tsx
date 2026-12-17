@@ -10,20 +10,24 @@
  *
  */
 
-import { Link, Lock } from 'lucide-react'
+import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 
+import { DataStorageModal } from '@/app/(main)/datasets/[datasetId]/components/data-storage/DataStorageModal'
 import { InspectorShell } from '@/components/node-editor/inspector/InspectorShell'
+import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
+import { useFocusReturn } from '@/hooks/use-focus-return'
+import { isActiveDataSink } from '@/utils/dataStorages'
 
-import { getNodeDefForData } from '../../_config/nodeRegistry'
+import { getNodeDef, getNodeDefForData } from '../../_config/nodeRegistry'
 import { LAYOUT_DIMENSIONS } from '../../_constants/pipelineStyles'
 import { useActivePipeline } from '../../_hooks/use-active-pipeline'
+import { useDatasetStorages } from '../../_hooks/use-dataset-storages'
 import { useNodeName } from '../../_hooks/use-node-name'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 import type { PipelineNodeData } from '../../_types/nodes'
 import { InspectorHeader } from './components/InspectorHeader'
-import { InspectorNotice } from './components/InspectorNotice'
 import { ValidationPanel } from './validation'
 
 // ============================================================================
@@ -41,29 +45,27 @@ interface PipelineInspectorProps {
 export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className = '' }) => {
   const t = useTranslations('pipelineEditor')
   const nodeNameOf = useNodeName()
-  const {
-    pipeline,
-    selectedNode,
-    selectedEdge,
-    updateNode,
-    shouldShowValidationPanel,
-    validationResult,
-    getSinkLockReason,
-  } = useActivePipeline()
+  const { pipeline, selectedNode, selectedEdge, updateNode, shouldShowValidationPanel, validationResult } =
+    useActivePipeline()
   const { isReadOnly } = useReadOnly()
+  const { datasetId } = useParams<{ datasetId: string }>()
+  const { canEditDataStorages, canReadDatastructures } = useDatasetPermissionsById(datasetId)
+  const { dataSinkOfNode } = useDatasetStorages()
+  const [isStorageModalOpen, setIsStorageModalOpen] = useState(false)
+  const { returnFocusRef: storageMenuTriggerRef, handleCloseAutoFocus } = useFocusReturn()
 
-  const lockReason = selectedNode ? getSinkLockReason(selectedNode) : null
-  // An inUseByLayer sink stays editable; only its data structure is frozen, handled in its panel.
-  const isProvisioned = lockReason === 'provisioned'
+  const selectedStorage = selectedNode ? dataSinkOfNode(selectedNode) : undefined
+  const canEditSelectedStorage =
+    !!selectedStorage && isActiveDataSink(selectedStorage) && canEditDataStorages && !isReadOnly
 
   const handleNodeUpdate = useCallback(
     (data: Partial<PipelineNodeData>) => {
-      if (isReadOnly || isProvisioned) return
+      if (isReadOnly) return
       if (selectedNode) {
         updateNode(selectedNode.id, data)
       }
     },
-    [isReadOnly, isProvisioned, selectedNode, updateNode],
+    [isReadOnly, selectedNode, updateNode],
   )
 
   const nodeName = (nodeId: string): string => {
@@ -81,28 +83,9 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className 
     if (!def) return null
 
     const { InspectorPanel, isPanelReadonly } = def
-    const isLocked = !isPanelReadonly && (isReadOnly || isProvisioned)
+    const isLocked = !isPanelReadonly && isReadOnly
 
-    return (
-      <>
-        {lockReason === 'provisioned' && !isReadOnly && (
-          <InspectorNotice
-            icon={Lock}
-            variant="card"
-            title={t('sink.locked.provisioned.title')}
-            description={t('sink.locked.provisioned.description')}
-          />
-        )}
-        {lockReason && lockReason !== 'provisioned' && (
-          <InspectorNotice
-            icon={Link}
-            title={t(`sink.locked.${lockReason}.title`)}
-            tooltip={t(`sink.locked.${lockReason}.tooltip`)}
-          />
-        )}
-        <InspectorPanel data={selectedNode.data} onUpdate={handleNodeUpdate} isLocked={isLocked} />
-      </>
-    )
+    return <InspectorPanel data={selectedNode.data} onUpdate={handleNodeUpdate} isLocked={isLocked} />
   }
 
   const shellWidthProps = {
@@ -129,12 +112,27 @@ export const PipelineInspector: React.FC<PipelineInspectorProps> = ({ className 
           <InspectorHeader
             nodeType={selectedNode.type}
             label={nodeNameOf(selectedNode)}
-            isConfigured={selectedNode.data.configured as boolean}
+            description={selectedStorage?.description}
+            isConfigured={
+              getNodeDef(selectedNode.type)?.dataSinkType ? undefined : (selectedNode.data.configured as boolean)
+            }
+            onEditDataStorage={canEditSelectedStorage ? () => setIsStorageModalOpen(true) : undefined}
+            menuTriggerRef={storageMenuTriggerRef}
           />
         }
         {...shellWidthProps}
       >
         {renderNodePanel()}
+        {isStorageModalOpen && selectedStorage && (
+          <DataStorageModal
+            datasetId={datasetId}
+            dataSinkType={selectedStorage.dataSinkType}
+            dataSink={selectedStorage}
+            canPickDataStructures={canReadDatastructures}
+            onClose={() => setIsStorageModalOpen(false)}
+            onCloseAutoFocus={handleCloseAutoFocus}
+          />
+        )}
       </InspectorShell>
     )
   }

@@ -80,6 +80,7 @@ const scopedFlagsDenied = {
   canEditPipeline: false,
   canCreatePipeline: false,
   canDeletePipeline: false,
+  canEditDataStorages: false,
 }
 
 describe('useDatasetPermissions', () => {
@@ -313,6 +314,28 @@ describe('useDatasetPermissions', () => {
       dataSetStatus => {
         mockTenantPermissions(API_EDIT_PERMISSIONS)
         expect(renderPermissions({ dataSetStatus }).canEditApis).toBe(false)
+      },
+    )
+  })
+
+  describe('canEditDataStorages', () => {
+    const STORAGE_EDIT_PERMISSIONS: PermissionName[] = [PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_UPDATE]
+
+    it('is true on a DRAFT dataset that may be read and updated', () => {
+      mockTenantPermissions(STORAGE_EDIT_PERMISSIONS)
+      expect(renderPermissions().canEditDataStorages).toBe(true)
+    })
+
+    it.each(STORAGE_EDIT_PERMISSIONS)('is false without %s', missing => {
+      mockTenantPermissions(STORAGE_EDIT_PERMISSIONS.filter(permission => permission !== missing))
+      expect(renderPermissions().canEditDataStorages).toBe(false)
+    })
+
+    it.each([DATASET_STATUS_TYPES.READY, DATASET_STATUS_TYPES.AVAILABLE])(
+      'is false on a %s dataset, even with every permission',
+      dataSetStatus => {
+        mockTenantPermissions(ALL_PERMISSIONS)
+        expect(renderPermissions({ dataSetStatus }).canEditDataStorages).toBe(false)
       },
     )
   })
@@ -588,6 +611,7 @@ describe('useDatasetPermissionsById', () => {
       canEditPipeline: true,
       canCreatePipeline: true,
       canDeletePipeline: true,
+      canEditDataStorages: true,
       isLoading: false,
     })
   })

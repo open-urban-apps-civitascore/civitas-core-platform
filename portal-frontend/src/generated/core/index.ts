@@ -17,7 +17,6 @@ export * from './datastructure'
 import { MappingSchema } from './mapping'
 import { PipelineSchema } from './pipeline'
 import { HttpDataSourceSchema, MqttDataSourceSchema, SqlDataSourceSchema } from './datasource'
-import { FrostDataSinkSchema, NgsiLdDataSinkSchema, PostgisDataSinkSchema } from './datasink'
 import { DataStructureSchema } from './datastructure'
 
 /**
@@ -33,20 +32,15 @@ export const PipelineDraftSchema = PipelineSchema.omit({ $schema: true, id: true
 export const MappingDraftSchema = MappingSchema.omit({ $schema: true, id: true })
 
 /**
- * DataSource / DataSink configuration documents as produced by the editor: no `$schema`/`id` (Model
- * Forge stamps those on ingest). Both CORE schemas are `discriminatedUnion`s keyed by
- * `connectionType`, so the draft is rebuilt by omitting the envelope fields from each variant.
+ * DataSource configuration document as produced by the editor: no `$schema`/`id` (Model Forge
+ * stamps those on ingest). The CORE schema is a `discriminatedUnion` keyed by `connectionType`, so
+ * the draft is rebuilt by omitting the envelope fields from each variant. (A DataSink is no longer
+ * edited as a document here; the Data storage is managed through its own REST resource.)
  */
 export const DataSourceDraftSchema = z.discriminatedUnion('connectionType', [
   MqttDataSourceSchema.omit({ $schema: true, id: true }),
   SqlDataSourceSchema.omit({ $schema: true, id: true }),
   HttpDataSourceSchema.omit({ $schema: true, id: true }),
-])
-
-export const DataSinkDraftSchema = z.discriminatedUnion('connectionType', [
-  FrostDataSinkSchema.omit({ $schema: true, id: true }),
-  PostgisDataSinkSchema.omit({ $schema: true, id: true }),
-  NgsiLdDataSinkSchema.omit({ $schema: true, id: true }),
 ])
 
 /**

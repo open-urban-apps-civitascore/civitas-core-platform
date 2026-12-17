@@ -49,6 +49,7 @@ import de.civitascore.configadapter.nifi.graph.FlowPath;
 import de.civitascore.configadapter.nifi.graph.GraphParser;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
+import de.civitascore.configadapter.nifi.graph.PipelineGraph.SinkSelection;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
 import de.civitascore.configadapter.nifi.rest.NifiRestClient;
 import de.civitascore.configadapter.util.PayloadConverter;
@@ -62,6 +63,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
@@ -105,6 +107,11 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   private static final String FIELD_CONNECTION_TYPE = "connectionType";
   private static final String FIELD_ENTITY_TYPE = "entityType";
   private static final String FIELD_ELEMENT = "element";
+  private static final String FIELD_TABLES = "tables";
+  private static final String FIELD_ENTITY_TYPES = "entityTypes";
+  private static final String FIELD_NAME = "name";
+  private static final String FIELD_TABLE_NAME = "tableName";
+  private static final String FIELD_PORT = "port";
   // Saga-wide variable set by the FROST create/update-project step and propagated into every later
   // step's payload; scopes a FROST flow to the dataset's project.
   private static final String FIELD_PROJECT_ID = "projectId";
@@ -117,7 +124,7 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   private static final String ACTION_UPDATE = "UPDATE";
   private static final String ACTION_DELETE = "DELETE";
 
-  private final GraphParser graphParser = new GraphParser();
+  private static final GraphParser GRAPH_PARSER = new GraphParser();
   private boolean tlsInsecure = true;
   private CredentialResolver credentialResolver;
   private StageRegistry stages;
@@ -551,21 +558,21 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
           AdapterErrorCode.INVALID_PAYLOAD, "pipeline '" + FIELD_DATA + "' must be an object");
     }
     try {
-      return new ParsedPipeline(graphData, graphParser.parse(graphData));
+      return new ParsedPipeline(graphData, GRAPH_PARSER.parse(graphData));
     } catch (IllegalStateException e) {
       throw new FatalAdapterException(AdapterErrorCode.NIFI_TEMPLATE_ERROR, e, e.getMessage());
     }
   }
 
-  /** Rejects a mapping or sink node that names a URN which is not a key of {@code artifacts}. */
+  /** Rejects a mapping node that names a URN which is not a key of {@code artifacts}. */
   private static void requireNodeArtifacts(
       PipelineGraph graph, Map<String, Map<String, Object>> artifacts)
       throws FatalAdapterException {
     for (GraphNode node : graph.nodes()) {
-      for (String ref : new String[] {node.mappingRef(), node.sinkRef()}) {
-        if (ref != null && !ref.isBlank()) {
-          requireArtifact(artifacts, ref, "pipeline node '" + node.id() + "' references");
-        }
+      // A sink node names its storage by ':latest'; resolveSink finds it through dataSinkIds.
+      String ref = node.mappingRef();
+      if (ref != null && !ref.isBlank()) {
+        requireArtifact(artifacts, ref, "pipeline node '" + node.id() + "' references");
       }
     }
   }
@@ -630,10 +637,12 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
   }
 
   /**
-   * Resolves the pipeline's own datasink the same way as the source, into the stage input the sink
-   * stages parse: the current configuration document plus the inlined Data structure its {@code
-   * element} names. The PostGIS and GeoServer adapters provision from the current configuration
-   * too, so NiFi writes to the table they create.
+   * Resolves the Data storage the sink node writes into, into the stage input the sink stages
+   * parse: the configuration the node selects in the storage's current definition, plus the inlined
+   * Data structure its {@code element} names. A POSTGIS node selects a table and an NGSI_LD node an
+   * entity type, whose version the definition holds; a FROST node carries its port and target
+   * structure itself. The PostGIS and GeoServer adapters provision from the same definition, so
+   * NiFi writes to the table they create.
    */
   private SinkSpec resolveSink(GraphNode sinkNode, List<String> dataSinkIds, SagaInput input)
       throws FatalAdapterException {
@@ -648,15 +657,17 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
               + " the datasink is not associated with the pipeline; re-publish the dataset");
     }
     String current = associatedUrn(dataSinkIds, sinkRef, "datasink");
-    Map<String, Object> configuration =
+    Map<String, Object> definition =
         requireArtifact(artifacts, current, "datasink '" + sinkRef + "' resolves to");
-    String connectionType = asString(configuration.get(FIELD_CONNECTION_TYPE));
+    String connectionType = asString(definition.get(FIELD_CONNECTION_TYPE));
     SinkType type =
         SinkType.fromRaw(connectionType)
             .orElseThrow(() ->
                 new FatalAdapterException(
                     AdapterErrorCode.NIFI_TEMPLATE_ERROR,
                     "unsupported sink type: " + connectionType));
+    Map<String, Object> configuration =
+        selectedConfiguration(type, connectionType, definition, sinkNode);
     Map<String, Object> sink = new LinkedHashMap<>();
     sink.put("configuration", configuration);
     String element = asString(configuration.get(FIELD_ELEMENT));
@@ -672,54 +683,129 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
             new SinkResolutionContext(
                 input.projectId(),
                 input.datasetId(),
-                writerCount(type, sinkRef, configuration, input),
+                writerCount(type, sinkRef, sinkNode, input),
                 input.ngsiLdElements()));
   }
 
   /**
-   * How many pipelines write into the entities of this datasink. For an NGSI_LD datasink these are
-   * also the pipelines of the other NGSI_LD datasinks with the same entity type (spec D5): they all
-   * write into the same entities of the dataset.
+   * The configuration the sink stages read, built from what the node selects. A POSTGIS node must
+   * select a table of the storage by its id.
    */
-  private static int writerCount(
-      SinkType type, String sinkRef, Map<String, Object> configuration, SagaInput input) {
-    int count = sinkPipelineCount(sinkRef, input.pipelines());
-    if (type != SinkType.NGSI_LD) {
-      return count;
+  private static Map<String, Object> selectedConfiguration(
+      SinkType type, String connectionType, Map<String, Object> definition, GraphNode sinkNode)
+      throws FatalAdapterException {
+    SinkSelection selection = sinkNode.sinkSelection();
+    Map<String, Object> configuration = new LinkedHashMap<>();
+    configuration.put(FIELD_CONNECTION_TYPE, connectionType);
+    switch (type) {
+      case POSTGIS -> {
+        String table = selection.tableId();
+        if (table == null || table.isBlank()) {
+          throw new FatalAdapterException(
+              AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+              "datasink node '" + sinkNode.id() + "' selects no table; the node is not configured");
+        }
+        Map<?, ?> tableDefinition =
+            definitionEntry(definition, FIELD_TABLES, FIELD_ID, table).orElse(Map.of());
+        if (tableDefinition.isEmpty()) {
+          throw new FatalAdapterException(
+              AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+              "datasink node '"
+                  + sinkNode.id()
+                  + "' selects table '"
+                  + table
+                  + "', which its Data storage does not define; re-publish the dataset");
+        }
+        configuration.put(FIELD_TABLE_NAME, asString(tableDefinition.get(FIELD_NAME)));
+        configuration.put(FIELD_ELEMENT, asString(tableDefinition.get(FIELD_ELEMENT)));
+      }
+      case FROST -> {
+        putIfPresent(configuration, FIELD_PORT, selection.port());
+        putIfPresent(configuration, FIELD_ELEMENT, selection.element());
+      }
+      case NGSI_LD -> {
+        String entityTypeId = selection.entityTypeId();
+        Map<?, ?> typeDefinition =
+            definitionEntry(definition, FIELD_ENTITY_TYPES, FIELD_ID, entityTypeId)
+                .orElse(Map.of());
+        if (typeDefinition.isEmpty()) {
+          throw new FatalAdapterException(
+              AdapterErrorCode.NIFI_TEMPLATE_ERROR,
+              "datasink node '"
+                  + sinkNode.id()
+                  + "' selects entity type '"
+                  + entityTypeId
+                  + "', which its Data storage does not define; re-publish the dataset");
+        }
+        configuration.put(FIELD_ENTITY_TYPE, asString(typeDefinition.get(FIELD_ENTITY_TYPE)));
+        configuration.put(FIELD_ELEMENT, asString(typeDefinition.get(FIELD_ELEMENT)));
+      }
     }
-    return Math.max(
-        count,
-        ngsiLdEntityTypePipelineCount(
-            asString(configuration.get(FIELD_ENTITY_TYPE)), input.pipelines(), input.artifacts()));
+    return configuration;
+  }
+
+  /** The entry of a list in the storage definition whose key names the value. */
+  private static Optional<Map<?, ?>> definitionEntry(
+      Map<String, Object> definition, String list, String key, String value) {
+    if (value == null || !(definition.get(list) instanceof List<?> entries)) {
+      return Optional.empty();
+    }
+    return entries.stream()
+        .filter(Map.class::isInstance)
+        .map(Map.class::cast)
+        .filter(entry -> value.equals(asString(entry.get(key))))
+        .findFirst()
+        .map(entry -> (Map<?, ?>) entry);
+  }
+
+  private static void putIfPresent(Map<String, Object> map, String key, String value) {
+    if (value != null) {
+      map.put(key, value);
+    }
   }
 
   /**
-   * How many pipelines of the saga write into an NGSI_LD datasink with this entity type, without
-   * the ones the saga deletes. The datasink of a pipeline is the {@code artifacts} entry of each of
-   * its {@code dataSinkIds}.
+   * How many pipelines write into the entities this node writes. For an NGSI_LD storage these are
+   * the pipelines with a sink node of the same entity type: one storage holds several entity types,
+   * and only the pipelines of one type write into the same entities.
+   */
+  private static int writerCount(
+      SinkType type, String sinkRef, GraphNode sinkNode, SagaInput input) {
+    if (type != SinkType.NGSI_LD) {
+      return sinkPipelineCount(sinkRef, input.pipelines());
+    }
+    return ngsiLdEntityTypePipelineCount(
+        sinkNode.sinkSelection().entityTypeId(), input.pipelines(), input.artifacts());
+  }
+
+  /**
+   * How many pipelines of the saga write this NGSI-LD entity type, without the ones the saga
+   * deletes: a pipeline with a sink node of this entity type into an NGSI_LD storage of its {@code
+   * dataSinkIds}.
    */
   static int ngsiLdEntityTypePipelineCount(
-      String entityType,
+      String entityTypeId,
       List<Map<String, Object>> pipelines,
       Map<String, Map<String, Object>> artifacts) {
-    if (entityType == null) {
+    if (entityTypeId == null) {
       return 0;
     }
     int count = 0;
     for (Map<String, Object> pipeline : pipelines) {
       if (ACTION_DELETE.equals(pipeline.get(FIELD_ACTION))
-          || !(pipeline.get(FIELD_DATA_SINK_IDS) instanceof List<?> ids)) {
+          || !(pipeline.get(FIELD_DATA_SINK_IDS) instanceof List<?> ids)
+          || !(pipeline.get(FIELD_DATA) instanceof Map<?, ?> graph)) {
         continue;
       }
+      @SuppressWarnings("unchecked")
+      List<GraphNode> nodes = GRAPH_PARSER.parse((Map<String, Object>) graph).nodes();
       boolean writesType =
-          ids.stream()
-              .map(id -> id instanceof String urn ? artifacts.get(urn) : null)
+          nodes.stream()
+              .filter(node -> "sink".equals(node.kind()))
+              .filter(node -> entityTypeId.equals(node.sinkSelection().entityTypeId()))
+              .map(GraphNode::sinkRef)
               .filter(Objects::nonNull)
-              .anyMatch(sink ->
-                  SinkType.fromRaw(asString(sink.get(FIELD_CONNECTION_TYPE)))
-                          .filter(SinkType.NGSI_LD::equals)
-                          .isPresent()
-                      && entityType.equals(sink.get(FIELD_ENTITY_TYPE)));
+              .anyMatch(sinkRef -> writesNgsiLd(sinkRef, ids, artifacts));
       if (writesType) {
         count++;
       }
@@ -727,11 +813,24 @@ public class NifiSagaHandler extends AbstractSagaCommandHandler {
     return count;
   }
 
+  /** Whether the pipeline's storage that {@code sinkRef} names is an NGSI_LD storage. */
+  private static boolean writesNgsiLd(
+      String sinkRef, List<?> dataSinkIds, Map<String, Map<String, Object>> artifacts) {
+    return dataSinkIds.stream()
+        .filter(id -> id instanceof String urn && CoreUrn.sameArtifact(urn, sinkRef))
+        .map(id -> artifacts.get((String) id))
+        .filter(Objects::nonNull)
+        .anyMatch(storage ->
+            SinkType.fromRaw(asString(storage.get(FIELD_CONNECTION_TYPE)))
+                .filter(SinkType.NGSI_LD::equals)
+                .isPresent());
+  }
+
   /**
    * How many pipelines of the saga write into the datasink {@code sinkRef}: the pipelines whose
    * {@code dataSinkIds} name it, without the ones the saga deletes. Every saga that deploys carries
    * all current pipelines of the dataset (an update also the unchanged ones), so the count covers
-   * the whole dataset. An NGSI_LD sink can be the target of several pipelines (spec E10).
+   * the whole dataset.
    */
   static int sinkPipelineCount(String sinkRef, List<Map<String, Object>> pipelines) {
     int count = 0;

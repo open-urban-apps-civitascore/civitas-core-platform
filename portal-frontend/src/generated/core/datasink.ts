@@ -3,7 +3,7 @@ import { z } from 'zod'
 
 // ── $defs ──────────────────────────────────────────────────────────────────
 
-/** Writes to an OGC SensorThings API / FROST-Server. The port declares what the sink writes; the element references the mapping’s target structure by URN. */
+/** Writes to the OGC SensorThings API / FROST-Server project of the Dataset. The sink node selects the port and the target structure. */
 export const FrostDataSinkSchema = z
   .object({
     $schema: z.enum([
@@ -22,10 +22,23 @@ export const FrostDataSinkSchema = z
     description: z.string().optional(),
     /** OGC SensorThings / FROST-Server target. */
     connectionType: z.literal('frost'),
-    /** The write logic of the sink: the data model it expects, the write operation it applies and the references it resolves. There is no default — a sink without a port is not configured, and the Dataset does not publish. */
-    port: z.enum(['Things', 'Observations', 'Datastream', 'ThingTree']).optional(),
+  })
+  .strict()
+
+export const PostgisTableSchema = z
+  .object({
+    /** Identifier of the table, unique within the storage and kept across renames. Model Forge assigns it to a table that has none. */
+    id: z
+      .string()
+      .regex(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      )
+      .optional(),
+    /** Name of the PostGIS table. It cannot change after the table is provisioned. */
+    name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/, 'Must match ^[A-Za-z_][A-Za-z0-9_]{0,62}$'),
     /**
-     * Versioned CORE URN of the DataStructure describing the Thing-shaped target structure.
+     * Versioned CORE URN of the DataStructure describing the rows of the table. It cannot change after the table is provisioned.
      * @coreRef { type: "urn:core:type:DataStructure" }
      */
     element: z
@@ -33,12 +46,11 @@ export const FrostDataSinkSchema = z
       .regex(
         /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
         'Must be a versioned CORE DataStructure URN',
-      )
-      .optional(),
+      ),
   })
   .strict()
 
-/** Writes rows into a PostGIS table. */
+/** Writes rows into tables of the PostGIS schema of the Dataset. The sink node selects one table. */
 export const PostgisDataSinkSchema = z
   .object({
     $schema: z.enum([
@@ -57,10 +69,25 @@ export const PostgisDataSinkSchema = z
     description: z.string().optional(),
     /** PostGIS table target. */
     connectionType: z.literal('postgis'),
-    /** Target PostGIS table name. */
-    tableName: z.string(),
+    /** The tables of the storage. Table names are unique in the Dataset, ignoring case. */
+    tables: z.array(PostgisTableSchema).optional(),
+  })
+  .strict()
+
+export const NgsiLdEntityTypeSchema = z
+  .object({
+    /** Identifier of the entity type, unique within the storage. Model Forge assigns it to an entity type that has none. */
+    id: z
+      .string()
+      .regex(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        'Must match ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+      )
+      .optional(),
+    /** NGSI-LD entity type of the entities. */
+    entityType: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/, 'Must match ^[A-Za-z][A-Za-z0-9_]{0,62}$'),
     /**
-     * Versioned CORE URN of the DataStructure describing the row format written to the table.
+     * Versioned CORE URN of the DataStructure of the entities of this type. It is fixed when the entity type is created.
      * @coreRef { type: "urn:core:type:DataStructure" }
      */
     element: z
@@ -72,7 +99,7 @@ export const PostgisDataSinkSchema = z
   })
   .strict()
 
-/** Writes the entities of one NGSI-LD entity type into the NGSI-LD context broker, in the broker tenant of the dataset. */
+/** Writes NGSI-LD entities into the context broker tenant of the Dataset. The storage lists its entity types; a sink node selects one. */
 export const NgsiLdDataSinkSchema = z
   .object({
     $schema: z.enum([
@@ -91,24 +118,14 @@ export const NgsiLdDataSinkSchema = z
     description: z.string().optional(),
     /** NGSI-LD context broker target. */
     connectionType: z.literal('ngsi_ld'),
-    /**
-     * Versioned CORE URN of the DataStructure describing the NGSI-LD entities of this entity type.
-     * @coreRef { type: "urn:core:type:DataStructure" }
-     */
-    element: z
-      .string()
-      .regex(
-        /^urn:core:[^:]+:[^:]+:(datastructure|element):[^:]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:[^:]+)?$/,
-        'Must be a versioned CORE DataStructure URN',
-      ),
-    /** NGSI-LD entity type of the entities this sink writes. Several NGSI-LD sinks of a dataset can have the same entity type; they must use the same data structure version. */
-    entityType: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,62}$/, 'Must match ^[A-Za-z][A-Za-z0-9_]{0,62}$'),
+    /** The entity types of the storage, each with one Data structure version. */
+    entityTypes: z.array(NgsiLdEntityTypeSchema).optional(),
   })
   .strict()
 
 // ── Root schema ────────────────────────────────────────────────────────────
 
-/** Configuration for a data sink that receives transformed data from a CORE pipeline. The target is chosen by 'connectionType' (frost | postgis | ngsi_ld); each variant declares exactly the fields the pipeline engine (config-adapter → NiFi) reads. 'element' references, by versioned CORE URN, the DataStructure describing the output row/entity format — Model Forge records it as a datasink-element dependency edge. */
+/** Definition of a Data storage of a Dataset. A Dataset has at most one Data storage per 'connectionType' (frost | postgis | ngsi_ld). A sink node of a Pipeline refers to the storage by its ':latest' URN and selects what it writes into: a table (postgis), a port (frost) or an entity type (ngsi_ld). Each table and each entity type names, by versioned CORE URN, its DataStructure; Model Forge records it as a datasink-element dependency edge. */
 export const DataSinkSchema = z.discriminatedUnion('connectionType', [
   FrostDataSinkSchema,
   PostgisDataSinkSchema,
@@ -118,6 +135,8 @@ export const DataSinkSchema = z.discriminatedUnion('connectionType', [
 // ── Inferred TypeScript types ──────────────────────────────────────────────
 
 export type FrostDataSink = z.infer<typeof FrostDataSinkSchema>
+export type PostgisTable = z.infer<typeof PostgisTableSchema>
 export type PostgisDataSink = z.infer<typeof PostgisDataSinkSchema>
+export type NgsiLdEntityType = z.infer<typeof NgsiLdEntityTypeSchema>
 export type NgsiLdDataSink = z.infer<typeof NgsiLdDataSinkSchema>
 export type DataSink = z.infer<typeof DataSinkSchema>

@@ -109,7 +109,6 @@
     "/v1/datasets/{id}/datasinks/{id}": {
       "GET": "DATASET_READ",
       "PUT": "DATASET_UPDATE",
-      "PATCH": "DATASET_UPDATE",
       "DELETE": "DATASET_UPDATE"
     },
     "/v1/datasets/{id}/layers": {

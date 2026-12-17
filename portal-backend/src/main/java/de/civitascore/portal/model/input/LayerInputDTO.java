@@ -18,7 +18,8 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class LayerInputDTO extends DataSetOwnedInputDTO {
 
-  @NotNull private UUID dataSinkId;
+  @Schema(description = "ID of the table of the Geospatial Data storage this layer shows")
+  @NotNull private UUID tableId;
 
   // Becomes a GeoServer WFS feature-type name, which must be safe as an XML element name; an unsafe
   // value would otherwise only fail later, opaquely, when the publish saga hits GeoServer.

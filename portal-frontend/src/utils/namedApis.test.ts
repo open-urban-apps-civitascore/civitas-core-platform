@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { STATUS_TYPES } from '@/types/common'
-import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkTable } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
 import { API_STANDARDS, API_TYPE_QUERY, NamedApi, toNamedApiPayload } from '@/types/namedApis'
@@ -11,8 +11,10 @@ import {
   buildOwsPayload,
   buildStaPayloadData,
   canCreateNgsiLdApi,
+  canCreateOwsApi,
+  canCreateStaApi,
   getContextLinks,
-  getNativeCRSFromDataSink,
+  getNativeCRSFromTable,
   mapFormLayerToPayload,
 } from './namedApis'
 
@@ -21,7 +23,7 @@ const makeLayer = (overrides: Partial<LayerFormData> = {}): LayerFormData => ({
   title: 'Layer 1',
   layerName: 'layer_1',
   description: '',
-  dataSinkId: '00000000-0000-0000-0000-000000000002',
+  tableId: '00000000-0000-0000-0000-000000000002',
   attribute: ['geom'],
   cqlFilter: '',
   geometryColumnRef: 'geom',
@@ -34,23 +36,23 @@ const makeLayer = (overrides: Partial<LayerFormData> = {}): LayerFormData => ({
   ...overrides,
 })
 
-const makeDataSink = (): DataSink => ({
+const makeTable = (): DataSinkTable => ({
   id: '00000000-0000-0000-0000-000000000010',
-  datasetId: '00000000-0000-0000-0000-000000000020',
-  pipelineIds: ['00000000-0000-0000-0000-000000000030'],
-  dataSinkType: DATASINK_TYPES.POSTGIS,
-  configuration: {
-    tableName: 'my_table',
-    dataStructureVersion: {
-      id: '00000000-0000-0000-0000-000000000040',
-      version: '1.0.0',
-      description: null,
-      dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-      dataStructureId: '00000000-0000-0000-0000-000000000050',
-      createdAt: '2026-01-01T00:00:00',
-      modifiedAt: '2026-01-01T00:00:00',
-    },
+  dataSetId: '00000000-0000-0000-0000-000000000020',
+  dataSinkId: '00000000-0000-0000-0000-000000000011',
+  name: 'my_table',
+  element: 'urn:test:element:my_table',
+  dataStructureVersion: {
+    id: '00000000-0000-0000-0000-000000000040',
+    version: '1.0.0',
+    description: null,
+    dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
+    dataStructureId: '00000000-0000-0000-0000-000000000050',
+    createdAt: '2026-01-01T00:00:00',
+    modifiedAt: '2026-01-01T00:00:00',
   },
+  status: DATASINK_STATUS.PROVISIONED,
+  inUseByLayer: true,
   createdAt: '2026-01-01T00:00:00',
   modifiedAt: '2026-01-01T00:00:00',
 })
@@ -157,54 +159,54 @@ describe('mapFormLayerToPayload', () => {
   })
 })
 
-describe('getNativeCRSFromDataSink', () => {
-  it('returns the CRS from the matching data sink and datastructure model', () => {
-    const result = getNativeCRSFromDataSink(
+describe('getNativeCRSFromTable', () => {
+  it('returns the CRS from the matching table and datastructure model', () => {
+    const result = getNativeCRSFromTable(
       '00000000-0000-0000-0000-000000000010',
-      [makeDataSink()],
+      [makeTable()],
       [makeDatastructureVersion(modelWithCRS)],
     )
     expect(result).toBe('EPSG:25832')
   })
 
   it('returns the CRS from a $defs entry when the root properties have none', () => {
-    const result = getNativeCRSFromDataSink(
+    const result = getNativeCRSFromTable(
       '00000000-0000-0000-0000-000000000010',
-      [makeDataSink()],
+      [makeTable()],
       [makeDatastructureVersion(modelWithCRSInDefs)],
     )
     expect(result).toBe('EPSG:25832')
   })
 
   it('returns the CRS from an allOf branch on the root schema (inheritance)', () => {
-    const result = getNativeCRSFromDataSink(
+    const result = getNativeCRSFromTable(
       '00000000-0000-0000-0000-000000000010',
-      [makeDataSink()],
+      [makeTable()],
       [makeDatastructureVersion(modelWithCRSInRootAllOf)],
     )
     expect(result).toBe('EPSG:25832')
   })
 
   it('returns the CRS from an allOf branch inside a $defs entry (inheritance)', () => {
-    const result = getNativeCRSFromDataSink(
+    const result = getNativeCRSFromTable(
       '00000000-0000-0000-0000-000000000010',
-      [makeDataSink()],
+      [makeTable()],
       [makeDatastructureVersion(modelWithCRSInDefsAllOf)],
     )
     expect(result).toBe('EPSG:25832')
   })
 
-  it('returns empty string when dataSinkId has no match', () => {
-    const result = getNativeCRSFromDataSink(
+  it('returns empty string when tableId has no match', () => {
+    const result = getNativeCRSFromTable(
       '00000000-0000-0000-0000-000000000099',
-      [makeDataSink()],
+      [makeTable()],
       [makeDatastructureVersion(modelWithCRS)],
     )
     expect(result).toBe('')
   })
 
-  it('returns empty string when no datastructure matches the data sink', () => {
-    const result = getNativeCRSFromDataSink('00000000-0000-0000-0000-000000000010', [makeDataSink()], [])
+  it('returns empty string when no datastructure matches the table', () => {
+    const result = getNativeCRSFromTable('00000000-0000-0000-0000-000000000010', [makeTable()], [])
     expect(result).toBe('')
   })
 
@@ -215,22 +217,40 @@ describe('getNativeCRSFromDataSink', () => {
       },
     } as unknown as DatastructureVersion['model']
 
-    const result = getNativeCRSFromDataSink(
+    const result = getNativeCRSFromTable(
       '00000000-0000-0000-0000-000000000010',
-      [makeDataSink()],
+      [makeTable()],
       [makeDatastructureVersion(modelWithoutCRS)],
     )
     expect(result).toBe('')
   })
 })
 
-describe('NGSI-LD named APIs', () => {
-  const sink = (dataSinkType: DataSink['dataSinkType'], pipelineId: string | null = 'p-1') =>
-    ({ id: `${dataSinkType}-1`, dataSinkType, pipelineIds: pipelineId ? [pipelineId] : [] }) as DataSink
+const sink = (dataSinkType: DataSink['dataSinkType'], status: DataSink['status'] = DATASINK_STATUS.CONFIGURED) =>
+  ({ id: `${dataSinkType}-1`, dataSinkType, status }) as DataSink
 
-  it('canCreateNgsiLdApi needs an NGSI_LD sink of a pipeline', () => {
+describe('creating a named API needs a matching storage', () => {
+  it('canCreateStaApi needs a FROST storage that is not scheduled for deletion', () => {
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.FROST)])).toBe(true)
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.FROST, DATASINK_STATUS.PROVISIONED)])).toBe(true)
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.FROST, DATASINK_STATUS.SCHEDULED_FOR_DELETION)])).toBe(false)
+    expect(canCreateStaApi([], [sink(DATASINK_TYPES.POSTGIS)])).toBe(false)
+    expect(canCreateStaApi([], [])).toBe(false)
+  })
+
+  it('canCreateOwsApi needs a POSTGIS storage that is not scheduled for deletion', () => {
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.POSTGIS)])).toBe(true)
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.POSTGIS, DATASINK_STATUS.PROVISIONED)])).toBe(true)
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.POSTGIS, DATASINK_STATUS.SCHEDULED_FOR_DELETION)])).toBe(false)
+    expect(canCreateOwsApi([], [sink(DATASINK_TYPES.FROST)])).toBe(false)
+    expect(canCreateOwsApi([], [])).toBe(false)
+  })
+})
+
+describe('NGSI-LD named APIs', () => {
+  it('canCreateNgsiLdApi needs an NGSI_LD storage that is not scheduled for deletion', () => {
     expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD)])).toBe(true)
-    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD, '')])).toBe(false)
+    expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.NGSI_LD, DATASINK_STATUS.SCHEDULED_FOR_DELETION)])).toBe(false)
     expect(canCreateNgsiLdApi([], [sink(DATASINK_TYPES.POSTGIS), sink(DATASINK_TYPES.FROST)])).toBe(false)
     expect(canCreateNgsiLdApi([], [])).toBe(false)
   })

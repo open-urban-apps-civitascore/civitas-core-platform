@@ -1,0 +1,61 @@
+meta {
+  name: Add a table to the POSTGIS Data storage
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{postgisDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "Geodaten-Speicher",
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": [
+        {
+          "name": "sensor_observations",
+          "element": "{{setupModelUrn}}"
+        }
+      ]
+    }
+  }
+}
+
+script:post-response {
+  const tables = res.body && res.body.configuration ? res.body.configuration.tables : [];
+  const table = tables.find(t => t.name === 'sensor_observations');
+  if (table) {
+    bru.setVar('tableId', table.id);
+  }
+}
+
+tests {
+  test("Table added", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Table carries its name, version and status", function() {
+    const table = res.body.configuration.tables.find(t => t.name === 'sensor_observations');
+    expect(table.element).to.equal(bru.getVar('setupModelUrn'));
+    expect(table.status).to.equal('CONFIGURED');
+  });
+}
+
+docs {
+  **Precondition:** `dataSetId`, `postgisDataSinkId` and `setupModelUrn` are set.
+
+  A table without an id is a new table with a name and a fixed Data structure version. Table names are unique in the Dataset, ignoring case, also against a table that is scheduled for deletion (`409 UNIQUE_CONSTRAINT_VIOLATION`). Only a POSTGIS storage has tables (`400`). Adding a table does not change any saved Pipeline.
+
+  **Expected Response:** 200 OK, `configuration.tables` contains the table with `id`, `name`, `element`, `dataStructureVersion` and `status: CONFIGURED`.
+
+  **Post-condition:** Save `tableId`.
+}

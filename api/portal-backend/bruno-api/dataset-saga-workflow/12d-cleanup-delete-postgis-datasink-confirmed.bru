@@ -20,15 +20,15 @@ params:path {
 }
 
 tests {
-  test("DataSink deleted", function() {
+  test("Data storage scheduled for deletion", function() {
     expect(res.getStatus()).to.equal(204);
   });
 }
 
 docs {
-  **Saga step 12d** — Delete the POSTGIS DataSink with `confirmDataLoss=true`.
+  **Saga step 12d** — Delete the POSTGIS Data storage with `confirmDataLoss=true`.
 
-  In one transaction the backend marks the DataSink `PENDING_UNPROVISION` and deletes the OWS API: it is the last active POSTGIS DataSink. The dataset now has no active DataSink and no API; the dataset delete in step 13 removes the PostGIS table, the GeoServer workspace and the FROST project.
+  In one transaction the backend schedules the storage and its table for deletion and deletes the OWS API: it is the last active POSTGIS Data storage. The dataset now has no active Data storage and no API; the dataset delete in step 13 removes the PostGIS table, the GeoServer workspace and the FROST project.
 
   **Expected Response:** 204 No Content.
 
@@ -36,7 +36,7 @@ docs {
 
   | Layer | Effect |
   |---|---|
-  | Backend | POSTGIS DataSink marked `PENDING_UNPROVISION`; OWS API deleted |
+  | Backend | POSTGIS Data storage and its table scheduled for deletion; OWS API deleted |
   | Config Adapter | — |
   | External System | — (storage stays until the dataset delete) |
 }

@@ -12,10 +12,14 @@ post {
 
 body:json {
   {
+    "name": "NGSI-LD-Speicher",
     "dataSinkType": "NGSI_LD",
     "configuration": {
-      "element": "{{ngsildParkingUrn}}",
-      "entityType": "ParkingSpot"
+      "entityTypes": [
+        { "entityType": "WeatherObserved", "element": "{{ngsildWeatherUrn}}" },
+        { "entityType": "ParkingSpot", "element": "{{ngsildParkingUrn}}" },
+        { "entityType": "EVChargingStation", "element": "{{ngsildEvUrn}}" }
+      ]
     }
   }
 }
@@ -59,34 +63,34 @@ script:pre-request {
     return r.data;
   };
 
-  const sink = async (key, dataset, element, entityType) => {
-    const s = must(await api('post', `/datasets/${dataset}/datasinks`,
-      { dataSinkType: 'NGSI_LD', configuration: { element, entityType } }), [201], `sink ${key}`);
-    bru.setVar(`ngsild${key}SinkId`, s.id);
-    bru.setVar(`ngsild${key}SinkUrn`, s.configurationUrn);
-  };
-  const P = bru.getVar('ngsildP');
-  await sink('Weather', P, bru.getVar('ngsildWeatherUrn'), 'WeatherObserved');
-  await sink('Parking', P, bru.getVar('ngsildParkingUrn'), 'ParkingSpot');
-  await sink('Ev', P, bru.getVar('ngsildEvUrn'), 'EVChargingStation');
-  await sink('WeatherW', bru.getVar('ngsildW'), bru.getVar('ngsildWeatherUrn'), 'WeatherObserved');
+  // A sink node selects an entity type by its id; the storage is the Dataset's tenant.
+  const latest = (urn) => urn.replace(/:[^:]+$/, ':latest');
+  // W is filled only through the API, so its storage gets its entity type without a Pipeline.
+  const s = must(await api('post', `/datasets/${bru.getVar('ngsildW')}/datasinks`,
+    { name: 'NGSI-LD-Speicher', dataSinkType: 'NGSI_LD', configuration: { entityTypes: [
+      { entityType: 'WeatherObserved', element: bru.getVar('ngsildWeatherUrn') }] } }),
+    [201], 'storage W');
+  bru.setVar('ngsildWSinkId', s.id);
+  bru.setVar('ngsildWSinkUrn', latest(s.configurationUrn));
 }
 
 script:post-response {
   if (res.body && res.body.id) {
-    bru.setVar('ngsildParkingReadySinkId', res.body.id);
-    bru.setVar('ngsildParkingReadySinkUrn', res.body.configurationUrn);
+    bru.setVar('ngsildPSinkId', res.body.id);
+    bru.setVar('ngsildPSinkUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
+    res.body.configuration.entityTypes.forEach(t => bru.setVar(`ngsildType_${t.entityType}`, t.id));
   }
 }
 
 tests {
-  test("A second Data storage of ParkingSpot 1.0 in P is accepted (AC-49)", function() {
+  test("P gets its NGSI-LD Data storage", function() {
     expect(res.getStatus()).to.equal(201);
+    expect(res.body.status).to.equal('CONFIGURED');
   });
 }
 
 docs {
-  P has WeatherObserved, ParkingSpot and EVChargingStation; W has WeatherObserved. The request
-  itself creates the second Data storage of ParkingSpot 1.0: the Pipeline with ready entities writes
-  into it, the Pipeline with the Mapping into the first one, and both into the same entities.
+  P and W each get one NGSI-LD Data storage with its entity types. W is filled only through the
+  API: its storage holds WeatherObserved. P holds WeatherObserved, ParkingSpot and
+  EVChargingStation; its sink nodes name them by their ids.
 }

@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.MissingNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
@@ -25,7 +26,8 @@ import java.util.UUID;
 
 /**
  * Keeps parts of a document, such as the API calls of a DataSource, consistent with the fields of other documents that name them.
- * A part without a key gets one, a reference to a missing part is refused, and removing a part detaches the references to it.
+ * A part without a key gets one, and a reference to a missing part is refused.
+ * Removing a part detaches the references to it, or is refused while a reference names it.
  */
 final class PartReferences {
 
@@ -33,7 +35,15 @@ final class PartReferences {
      * Parts of {@code kind}: the objects of its top-level array {@code collection}, keyed by {@code key}.
      * When no part has a key, each takes the key of the stored part with the same {@code matchField}, so a client that drops all keys detaches nothing.
      */
-    record Parts(ArtifactKind kind, String collection, String key, String matchField) {}
+    record Parts(ArtifactKind kind, String collection, String key, String matchField, Removal removal) {}
+
+    /** What removing a part does to the references that name it. */
+    enum Removal {
+        /** The references lose their part field. */
+        DETACH,
+        /** The save is refused while a current reference names the part; the owner may assign the key of a new part. */
+        REFUSE
+    }
 
     /**
      * A field {@code partField} that names a part of the artifact that {@code targetField} references.
@@ -66,18 +76,27 @@ final class PartReferences {
     /** A document with every part keyed, and the keys of the current version that it removes. */
     record Keyed(JsonNode content, Set<String> removedKeys) {}
 
-    static final Parts API_CALLS = new Parts(ArtifactKind.DATA_SOURCE, "apiCalls", "id", "name");
+    static final Parts API_CALLS = new Parts(ArtifactKind.DATA_SOURCE, "apiCalls", "id", "name", Removal.DETACH);
     static final Reference SOURCE_NODE_API_CALL = new Reference(
         API_CALLS, ArtifactKind.PIPELINE, "nodes", "kind", "source", "sourceRef", "apiCallId");
+    static final Parts TABLES = new Parts(ArtifactKind.DATA_SINK, "tables", "id", "name", Removal.REFUSE);
+    static final Reference SINK_NODE_TABLE = new Reference(
+        TABLES, ArtifactKind.PIPELINE, "nodes", "kind", "sink", "sinkRef", "tableId");
+    static final Parts ENTITY_TYPES =
+        new Parts(ArtifactKind.DATA_SINK, "entityTypes", "id", "entityType", Removal.REFUSE);
+    static final Reference SINK_NODE_ENTITY_TYPE = new Reference(
+        ENTITY_TYPES, ArtifactKind.PIPELINE, "nodes", "kind", "sink", "sinkRef", "entityTypeId");
 
     static final String DUPLICATE_KEY = "part-key-duplicate";
     static final String UNKNOWN_KEY = "part-key-unknown";
     static final String INVALID_KEY = "part-key-invalid";
     static final String UNKNOWN_PART = "part-reference-unknown";
     static final String UNNAMED_PART = "part-reference-missing";
+    static final String PART_IN_USE = "part-in-use";
 
-    private static final List<Parts> PARTS = List.of(API_CALLS);
-    private static final List<Reference> REFERENCES = List.of(SOURCE_NODE_API_CALL);
+    private static final List<Parts> PARTS = List.of(API_CALLS, TABLES, ENTITY_TYPES);
+    private static final List<Reference> REFERENCES =
+        List.of(SOURCE_NODE_API_CALL, SINK_NODE_TABLE, SINK_NODE_ENTITY_TYPE);
 
     private static final Logger log = LoggerFactory.getLogger(PartReferences.class);
 
@@ -112,11 +131,51 @@ final class PartReferences {
         ObjectNode keyed = object.deepCopy();
         Set<String> removed = new LinkedHashSet<>();
         for (Parts parts : PARTS) {
-            if (parts.kind() == kind) {
-                removed.addAll(keyParts(parts, keyed, stored.map(document -> document.path(parts.collection()))));
+            if (parts.kind() != kind) {
+                continue;
+            }
+            Set<String> removedParts = keyParts(parts, keyed, stored.map(document -> document.path(parts.collection())));
+            if (!replacesCurrent) {
+                continue;
+            }
+            if (parts.removal() == Removal.REFUSE) {
+                requireUnreferenced(parts, logicalUrn, removedParts);
+            } else {
+                removed.addAll(removedParts);
             }
         }
-        return new Keyed(keyed, replacesCurrent ? removed : Set.of());
+        return new Keyed(keyed, removed);
+    }
+
+    /** Refuses removing a part that a node of the current version of a referrer names. */
+    private void requireUnreferenced(Parts parts, String logicalUrn, Set<String> removedKeys) {
+        if (removedKeys.isEmpty()) {
+            return;
+        }
+        List<Diagnostic> problems = new ArrayList<>();
+        for (Reference reference : REFERENCES) {
+            if (reference.parts() != parts) {
+                continue;
+            }
+            for (String referrer : registry.blockingDependents(logicalUrn)) {
+                if (!EmbeddedModelForgeOperations.typeSegmentFor(reference.referrerKind())
+                        .equals(UrnParser.artifactTypeFromUrn(referrer))) {
+                    continue;
+                }
+                for (JsonNode node : registry.fetch(referrer).map(document -> document.path(reference.nodes()))
+                        .orElse(MissingNode.getInstance())) {
+                    String key = reference.partOf(node);
+                    if (removedKeys.contains(key) && logicalUrn.equals(reference.targetOf(node))) {
+                        problems.add(new Diagnostic(DiagnosticSeverity.ERROR,
+                            "'" + key + "' is named by node '" + text(node, "id") + "' of " + referrer,
+                            PART_IN_USE, "/" + parts.collection()));
+                    }
+                }
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new ValidationFailedException("Artifact removes parts that other artifacts name", problems);
+        }
     }
 
     private static Set<String> keyParts(Parts parts, ObjectNode document, Optional<JsonNode> stored) {
@@ -150,7 +209,8 @@ final class PartReferences {
                 String matched = given.isEmpty() ? storedKeyByMatch.get(text(part, parts.matchField())) : null;
                 key = matched != null && !keys.contains(matched) ? matched : UUID.randomUUID().toString();
                 part.put(parts.key(), key);
-            } else if (!storedKeys.contains(key)) {
+            } else if (!storedKeys.contains(key) && parts.removal() == Removal.DETACH) {
+                // A REFUSE part never detaches a reference, so its owner may assign the key of a new part.
                 problems.add(new Diagnostic(DiagnosticSeverity.ERROR,
                     "'" + key + "' is not the key of a stored part; a new part comes without a key",
                     UNKNOWN_KEY, path));
@@ -234,7 +294,7 @@ final class PartReferences {
             return;
         }
         for (Reference reference : REFERENCES) {
-            if (reference.parts().kind() != kind) {
+            if (reference.parts().kind() != kind || reference.parts().removal() != Removal.DETACH) {
                 continue;
             }
             // blockingDependents is ordered by URN, so concurrent detaches lock in the same order.

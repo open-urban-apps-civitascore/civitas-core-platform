@@ -23,6 +23,7 @@ import de.civitascore.portal.model.embedded.RoleType;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -2414,8 +2415,53 @@ class DataSetControllerIntegrationTest
     }
 
     @Test
-    @DisplayName("Should refuse release when a data sink without a pipeline pins a draft")
-    void shouldRefuseReleaseWhenASinkWithoutAPipelinePinsADraft() {
+    @DisplayName("Should refuse release with a sink node that selects no table and name the node")
+    void shouldRefuseReleaseWithAnIncompleteSinkNode() {
+      DataStructureVersion version =
+          portalData.attachModel(
+              portalData.dataStructureVersion(portalData.dataStructure()),
+              portalData.dataStructureVersionModel("Reading"));
+      DataSet dataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.READY));
+      Pipeline pipeline = portalData.pipeline(dataSet);
+      DataSink sink =
+          portalData.dataSink(
+              dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS));
+      portalData.table(sink, "readings", version.getModelUrn());
+      portalData.attachPipelineDefinition(
+          pipeline,
+          Map.of(
+              "nodes",
+              List.of(
+                  Map.of(
+                      "id",
+                      "sink-1",
+                      "kind",
+                      "sink",
+                      "sinkRef",
+                      sink.getConfigurationLogicalUrn() + ":latest")),
+              "edges",
+              List.of()),
+          null);
+
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSet.getId() + "/release",
+              HttpMethod.POST,
+              createAuthHeaders(),
+              null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("Sink node 'sink-1' of Pipeline '" + pipeline.getName() + "' is not complete")
+          .contains("it selects no table");
+      assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getDataSetStatus())
+          .isEqualTo(DataSetStatus.READY);
+    }
+
+    @Test
+    @DisplayName(
+        "Should refuse release and name the table when a table without a pipeline pins a draft")
+    void shouldRefuseReleaseWhenATableWithoutAPipelinePinsADraft() {
       DataStructureVersion version =
           portalData.attachModel(
               portalData.dataStructureVersion(
@@ -2424,12 +2470,22 @@ class DataSetControllerIntegrationTest
               portalData.dataStructureVersionModel("Sensor"));
       DataSet dataSet = portalData.dataSet(b -> b.dataSetStatus(DataSetStatus.READY));
       DataSink sink =
-          portalData.attachSinkConfiguration(
-              portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS)),
-              Map.of("tableName", "readings", "element", version.getModelUrn()));
+          portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+      portalData.table(sink, "readings", version.getModelUrn());
 
-      assertThat(assertReleaseRefused(dataSet).getProperties())
-          .containsEntry("offendingDataSinkIds", List.of(sink.getId().toString()));
+      ResponseEntity<ProblemDetail> response =
+          exchangeForProblem(
+              getEndpointPath() + "/" + dataSet.getId() + "/release",
+              HttpMethod.POST,
+              createAuthHeaders(),
+              null);
+
+      assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+      assertThat(response.getBody().getDetail())
+          .contains("The table 'readings' of the Geospatial Data storage")
+          .contains("not AVAILABLE");
+      assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getDataSetStatus())
+          .isEqualTo(DataSetStatus.READY);
     }
 
     @Test
@@ -2492,10 +2548,9 @@ class DataSetControllerIntegrationTest
           portalData.dataSet(b -> b.dataPool(pool).dataSetStatus(DataSetStatus.READY));
       Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
       DataSink sink =
-          portalData.attachSinkConfiguration(
-              portalData.dataSink(
-                  dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS)),
-              Map.of("tableName", "readings", "element", version.getModelUrn()));
+          portalData.dataSink(
+              dataSet, pipeline, postgis -> postgis.setDataSinkType(DataSinkType.POSTGIS));
+      DataSinkTable readings = portalData.table(sink, "readings", version.getModelUrn());
       portalData.attachPipelineDefinition(
           pipeline,
           Map.of(
@@ -2518,7 +2573,9 @@ class DataSetControllerIntegrationTest
                       "label",
                       "Sink",
                       "sinkRef",
-                      sink.getConfigurationUrn())),
+                      sink.getConfigurationLogicalUrn() + ":latest",
+                      "tableId",
+                      readings.getId().toString())),
               "edges",
               List.of(Map.of("id", "edge-1", "source", "src-1", "target", "sink-1"))),
           createSampleStyles());

@@ -48,6 +48,10 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
     return !unservedItemMethods().contains(HttpMethod.PATCH);
   }
 
+  private boolean supportsPut() {
+    return !unservedItemMethods().contains(HttpMethod.PUT);
+  }
+
   protected void assertRejected(
       ResponseEntity<ProblemDetail> response, HttpStatus status, String urn) {
     assertThat(response.getStatusCode()).isEqualTo(status);
@@ -82,6 +86,7 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
     @Test
     @DisplayName("PUT answers 404 for an entity owned by another dataset")
     void putAnswers404ForForeignEntity() {
+      assumeTrue(supportsPut());
       ResponseEntity<ProblemDetail> response =
           requestUnderForeignDataSet(HttpMethod.PUT, createTestEntity(), createUpdateInput());
 
@@ -110,10 +115,7 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
           requestUnderForeignDataSet(HttpMethod.DELETE, entityId, null);
 
       assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-      assertThat(
-              exchangeForProblem(
-                      getEndpointPath() + "/" + entityId, HttpMethod.GET, createAuthHeaders(), null)
-                  .getStatusCode())
+      assertThat(performGetById(entityId).getStatusCode())
           .as("A rejected cross-dataset DELETE must leave the entity in place")
           .isEqualTo(HttpStatus.OK);
     }
@@ -138,7 +140,9 @@ public abstract class DataSetSubEntityControllerIntegrationTest<
     @DisplayName("A malformed dataSetId answers 400 on GET, PUT and DELETE")
     void malformedDataSetIdAnswers400() {
       assertMalformedDataSetIdAnswers400(HttpMethod.GET, null);
-      assertMalformedDataSetIdAnswers400(HttpMethod.PUT, createUpdateInput());
+      if (supportsPut()) {
+        assertMalformedDataSetIdAnswers400(HttpMethod.PUT, createUpdateInput());
+      }
       assertMalformedDataSetIdAnswers400(HttpMethod.DELETE, null);
     }
 

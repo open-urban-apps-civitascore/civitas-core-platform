@@ -1,4 +1,4 @@
-import { FrostDataSinkSchema } from '@/generated/core/datasink'
+import { SinkNodeSchema } from '@/generated/core/pipeline'
 
 import {
   createRequirementState,
@@ -12,9 +12,9 @@ import {
 
 describe('frostPorts', () => {
   it('takes the set of ports from the generated schema', () => {
-    // The editor keeps no list of its own: the CORE DataSink schema publishes the ports, and the
+    // The editor keeps no list of its own: the CORE sink-node schema publishes the ports, and the
     // backend validates against the same document.
-    expect(FROST_SINK_PORTS).toEqual(FrostDataSinkSchema.shape.port.unwrap().options)
+    expect(FROST_SINK_PORTS).toEqual(SinkNodeSchema.shape.port.unwrap().options)
   })
 
   it('sorts every port into a logic class', () => {

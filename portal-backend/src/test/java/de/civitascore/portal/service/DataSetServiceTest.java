@@ -36,6 +36,8 @@ import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataPool;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
@@ -56,8 +58,8 @@ import de.civitascore.portal.security.AssignmentChangeAuthorizer;
 import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.removal.DataSinkRemovalService;
 import de.civitascore.portal.service.validation.DataSourceDatapoolScopeValidator;
-import de.civitascore.portal.service.validation.NgsiLdSinkReleaseValidator;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
+import de.civitascore.portal.service.validation.SinkNodeReleaseValidator;
 import de.civitascore.portal.util.DataSetPoolChangedException;
 import de.civitascore.portal.util.DataSourceScopeViolationException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -101,6 +103,7 @@ class DataSetServiceTest {
   @Mock private DashboardCleanupService dashboardCleanupService;
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private LayerRepository layerRepository;
+  @Mock private DataSinkDefinitions dataSinkDefinitions;
   @Mock private DataSetMapper dataSetMapper;
   @Mock private DataPoolRepository dataPoolRepository;
   @Mock private DashboardRepository dashboardRepository;
@@ -113,7 +116,7 @@ class DataSetServiceTest {
   @Mock private AuditorAware<UUID> auditorAware;
   @Mock private ModelRegistryGateway modelRegistryGateway;
   @Mock private PipelineClosureValidator pipelineClosureValidator;
-  @Mock private NgsiLdSinkReleaseValidator ngsiLdSinkReleaseValidator;
+  @Mock private SinkNodeReleaseValidator sinkNodeReleaseValidator;
 
   /** The NGSI-LD feature switch the service under test sees. */
   private boolean ngsiLdEnabled = true;
@@ -150,12 +153,9 @@ class DataSetServiceTest {
         new DataSetMutationGuard(dataSetRepository),
         pipelineClosureValidator,
         new NgsiLdProperties(ngsiLdEnabled),
-        ngsiLdSinkReleaseValidator,
+        sinkNodeReleaseValidator,
         new DataSinkRemovalService(
-            dataSinkRepository,
-            layerRepository,
-            modelRegistryGateway,
-            new DataSinkTableNames(modelRegistryGateway)),
+            dataSinkRepository, layerRepository, modelRegistryGateway, dataSinkDefinitions),
         dashboardAccessSyncService,
         dashboardCleanupService);
   }
@@ -195,14 +195,26 @@ class DataSetServiceTest {
     return dataSet;
   }
 
+  /** Active sinks of these types; an NGSI_LD sink has one entity type. */
   private static List<DataSink> activeSinks(DataSinkType... types) {
     return Arrays.stream(types)
         .map(type -> {
           DataSink sink = new DataSink();
           sink.setDataSinkType(type);
+          if (type == DataSinkType.NGSI_LD) {
+            entityType(sink, "WeatherObserved");
+          }
           return sink;
         })
         .toList();
+  }
+
+  private static DataSinkEntityType entityType(DataSink sink, String name) {
+    DataSinkEntityType type = new DataSinkEntityType();
+    type.setDataSink(sink);
+    type.setEntityType(name);
+    sink.getEntityTypes().add(type);
+    return type;
   }
 
   private DataSet draftDataSet(UUID id) {
@@ -291,7 +303,7 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("rejects dataset without pipelines")
+    @DisplayName("rejects a dataset without pipeline, data sink and named API")
     void rejectsNoPipelines() {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
@@ -304,18 +316,16 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("stages dataset without pipelines when an NGSI_LD API writes into an NGSI_LD sink")
-    void stagesNgsiLdDatasetWithoutPipelines() {
+    @DisplayName("stages dataset without pipelines when a removed data sink waits for its release")
+    void stagesWithoutPipelinesWhenRemovedDataSinkWaits() {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
-      NamedApi api = new NamedApi();
-      api.setSlug("ngsi-ld");
-      api.setStandard(ApiStandard.NGSI_LD);
-      ds.setNamedApis(new HashSet<>(Set.of(api)));
+      DataSink removed = new DataSink();
+      removed.setDataSinkType(DataSinkType.FROST);
+      removed.markPendingUnprovision();
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(List.of(removed));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       DataSet result = createService().stage(id);
@@ -323,20 +333,34 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("rejects dataset without pipelines when its NGSI_LD API has no NGSI_LD sink")
-    void rejectsNgsiLdApiWithoutSinkAndPipelines() {
+    @DisplayName("stages dataset without pipelines when it has a data sink")
+    void stagesWithoutPipelinesWithDataSink() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = draftDataSet(id);
+
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetId(id)).thenReturn(activeSinks(DataSinkType.FROST));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      DataSet result = createService().stage(id);
+      assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+    }
+
+    @Test
+    @DisplayName("stages dataset without pipelines when it has a named API")
+    void stagesWithoutPipelinesWithNamedApi() {
       UUID id = UUID.randomUUID();
       DataSet ds = draftDataSet(id);
       NamedApi api = new NamedApi();
-      api.setSlug("ngsi-ld");
-      api.setStandard(ApiStandard.NGSI_LD);
+      api.setSlug("weather");
+      api.setStandard(ApiStandard.CUSTOM);
       ds.setNamedApis(new HashSet<>(Set.of(api)));
 
       when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-      assertThatThrownBy(() -> createService().stage(id))
-          .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("Pipeline");
+      DataSet result = createService().stage(id);
+      assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
     }
 
     @Test
@@ -608,6 +632,25 @@ class DataSetServiceTest {
     }
 
     @Test
+    @DisplayName("rejects an NGSI_LD named API whose NGSI_LD sink has no entity type")
+    void rejectsNgsiLdApiWithNgsiLdSinkWithoutEntityTypes() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyNgsiLdDataSet(id);
+      DataSink empty = new DataSink();
+      empty.setDataSinkType(DataSinkType.NGSI_LD);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of(empty));
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("no active NGSI_LD data sink");
+
+      assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
+      verify(sagaPublisher, never()).publishCreateRequested(any());
+    }
+
+    @Test
     @DisplayName("rejects the release when an NGSI_LD sink names a DRAFT version (R-8)")
     void rejectsNgsiLdSinkPinnedToDraftVersion() {
       UUID id = UUID.randomUUID();
@@ -616,7 +659,7 @@ class DataSetServiceTest {
       when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
           .thenReturn(activeSinks(DataSinkType.NGSI_LD));
       doThrow(new InvalidInputException("dataSinks", id, "not AVAILABLE"))
-          .when(ngsiLdSinkReleaseValidator)
+          .when(sinkNodeReleaseValidator)
           .validate(ds);
 
       assertThatThrownBy(() -> createService().release(id))
@@ -625,6 +668,28 @@ class DataSetServiceTest {
 
       assertThat(ds.getDataSetStatus()).isEqualTo(DataSetStatus.READY);
       verify(sagaPublisher, never()).publishCreateRequested(any());
+    }
+
+    @Test
+    @DisplayName(
+        "names the entity type with a DRAFT version, not the Pipelines that reach its storage")
+    void namesTheDraftEntityTypeBeforeTheClosureCheck() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = readyNgsiLdDataSet(id);
+      when(dataSetRepository.findByIdWithPipelineDataSources(id)).thenReturn(Optional.of(ds));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
+      doThrow(new InvalidInputException("dataSinks", "Station", "not AVAILABLE"))
+          .when(sinkNodeReleaseValidator)
+          .validate(ds);
+      lenient()
+          .doThrow(new PipelineClosureValidationException(List.of(), List.of(UUID.randomUUID())))
+          .when(pipelineClosureValidator)
+          .validate(any(), any());
+
+      assertThatThrownBy(() -> createService().release(id))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("not AVAILABLE");
     }
 
     @Test
@@ -640,7 +705,7 @@ class DataSetServiceTest {
       DataSet result = createService().release(id);
 
       assertThat(result.getDataSetStatus()).isEqualTo(DataSetStatus.AVAILABLE);
-      verify(ngsiLdSinkReleaseValidator).validate(ds);
+      verify(sinkNodeReleaseValidator).validate(ds);
       verify(sagaPublisher).publishCreateRequested(result);
     }
   }
@@ -2704,6 +2769,9 @@ class DataSetServiceTest {
       ds.setPendingSagaType(sagaType);
       DataSink postgis = new DataSink();
       postgis.setDataSinkType(DataSinkType.POSTGIS);
+      DataSinkTable table = new DataSinkTable();
+      table.setName("readings");
+      postgis.getTables().add(table);
       DataSink frost = new DataSink();
       frost.setDataSinkType(DataSinkType.FROST);
       when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
@@ -2720,6 +2788,115 @@ class DataSetServiceTest {
       assertThat(List.of(postgis, frost)).extracting(DataSink::isProvisioned).containsOnly(true);
       verify(dataSinkRepository).save(postgis);
       verify(dataSinkRepository).save(frost);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = PendingSagaType.class,
+        names = {"CREATE", "UPDATE"})
+    @DisplayName("provisioning saga: marks the active tables provisioned, not the pending ones")
+    void provisioningSagaMarksActiveTablesProvisioned(PendingSagaType sagaType) {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(sagaType);
+      DataSink postgis = new DataSink();
+      postgis.setDataSinkType(DataSinkType.POSTGIS);
+      DataSinkTable active = new DataSinkTable();
+      active.setName("readings");
+      DataSinkTable pending = new DataSinkTable();
+      pending.setName("dropped");
+      pending.markPendingUnprovision();
+      postgis.getTables().addAll(List.of(active, pending));
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of(postgis));
+
+      createService()
+          .handleSagaCompleted(
+              id,
+              new SagaResultPayload(
+                  id.toString(), null, null, null, null, null, null, null, null, null));
+
+      assertThat(active.isProvisioned()).isTrue();
+      assertThat(pending.isProvisioned()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = PendingSagaType.class,
+        names = {"CREATE", "UPDATE"})
+    @DisplayName("provisioning saga: leaves a POSTGIS sink without active table unprovisioned")
+    void provisioningSagaLeavesEmptyPostgisSinkUnprovisioned(PendingSagaType sagaType) {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(sagaType);
+      DataSink postgis = new DataSink();
+      postgis.setDataSinkType(DataSinkType.POSTGIS);
+      DataSinkTable pending = new DataSinkTable();
+      pending.setName("dropped");
+      pending.markPendingUnprovision();
+      postgis.getTables().add(pending);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of(postgis));
+
+      createService().handleSagaCompleted(id, emptyResult(id));
+
+      assertThat(postgis.isProvisioned()).isFalse();
+      assertThat(pending.isProvisioned()).isFalse();
+    }
+
+    @Test
+    @DisplayName("release: a POSTGIS storage whose last table was dropped is no longer provisioned")
+    void releaseUnmarksPostgisStorageWhoseLastTableWasDropped() {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(PendingSagaType.CREATE);
+      DataSink postgis = new DataSink();
+      postgis.setDataSinkType(DataSinkType.POSTGIS);
+      postgis.setProvisioned(true);
+      DataSinkTable dropped = new DataSinkTable();
+      dropped.setName("dropped");
+      dropped.setProvisioned(true);
+      dropped.markPendingUnprovision();
+      postgis.getTables().add(dropped);
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of(postgis));
+
+      createService().handleSagaCompleted(id, emptyResult(id));
+
+      assertThat(postgis.isProvisioned()).isFalse();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = PendingSagaType.class,
+        names = {"CREATE", "UPDATE"})
+    @DisplayName("provisioning saga: marks the NGSI_LD sink and its entity types provisioned")
+    void provisioningSagaMarksEntityTypesProvisioned(PendingSagaType sagaType) {
+      UUID id = UUID.randomUUID();
+      DataSet ds = availableDataSet(id);
+      ds.setPendingSagaType(sagaType);
+      DataSink ngsiLd = new DataSink();
+      ngsiLd.setDataSinkType(DataSinkType.NGSI_LD);
+      DataSinkEntityType weather = entityType(ngsiLd, "WeatherObserved");
+      DataSinkEntityType station = entityType(ngsiLd, "Station");
+      when(dataSetRepository.findById(id)).thenReturn(Optional.of(ds));
+      when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
+          .thenReturn(List.of(ngsiLd));
+
+      createService().handleSagaCompleted(id, emptyResult(id));
+
+      assertThat(ngsiLd.isProvisioned()).isTrue();
+      assertThat(List.of(weather, station))
+          .extracting(DataSinkEntityType::isProvisioned)
+          .containsOnly(true);
+      verify(dataSinkRepository).save(ngsiLd);
     }
 
     @Test
@@ -2816,7 +2993,7 @@ class DataSetServiceTest {
       sink.setId(UUID.randomUUID());
       sink.setDataSinkType(type);
       sink.setProvisioned(true);
-      sink.markPendingUnprovision(null);
+      sink.markPendingUnprovision();
       return sink;
     }
 
@@ -3924,14 +4101,12 @@ class DataSetServiceTest {
     }
 
     @Test
-    @DisplayName("stages a dataset with an NGSI_LD API and sink when NGSI-LD is on")
+    @DisplayName("stages a dataset with an NGSI_LD API when NGSI-LD is on")
     void stagesNgsiLdDatasetWhenEnabled() {
       ngsiLdEnabled = true;
       UUID id = UUID.randomUUID();
       when(dataSetRepository.findByIdWithPipelineDataSources(id))
           .thenReturn(Optional.of(draftWithNgsiLdApi(id)));
-      when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))
-          .thenReturn(activeSinks(DataSinkType.NGSI_LD));
       when(dataSetRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
       assertThat(createService().stage(id).getDataSetStatus()).isEqualTo(DataSetStatus.READY);
@@ -3976,7 +4151,7 @@ class DataSetServiceTest {
       DataSink removed = new DataSink();
       removed.setDataSinkType(DataSinkType.NGSI_LD);
       removed.setProvisioned(true);
-      removed.markPendingUnprovision(null);
+      removed.markPendingUnprovision();
       when(dataSetRepository.findByIdWithPipelineDataSources(id))
           .thenReturn(Optional.of(readyDataSet(id)));
       when(dataSinkRepository.findByDataSetIdAndState(id, DataSinkState.ACTIVE))

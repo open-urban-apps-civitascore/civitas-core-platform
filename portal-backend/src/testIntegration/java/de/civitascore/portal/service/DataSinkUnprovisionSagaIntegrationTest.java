@@ -2,6 +2,7 @@ package de.civitascore.portal.service;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import de.civitascore.configadapter.model.dataset.WorkspaceNames;
@@ -13,9 +14,14 @@ import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
+import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.util.TestContainerImages;
 import java.sql.Connection;
@@ -25,6 +31,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -77,11 +84,13 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
 
   @Autowired private DataSetService dataSetService;
   @Autowired private DataSinkService dataSinkService;
+  @Autowired private DataSinkDefinitions dataSinkDefinitions;
   @Autowired private PipelineService pipelineService;
   @Autowired private PipelineRepository pipelineRepository;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DataSinkTableRepository dataSinkTableRepository;
   @Autowired private InfraTestDataFactory data;
   private SagaInfraVerifier verifier;
 
@@ -126,7 +135,7 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
   }
 
   @Test
-  void releaseAfterRemovingTheLastPostgisSink_dropsItsTableAndSchemaAndThePendingRow()
+  void releaseAfterDeletingThePostgisSink_dropsItsTableAndSchemaAndThePendingRow()
       throws Exception {
     DataSet dataSet = data.createDataSet("Unprovision last sink");
     Pipeline geoPipeline = geoPipeline(dataSet, "removed_observations");
@@ -136,7 +145,8 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
     String projectId = dataSetRepository.findById(dataSet.getId()).orElseThrow().getProjectId();
     assertThat(tableExists(schema, "removed_observations")).isTrue();
 
-    pipelineService.deleteById(geoPipeline.getId(), true);
+    pipelineService.deleteById(geoPipeline.getId());
+    dataSinkService.deleteById(removed.getId(), true);
     assertThat(dataSinkRepository.findById(removed.getId()))
         .get()
         .extracting(DataSink::getState)
@@ -156,20 +166,33 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
   }
 
   @Test
-  void releaseAfterRemovingOnePostgisSink_keepsTheTableOfTheActiveOne() throws Exception {
-    DataSet dataSet = data.createDataSet("Unprovision one of two sinks");
+  void postgisStorageWithTwoTables_releasesBothAndDropsAPendingTableAtTheNextRelease()
+      throws Exception {
+    DataSet dataSet = data.createDataSet("Unprovision one of two tables");
     Pipeline removedPipeline = geoPipeline(dataSet, "removed_observations");
-    DataSink removed = sinkOf(removedPipeline);
-    DataSink kept = sinkOf(geoPipeline(dataSet, "kept_observations"));
+    Pipeline keptPipeline = geoPipeline(dataSet, "kept_observations");
+    DataSink storage = sinkOf(removedPipeline);
+    assertThat(sinkOf(keptPipeline).getId()).isEqualTo(storage.getId());
     String schema = releaseAndReturnToDraft(dataSet);
+    assertThat(tableExists(schema, "removed_observations")).isTrue();
+    assertThat(tableExists(schema, "kept_observations")).isTrue();
+    assertThat(dataSinkTableRepository.findByDataSinkId(storage.getId()))
+        .allMatch(DataSinkTable::isProvisioned);
 
-    pipelineService.deleteById(removedPipeline.getId(), true);
+    DataSinkTable removed = tableOf(storage, "removed_observations");
+    removeTable(dataSet, storage, "removed_observations");
+    assertThat(dataSinkTableRepository.findById(removed.getId()))
+        .get()
+        .extracting(DataSinkTable::getState)
+        .isEqualTo(DataSinkState.PENDING_UNPROVISION);
     release(dataSet);
 
     assertThat(tableExists(schema, "removed_observations")).isFalse();
     assertThat(tableExists(schema, "kept_observations")).isTrue();
-    assertThat(dataSinkRepository.findById(removed.getId())).isEmpty();
-    assertThat(dataSinkRepository.findById(kept.getId()))
+    assertThat(dataSinkTableRepository.findByDataSinkId(storage.getId()))
+        .extracting(DataSinkTable::getName, DataSinkTable::getState, DataSinkTable::isProvisioned)
+        .containsExactly(tuple("kept_observations", DataSinkState.ACTIVE, true));
+    assertThat(dataSinkRepository.findById(storage.getId()))
         .get()
         .extracting(DataSink::getState, DataSink::isProvisioned)
         .containsExactly(DataSinkState.ACTIVE, true);
@@ -202,13 +225,41 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
   }
 
   @Test
-  void dataSetDelete_removesTheStorageOfActiveAndPendingSinks() throws Exception {
-    DataSet dataSet = data.createDataSet("Delete with pending sink");
-    Pipeline removedPipeline = geoPipeline(dataSet, "removed_observations");
+  void releaseWithoutPipelineAfterDeletingEveryStorage_dropsTheirData() throws Exception {
+    DataSet dataSet = data.createDataSet("Unprovision without pipeline");
+    Pipeline geoPipeline = geoPipeline(dataSet, "removed_observations");
+    DataSink postgis = sinkOf(geoPipeline);
+    String schema = releaseAndReturnToDraft(dataSet);
+    String projectId = dataSetRepository.findById(dataSet.getId()).orElseThrow().getProjectId();
+    DataSink frost =
+        dataSinkRepository.findByDataSetId(dataSet.getId()).stream()
+            .filter(sink -> sink.getDataSinkType() == DataSinkType.FROST)
+            .findFirst()
+            .orElseThrow();
+
+    pipelineService.deleteById(geoPipeline.getId());
+    dataSinkService.deleteById(postgis.getId(), true);
+    dataSinkService.deleteById(frost.getId(), true);
+    dataSetService.stage(dataSet.getId());
+    dataSetService.release(dataSet.getId());
+    awaitNoPendingSaga(dataSet);
+
+    assertThat(dataSetRepository.findById(dataSet.getId()).orElseThrow().getDataSetStatus())
+        .isEqualTo(DataSetStatus.AVAILABLE);
+    assertThat(schemaExists(schema)).isFalse();
+    assertThat(dataSinkRepository.findByDataSetId(dataSet.getId())).isEmpty();
+    verifier.verifyFrostProjectDeleted(projectId);
+  }
+
+  @Test
+  void dataSetDelete_dropsActiveAndPendingTables() throws Exception {
+    DataSet dataSet = data.createDataSet("Delete with pending table");
+    Pipeline geoPipeline = geoPipeline(dataSet, "removed_observations");
     geoPipeline(dataSet, "kept_observations");
+    DataSink storage = sinkOf(geoPipeline);
     String schema = releaseAndReturnToDraft(dataSet);
 
-    pipelineService.deleteById(removedPipeline.getId(), true);
+    removeTable(dataSet, storage, "removed_observations");
     dataSetService.deleteById(dataSet.getId());
 
     await()
@@ -225,6 +276,40 @@ class DataSinkUnprovisionSagaIntegrationTest extends AbstractSagaIntegrationTest
 
   private DataSink sinkOf(Pipeline pipeline) {
     return dataSinkRepository.findByPipelinesId(pipeline.getId()).getFirst();
+  }
+
+  /** Replaces the storage's configuration with its active tables but the named one. */
+  private void removeTable(DataSet dataSet, DataSink storage, String name) {
+    DataSinkInputDTO input =
+        transactionTemplate.execute(status -> {
+          DataSink current =
+              dataSinkRepository.findByIdWithRelations(storage.getId()).orElseThrow();
+          Map<UUID, String> elements = dataSinkDefinitions.elementsById(current);
+          DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
+          current.getTables().stream()
+              .filter(table -> table.isActive() && !table.getName().equals(name))
+              .forEach(table -> {
+                DataSinkTableInputDTO entry = new DataSinkTableInputDTO();
+                entry.setId(table.getId());
+                entry.setName(table.getName());
+                entry.setElement(elements.get(table.getId()));
+                configuration.getTables().add(entry);
+              });
+          DataSinkInputDTO replace = new DataSinkInputDTO();
+          replace.setName("Geodaten-Speicher");
+          replace.setDataSinkType(DataSinkType.POSTGIS);
+          replace.setConfiguration(configuration);
+          replace.setConfirmDataLoss(true);
+          return replace;
+        });
+    dataSinkService.update(dataSet.getId(), storage.getId(), input);
+  }
+
+  private DataSinkTable tableOf(DataSink storage, String name) {
+    return dataSinkTableRepository.findByDataSinkId(storage.getId()).stream()
+        .filter(table -> table.getName().equals(name))
+        .findFirst()
+        .orElseThrow();
   }
 
   private DataSink linkFrostSinkToNewPipeline(DataSet dataSet) {

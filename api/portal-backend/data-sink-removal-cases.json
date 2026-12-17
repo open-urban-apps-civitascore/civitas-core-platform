@@ -1,21 +1,20 @@
 {
-  "description": "What a request removes from its Dataset. The backend (DataSinkRemovalPlanSharedCasesTest) and the portal frontend (dataSinkRemoval.test.ts) both run every case, so their two calculations cannot drift apart. Ids are labels; each side maps them to its own ids. 'expected' lists ids in any order.",
+  "description": "What the direct delete of Data storages removes from its Dataset. A deleted Data storage has no Pipeline. The backend (DataSinkRemovalPlanSharedCasesTest) and the portal frontend (dataSinkRemoval.test.ts) both run every case, so their two calculations cannot drift apart. Ids are labels; each side maps them to its own ids. 'expected' lists ids in any order.",
   "cases": [
     {
-      "name": "a Pipeline delete removes a Data sink that was never released, and nothing else",
+      "name": "deleting a Data storage that was never released removes nothing else and deletes no stored data",
       "dataSinks": [
         {
           "id": "sink",
           "type": "POSTGIS",
           "provisioned": false,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         }
       ],
       "layers": [],
       "apis": [],
       "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "sink" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["sink"]
       },
       "expected": {
         "dataSinks": ["sink"],
@@ -25,22 +24,30 @@
       }
     },
     {
-      "name": "removing the last PostGIS Data sink removes its Layer and the OWS API and deletes stored data",
+      "name": "deleting the PostGIS Data storage removes its Layer and the OWS API and deletes stored data",
       "dataSinks": [
         {
           "id": "postgis",
           "type": "POSTGIS",
           "provisioned": true,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         }
       ],
       "layers": [
-        { "id": "layer", "dataSinkId": "postgis", "namedApiId": "ows" }
+        {
+          "id": "layer",
+          "dataSinkId": "postgis",
+          "namedApiId": "ows"
+        }
       ],
-      "apis": [{ "id": "ows", "standard": "OWS" }],
+      "apis": [
+        {
+          "id": "ows",
+          "standard": "OWS"
+        }
+      ],
       "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "postgis" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["postgis"]
       },
       "expected": {
         "dataSinks": ["postgis"],
@@ -50,90 +57,7 @@
       }
     },
     {
-      "name": "a replacement PostGIS Data sink keeps the OWS API, but the Layer of the removed one goes",
-      "dataSinks": [
-        {
-          "id": "old",
-          "type": "POSTGIS",
-          "provisioned": true,
-          "pipelineIds": ["pipeline"]
-        },
-        {
-          "id": "replacement",
-          "type": "POSTGIS",
-          "provisioned": false,
-          "pipelineIds": []
-        }
-      ],
-      "layers": [{ "id": "layer", "dataSinkId": "old", "namedApiId": "ows" }],
-      "apis": [{ "id": "ows", "standard": "OWS" }],
-      "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "old" }],
-        "deletedDataSinkIds": []
-      },
-      "expected": {
-        "dataSinks": ["old"],
-        "layers": ["layer"],
-        "apis": [],
-        "deletesStoredData": true
-      }
-    },
-    {
-      "name": "a Data sink that another Pipeline still writes into stays",
-      "dataSinks": [
-        {
-          "id": "shared",
-          "type": "POSTGIS",
-          "provisioned": true,
-          "pipelineIds": ["deleted", "other"]
-        }
-      ],
-      "layers": [
-        { "id": "layer", "dataSinkId": "shared", "namedApiId": "ows" }
-      ],
-      "apis": [{ "id": "ows", "standard": "OWS" }],
-      "request": {
-        "removedLinks": [{ "pipelineId": "deleted", "dataSinkId": "shared" }],
-        "deletedDataSinkIds": []
-      },
-      "expected": {
-        "dataSinks": [],
-        "layers": [],
-        "apis": [],
-        "deletesStoredData": false
-      }
-    },
-    {
-      "name": "a Data sink without a Pipeline stays and keeps backing its API",
-      "dataSinks": [
-        {
-          "id": "linked",
-          "type": "FROST",
-          "provisioned": false,
-          "pipelineIds": ["pipeline"]
-        },
-        {
-          "id": "unlinked",
-          "type": "FROST",
-          "provisioned": true,
-          "pipelineIds": []
-        }
-      ],
-      "layers": [],
-      "apis": [{ "id": "sta", "standard": "STA" }],
-      "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "linked" }],
-        "deletedDataSinkIds": []
-      },
-      "expected": {
-        "dataSinks": ["linked"],
-        "layers": [],
-        "apis": [],
-        "deletesStoredData": false
-      }
-    },
-    {
-      "name": "deleting the last FROST Data sink directly removes the STA API",
+      "name": "deleting the FROST Data storage removes the STA API",
       "dataSinks": [
         {
           "id": "frost",
@@ -143,42 +67,14 @@
         }
       ],
       "layers": [],
-      "apis": [{ "id": "sta", "standard": "STA" }],
-      "request": { "removedLinks": [], "deletedDataSinkIds": ["frost"] },
-      "expected": {
-        "dataSinks": ["frost"],
-        "layers": [],
-        "apis": ["sta"],
-        "deletesStoredData": true
-      }
-    },
-    {
-      "name": "removing the last FROST Data sink keeps the OWS API and its Layers",
-      "dataSinks": [
+      "apis": [
         {
-          "id": "frost",
-          "type": "FROST",
-          "provisioned": true,
-          "pipelineIds": ["sensor"]
-        },
-        {
-          "id": "postgis",
-          "type": "POSTGIS",
-          "provisioned": true,
-          "pipelineIds": ["map"]
+          "id": "sta",
+          "standard": "STA"
         }
       ],
-      "layers": [
-        { "id": "layer", "dataSinkId": "postgis", "namedApiId": "ows" }
-      ],
-      "apis": [
-        { "id": "sta", "standard": "STA" },
-        { "id": "ows", "standard": "OWS" },
-        { "id": "custom", "standard": "CUSTOM" }
-      ],
       "request": {
-        "removedLinks": [{ "pipelineId": "sensor", "dataSinkId": "frost" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["frost"]
       },
       "expected": {
         "dataSinks": ["frost"],
@@ -188,35 +84,91 @@
       }
     },
     {
-      "name": "a Pipeline delete removes Data sinks of both types with both APIs, but never a CUSTOM API",
+      "name": "deleting the FROST Data storage keeps the OWS API and its Layers",
       "dataSinks": [
         {
           "id": "frost",
           "type": "FROST",
           "provisioned": true,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
+        },
+        {
+          "id": "postgis",
+          "type": "POSTGIS",
+          "provisioned": true,
+          "pipelineIds": []
+        }
+      ],
+      "layers": [
+        {
+          "id": "layer",
+          "dataSinkId": "postgis",
+          "namedApiId": "ows"
+        }
+      ],
+      "apis": [
+        {
+          "id": "sta",
+          "standard": "STA"
+        },
+        {
+          "id": "ows",
+          "standard": "OWS"
+        },
+        {
+          "id": "custom",
+          "standard": "CUSTOM"
+        }
+      ],
+      "request": {
+        "deletedDataSinkIds": ["frost"]
+      },
+      "expected": {
+        "dataSinks": ["frost"],
+        "layers": [],
+        "apis": ["sta"],
+        "deletesStoredData": true
+      }
+    },
+    {
+      "name": "deleting Data storages of both types removes both APIs, but never a CUSTOM API",
+      "dataSinks": [
+        {
+          "id": "frost",
+          "type": "FROST",
+          "provisioned": true,
+          "pipelineIds": []
         },
         {
           "id": "postgis",
           "type": "POSTGIS",
           "provisioned": false,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         }
       ],
       "layers": [
-        { "id": "layer", "dataSinkId": "postgis", "namedApiId": "ows" }
+        {
+          "id": "layer",
+          "dataSinkId": "postgis",
+          "namedApiId": "ows"
+        }
       ],
       "apis": [
-        { "id": "sta", "standard": "STA" },
-        { "id": "ows", "standard": "OWS" },
-        { "id": "custom", "standard": "CUSTOM" }
+        {
+          "id": "sta",
+          "standard": "STA"
+        },
+        {
+          "id": "ows",
+          "standard": "OWS"
+        },
+        {
+          "id": "custom",
+          "standard": "CUSTOM"
+        }
       ],
       "request": {
-        "removedLinks": [
-          { "pipelineId": "pipeline", "dataSinkId": "frost" },
-          { "pipelineId": "pipeline", "dataSinkId": "postgis" }
-        ],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["frost", "postgis"]
       },
       "expected": {
         "dataSinks": ["frost", "postgis"],
@@ -226,26 +178,36 @@
       }
     },
     {
-      "name": "a Layer goes with its API even when its own Data sink stays",
+      "name": "a Layer goes with its API even when its own Data storage stays",
       "dataSinks": [
         {
           "id": "postgis",
           "type": "POSTGIS",
           "provisioned": true,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         },
         {
           "id": "frost",
           "type": "FROST",
           "provisioned": true,
-          "pipelineIds": ["other"]
+          "pipelineIds": []
         }
       ],
-      "layers": [{ "id": "layer", "dataSinkId": "frost", "namedApiId": "ows" }],
-      "apis": [{ "id": "ows", "standard": "OWS" }],
+      "layers": [
+        {
+          "id": "layer",
+          "dataSinkId": "frost",
+          "namedApiId": "ows"
+        }
+      ],
+      "apis": [
+        {
+          "id": "ows",
+          "standard": "OWS"
+        }
+      ],
       "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "postgis" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["postgis"]
       },
       "expected": {
         "dataSinks": ["postgis"],
@@ -255,23 +217,28 @@
       }
     },
     {
-      "name": "the last PostGIS Data sink takes only the OWS API, never an STA API that no Data sink backs",
+      "name": "the PostGIS Data storage takes only the OWS API, never an STA API that no Data storage backs",
       "dataSinks": [
         {
           "id": "postgis",
           "type": "POSTGIS",
           "provisioned": true,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         }
       ],
       "layers": [],
       "apis": [
-        { "id": "ows", "standard": "OWS" },
-        { "id": "sta", "standard": "STA" }
+        {
+          "id": "ows",
+          "standard": "OWS"
+        },
+        {
+          "id": "sta",
+          "standard": "STA"
+        }
       ],
       "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "postgis" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["postgis"]
       },
       "expected": {
         "dataSinks": ["postgis"],
@@ -281,29 +248,36 @@
       }
     },
     {
-      "name": "a Layer linked to no API goes only with its own Data sink",
+      "name": "a Layer linked to no API goes only with its own Data storage",
       "dataSinks": [
         {
           "id": "removed",
           "type": "POSTGIS",
           "provisioned": false,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         },
         {
           "id": "kept",
           "type": "POSTGIS",
           "provisioned": false,
-          "pipelineIds": ["other"]
+          "pipelineIds": []
         }
       ],
       "layers": [
-        { "id": "layerOfRemoved", "dataSinkId": "removed", "namedApiId": null },
-        { "id": "layerOfKept", "dataSinkId": "kept", "namedApiId": null }
+        {
+          "id": "layerOfRemoved",
+          "dataSinkId": "removed",
+          "namedApiId": null
+        },
+        {
+          "id": "layerOfKept",
+          "dataSinkId": "kept",
+          "namedApiId": null
+        }
       ],
       "apis": [],
       "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "removed" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["removed"]
       },
       "expected": {
         "dataSinks": ["removed"],
@@ -313,58 +287,37 @@
       }
     },
     {
-      "name": "the last NGSI-LD Data sink takes every NGSI-LD API, never a CUSTOM API",
+      "name": "the NGSI-LD Data storage takes every NGSI-LD API, never a CUSTOM API",
       "dataSinks": [
         {
           "id": "ngsi",
           "type": "NGSI_LD",
           "provisioned": true,
-          "pipelineIds": ["pipeline"]
+          "pipelineIds": []
         }
       ],
       "layers": [],
       "apis": [
-        { "id": "public", "standard": "NGSI_LD" },
-        { "id": "sensors", "standard": "NGSI_LD" },
-        { "id": "custom", "standard": "CUSTOM" }
+        {
+          "id": "public",
+          "standard": "NGSI_LD"
+        },
+        {
+          "id": "sensors",
+          "standard": "NGSI_LD"
+        },
+        {
+          "id": "custom",
+          "standard": "CUSTOM"
+        }
       ],
       "request": {
-        "removedLinks": [{ "pipelineId": "pipeline", "dataSinkId": "ngsi" }],
-        "deletedDataSinkIds": []
+        "deletedDataSinkIds": ["ngsi"]
       },
       "expected": {
         "dataSinks": ["ngsi"],
         "layers": [],
         "apis": ["public", "sensors"],
-        "deletesStoredData": true
-      }
-    },
-    {
-      "name": "a remaining NGSI-LD Data sink keeps the NGSI-LD API",
-      "dataSinks": [
-        {
-          "id": "gone",
-          "type": "NGSI_LD",
-          "provisioned": true,
-          "pipelineIds": ["weather"]
-        },
-        {
-          "id": "kept",
-          "type": "NGSI_LD",
-          "provisioned": true,
-          "pipelineIds": ["parking"]
-        }
-      ],
-      "layers": [],
-      "apis": [{ "id": "ngsi", "standard": "NGSI_LD" }],
-      "request": {
-        "removedLinks": [{ "pipelineId": "weather", "dataSinkId": "gone" }],
-        "deletedDataSinkIds": []
-      },
-      "expected": {
-        "dataSinks": ["gone"],
-        "layers": [],
-        "apis": [],
         "deletesStoredData": true
       }
     }

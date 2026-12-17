@@ -48,7 +48,7 @@ These payloads fail the step:
 | The context ID in `jsonldContext` is no document that this release writes | Delete |
 | Else | Keep |
 
-A new Data structure version or another entity type gives the type a new context ID. The old document is gone after the release, and the broker cannot change the context of a subscription. So the release deletes these subscriptions, and the owner creates a new one. A `jsonldContext` of another form, for example the core context, keeps the subscription. The portal asks for `confirmDataLoss` before such a change of a released Data storage.
+A new Data structure version or another entity type gives the type a new context ID. The old document is gone after the release, and the broker cannot change the context of a subscription. So the release deletes these subscriptions, and the owner creates a new one. A `jsonldContext` of another form, for example the core context, keeps the subscription. The portal does not change the entity type or the Data structure version of an existing entry, so such a change is a new entity type.
 
 ## Saga participation
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { DataSink, DATASINK_STATUS, DATASINK_TYPES, DataSinkStatus } from '@/types/datasinks'
+
 import type { Pipeline, PipelineNode } from '../_types/pipeline'
 import { createEmptyPipeline } from './pipelineService'
 import { isValidNifiCron, type PipelineValidationContext, validatePipeline } from './validationService'
@@ -1053,168 +1055,144 @@ describe('validateCronAndMappingWired', () => {
   })
 })
 
-describe('validateUniqueGeoPersistenceTableNames', () => {
-  const DUPLICATE_KEY = 'validation.messages.duplicateTableName'
+describe('validateSinkNodeReferences', () => {
+  const STORAGE_UNAVAILABLE_KEY = 'validation.messages.dataStorageUnavailable'
+  const TABLE_UNAVAILABLE_KEY = 'validation.messages.tableUnavailable'
 
-  const geoWithTable = (id: string, tableName: string): TestNode => ({
+  const geoNode = (id: string, tableId?: string): TestNode => ({
     id,
     type: 'geoPersistence',
-    data: { label: id, configured: true, entityType: 'persistence', tableName },
+    data: { label: id, configured: true, entityType: 'persistence', ...(tableId ? { tableId } : {}) },
   })
 
-  const duplicateErrors = (pipeline: Pipeline, context?: PipelineValidationContext) =>
-    validatePipeline(pipeline, context).errors.filter(error => error.messageKey === DUPLICATE_KEY)
-
-  it('flags the second node of a duplicate pair with its own pipeline name', () => {
-    const pipeline = pipelineWith([geoWithTable('geo-1', 'roads'), geoWithTable('geo-2', 'roads')])
-    const errors = duplicateErrors(pipeline)
-    expect(errors).toHaveLength(1)
-    expect(errors[0].elementId).toBe('geo-2')
-    expect(errors[0].messageParams).toEqual({ tableName: 'roads', pipeline: pipeline.name })
+  const table = (id: string, status: DataSinkStatus = DATASINK_STATUS.PROVISIONED) => ({
+    id,
+    dataSetId: 'ds-1',
+    dataSinkId: 'sink-postgis',
+    name: id,
+    element: `urn:test:element:${id}`,
+    status,
+    inUseByLayer: false,
+    createdAt: '2026-01-01T00:00:00',
+    modifiedAt: '2026-01-01T00:00:00',
   })
 
-  it('compares trimmed and case-insensitively, like the backend', () => {
-    const pipeline = pipelineWith([geoWithTable('geo-1', 'roads'), geoWithTable('geo-2', ' Roads ')])
-    expect(duplicateErrors(pipeline)).toHaveLength(1)
+  const postgisStorage = (
+    tables: DataSink['configuration']['tables'] = [],
+    status: DataSinkStatus = DATASINK_STATUS.PROVISIONED,
+  ): DataSink => ({
+    id: 'sink-postgis',
+    dataSetId: 'ds-1',
+    name: 'Geo',
+    pipelineIds: [],
+    dataSinkType: DATASINK_TYPES.POSTGIS,
+    status,
+    inUseByPipeline: false,
+    inUseByLayer: false,
+    configuration: { tables, entityTypes: [] },
+    createdAt: '2026-01-01T00:00:00',
+    modifiedAt: '2026-01-01T00:00:00',
   })
 
-  it('accepts distinct names and ignores nodes without a name', () => {
-    const pipeline = pipelineWith([
-      geoWithTable('geo-1', 'roads'),
-      geoWithTable('geo-2', 'rivers'),
-      geoWithTable('geo-3', ''),
-      geoWithTable('geo-4', '  '),
-    ])
-    expect(duplicateErrors(pipeline)).toEqual([])
+  const errorsOf = (pipeline: Pipeline, context: PipelineValidationContext, key: string) =>
+    validatePipeline(pipeline, context).errors.filter(error => error.messageKey === key)
+
+  it('does not run while the Data storages are not loaded', () => {
+    const pipeline = pipelineWith([geoNode('geo-1', 'table-1')])
+    expect(errorsOf(pipeline, {}, STORAGE_UNAVAILABLE_KEY)).toEqual([])
   })
 
-  it('names the other pipeline for a name used outside this one', () => {
-    const pipeline = pipelineWith([geoWithTable('geo-1', 'Roads')])
-    const errors = duplicateErrors(pipeline, { tableNameOwners: { roads: 'Water' } })
+  it('flags a sink node whose Data storage type is not present', () => {
+    const pipeline = pipelineWith([geoNode('geo-1')])
+    const errors = errorsOf(pipeline, { dataSinks: [] }, STORAGE_UNAVAILABLE_KEY)
     expect(errors).toHaveLength(1)
     expect(errors[0].elementId).toBe('geo-1')
-    expect(errors[0].messageParams).toEqual({ tableName: 'Roads', pipeline: 'Water' })
   })
 
-  it('reports every node of a name used twice here and elsewhere', () => {
-    const pipeline = pipelineWith([geoWithTable('geo-1', 'roads'), geoWithTable('geo-2', 'roads')])
-    const errors = duplicateErrors(pipeline, { tableNameOwners: { roads: 'Water' } })
-    expect(errors.map(error => [error.elementId, error.messageParams?.pipeline])).toEqual([
-      ['geo-1', 'Water'],
-      ['geo-2', pipeline.name],
-    ])
+  it('flags a sink node whose Data storage is scheduled for deletion', () => {
+    const pipeline = pipelineWith([geoNode('geo-1')])
+    const storage = postgisStorage([], DATASINK_STATUS.SCHEDULED_FOR_DELETION)
+    expect(errorsOf(pipeline, { dataSinks: [storage] }, STORAGE_UNAVAILABLE_KEY)).toHaveLength(1)
   })
 
-  it('accepts a pipeline whose names are not used elsewhere', () => {
-    const pipeline = pipelineWith([geoWithTable('geo-1', 'roads')])
-    expect(duplicateErrors(pipeline, { tableNameOwners: { rivers: 'Water' } })).toEqual([])
-  })
-})
-
-describe('NGSI-LD sinks', () => {
-  const NGSI_URN = 'urn:core:platform:civitas:datastructure:common:40d62719-abbf-8678-b20d-76f1ab99a2eb:1.0.0'
-
-  const ngsiLdAt = (id: string, ngsiLdEntityType: string): TestNode => ({
-    id,
-    type: 'ngsiLd',
-    data: {
-      label: id,
-      configured: true,
-      entityType: 'ngsiLd',
-      dataStructureVersionId: 'ds-1/v-1',
-      dataStructureUrn: NGSI_URN,
-      ngsiLdEntityType,
-    },
+  it('accepts a geoPersistence node without a table while its storage is active', () => {
+    const pipeline = pipelineWith([geoNode('geo-1')])
+    const storage = postgisStorage([table('table-1')])
+    expect(errorsOf(pipeline, { dataSinks: [storage] }, STORAGE_UNAVAILABLE_KEY)).toEqual([])
+    expect(errorsOf(pipeline, { dataSinks: [storage] }, TABLE_UNAVAILABLE_KEY)).toEqual([])
   })
 
-  const messagesOf = (pipeline: Pipeline, context?: PipelineValidationContext) =>
-    validatePipeline(pipeline, context)
-      .errors.filter(error => error.messageKey.includes('NgsiLd') || error.messageKey.includes('ngsiLd'))
-      .map(error => error.messageKey.replace('validation.messages.', ''))
-
-  it('accepts a valid NGSI-LD node', () => {
-    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')])
-    expect(messagesOf(pipeline)).toEqual([])
-  })
-
-  it('rejects an entity type that does not match the pattern', () => {
-    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', '1Weather')]))).toEqual(['ngsiLdEntityTypeInvalid'])
-    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Weather-Observed')]))).toEqual(['ngsiLdEntityTypeInvalid'])
-  })
-
-  it('rejects an entity type that is a term of the NGSI-LD core context', () => {
-    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'Feature')]))).toEqual(['ngsiLdEntityTypeCoreTerm'])
-  })
-
-  const OTHER_URN = NGSI_URN.replace('1.0.0', '2.0.0')
-  const withVersion = (node: TestNode, dataStructureVersionId: string, dataStructureUrn: string): TestNode => ({
-    ...node,
-    data: { ...node.data, dataStructureVersionId, dataStructureUrn },
-  })
-
-  it('accepts an entity type that another pipeline stores with the same data structure version (D5)', () => {
-    const context = {
-      ngsiLdEntityTypeUsages: {
-        WeatherObserved: [{ pipelineName: 'Weather', dataStructureVersionId: 'ds-1/v-1', dataStructureUrn: NGSI_URN }],
-      },
-    }
-    expect(messagesOf(pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')]), context)).toEqual([])
-  })
-
-  it('accepts two nodes of one pipeline with the same entity type and data structure version (D5)', () => {
-    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved'), ngsiLdAt('ngsi-2', 'WeatherObserved')])
-    expect(messagesOf(pipeline)).toEqual([])
-  })
-
-  it('rejects an entity type that another pipeline stores with another data structure version (D6)', () => {
-    const pipeline = pipelineWith([ngsiLdAt('ngsi-1', 'WeatherObserved')])
-    const errors = validatePipeline(pipeline, {
-      ngsiLdEntityTypeUsages: {
-        WeatherObserved: [{ pipelineName: 'Weather', dataStructureVersionId: 'ds-1/v-2', dataStructureUrn: OTHER_URN }],
-      },
-    }).errors
-    const conflicts = errors.filter(error => error.messageKey === 'validation.messages.ngsiLdEntityTypeVersionConflict')
-    expect(conflicts).toHaveLength(1)
-    expect(conflicts[0].elementId).toBe('ngsi-1')
-    expect(conflicts[0].messageParams).toEqual({ entityType: 'WeatherObserved', pipeline: 'Weather' })
-  })
-
-  it('rejects two nodes of one pipeline with the same entity type and other data structure versions (D6)', () => {
-    const pipeline = pipelineWith([
-      ngsiLdAt('ngsi-1', 'WeatherObserved'),
-      withVersion(ngsiLdAt('ngsi-2', 'WeatherObserved'), 'ds-1/v-2', OTHER_URN),
-    ])
-    const errors = validatePipeline(pipeline).errors.filter(
-      error => error.messageKey === 'validation.messages.ngsiLdEntityTypeVersionConflict',
-    )
+  it('flags a geoPersistence node whose table is not among the active tables', () => {
+    const pipeline = pipelineWith([geoNode('geo-1', 'table-gone')])
+    const storage = postgisStorage([table('table-1')])
+    const errors = errorsOf(pipeline, { dataSinks: [storage] }, TABLE_UNAVAILABLE_KEY)
     expect(errors).toHaveLength(1)
-    expect(errors[0].elementId).toBe('ngsi-2')
-    expect(errors[0].messageParams).toEqual({ entityType: 'WeatherObserved', pipeline: pipeline.name })
+    expect(errors[0].elementId).toBe('geo-1')
   })
 
-  it('accepts an entity type of another pipeline that writes into the same Data storage (E10)', () => {
-    const shared = {
-      ...ngsiLdAt('ngsi-1', 'WeatherObserved'),
-      data: { ...ngsiLdAt('ngsi-1', 'WeatherObserved').data, entityId: 'sink-1' },
-    }
-    const context = {
-      ngsiLdEntityTypeUsages: {
-        WeatherObserved: [
-          {
-            pipelineName: 'Stammdaten',
-            dataSinkId: 'sink-1',
-            dataStructureVersionId: 'ds-1/v-1',
-            dataStructureUrn: NGSI_URN,
-          },
-        ],
-      },
-    }
-    expect(messagesOf(pipelineWith([shared]), context)).toEqual([])
+  it('flags a geoPersistence node whose table is scheduled for deletion', () => {
+    const pipeline = pipelineWith([geoNode('geo-1', 'table-1')])
+    const storage = postgisStorage([table('table-1', DATASINK_STATUS.SCHEDULED_FOR_DELETION)])
+    expect(errorsOf(pipeline, { dataSinks: [storage] }, TABLE_UNAVAILABLE_KEY)).toHaveLength(1)
   })
 
-  it('reports unconfigured NGSI-LD nodes', () => {
-    const unconfigured = { ...ngsiLdAt('ngsi-1', ''), data: { ...ngsiLdAt('ngsi-1', '').data, configured: false } }
-    expect(errorsFor(pipelineWith([unconfigured]), 'nodeNotConfigured')).toHaveLength(1)
+  it('accepts a geoPersistence node that points at an active table', () => {
+    const pipeline = pipelineWith([geoNode('geo-1', 'table-1')])
+    const storage = postgisStorage([table('table-1')])
+    expect(errorsOf(pipeline, { dataSinks: [storage] }, TABLE_UNAVAILABLE_KEY)).toEqual([])
+  })
+
+  describe('NGSI-LD entity types', () => {
+    const ENTITY_TYPE_UNAVAILABLE_KEY = 'validation.messages.entityTypeUnavailable'
+
+    const ngsiLdNode = (id: string, entityTypeId: string): TestNode => ({
+      id,
+      type: 'ngsiLd',
+      data: { label: id, configured: entityTypeId !== '', entityType: 'ngsiLd', entityTypeId },
+    })
+
+    const entityType = (id: string, status: DataSinkStatus = DATASINK_STATUS.PROVISIONED) => ({
+      id,
+      dataSinkId: 'sink-ngsi',
+      entityType: `Type${id}`,
+      element: `urn:test:element:${id}`,
+      status,
+      createdAt: '2026-01-01T00:00:00',
+      modifiedAt: '2026-01-01T00:00:00',
+    })
+
+    const ngsiLdStorage = (entityTypes: DataSink['configuration']['entityTypes']): DataSink => ({
+      ...postgisStorage(),
+      id: 'sink-ngsi',
+      dataSinkType: DATASINK_TYPES.NGSI_LD,
+      configuration: { tables: [], entityTypes },
+    })
+
+    it('accepts an NGSI-LD node that points at an active entity type', () => {
+      const pipeline = pipelineWith([ngsiLdNode('ngsi-1', 'et-1')])
+      const storage = ngsiLdStorage([entityType('et-1')])
+      expect(errorsOf(pipeline, { dataSinks: [storage] }, ENTITY_TYPE_UNAVAILABLE_KEY)).toEqual([])
+    })
+
+    it('accepts an NGSI-LD node without an entity type while its storage is active', () => {
+      const pipeline = pipelineWith([ngsiLdNode('ngsi-1', '')])
+      const storage = ngsiLdStorage([entityType('et-1')])
+      expect(errorsOf(pipeline, { dataSinks: [storage] }, ENTITY_TYPE_UNAVAILABLE_KEY)).toEqual([])
+    })
+
+    it('flags an NGSI-LD node whose entity type is not among the storage entity types', () => {
+      const pipeline = pipelineWith([ngsiLdNode('ngsi-1', 'et-gone')])
+      const storage = ngsiLdStorage([entityType('et-1')])
+      const errors = errorsOf(pipeline, { dataSinks: [storage] }, ENTITY_TYPE_UNAVAILABLE_KEY)
+      expect(errors).toHaveLength(1)
+      expect(errors[0].elementId).toBe('ngsi-1')
+    })
+
+    it('flags an NGSI-LD node whose entity type is scheduled for deletion', () => {
+      const pipeline = pipelineWith([ngsiLdNode('ngsi-1', 'et-1')])
+      const storage = ngsiLdStorage([entityType('et-1', DATASINK_STATUS.SCHEDULED_FOR_DELETION)])
+      expect(errorsOf(pipeline, { dataSinks: [storage] }, ENTITY_TYPE_UNAVAILABLE_KEY)).toHaveLength(1)
+    })
   })
 })
 

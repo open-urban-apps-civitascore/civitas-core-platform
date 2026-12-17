@@ -254,7 +254,7 @@ class VersionDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         String sink = sinkInto(first);
         registry.storeDataSink(logical(sink),
-            mapper.readTree("{\"title\": \"Store\", \"element\": \"%s\"}".formatted(UrnParser.withVersion(structure, "2.0.0"))),
+            mapper.readTree("{\"title\": \"Store\", \"tables\": [{\"name\": \"store\", \"element\": \"%s\"}]}".formatted(UrnParser.withVersion(structure, "2.0.0"))),
             VersionBump.MINOR);
 
         assertThat(modelForge.versionDeletionBlockers(new ArtifactId(first))).isEmpty();
@@ -267,7 +267,7 @@ class VersionDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
         library(VersionBump.MAJOR, null, "Station", STATION_V2);
         String sinkV1 = sinkInto(first);
         registry.storeDataSink(logical(sinkV1),
-            mapper.readTree("{\"title\": \"Store\", \"element\": \"%s\"}".formatted(UrnParser.withVersion(structure, "2.0.0"))),
+            mapper.readTree("{\"title\": \"Store\", \"tables\": [{\"name\": \"store\", \"element\": \"%s\"}]}".formatted(UrnParser.withVersion(structure, "2.0.0"))),
             VersionBump.MINOR);
         registry.storePipeline(urns.urn("pipeline", UUID.randomUUID()), mapper.readTree("""
             {"$schema": "https://civitasconnect.digital/core/pipeline/v1", "title": "Ingest",
@@ -516,7 +516,7 @@ class VersionDeletionDatabaseTest extends AbstractRegistryDatabaseTest {
 
     private String sinkInto(String target) {
         return registry.storeDataSink(urns.urn("datasink", UUID.randomUUID()),
-            mapper.readTree("{\"title\": \"Store\", \"element\": \"%s\"}".formatted(target)), VersionBump.PATCH);
+            mapper.readTree("{\"title\": \"Store\", \"tables\": [{\"name\": \"store\", \"element\": \"%s\"}]}".formatted(target)), VersionBump.PATCH);
     }
 
     private static String logical(String urn) {

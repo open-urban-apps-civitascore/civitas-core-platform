@@ -1,0 +1,45 @@
+meta {
+  name: Remove the table
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
+  body: json
+  auth: inherit
+}
+
+params:query {
+  ~confirmDataLoss: true
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{postgisDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "Geodaten-Speicher",
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": []
+    }
+  }
+}
+
+tests {
+  test("Table removed", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.body.configuration.tables.map(t => t.id)).to.not.include(bru.getVar('tableId'));
+  });
+}
+
+docs {
+  A table the list leaves out is removed. A table that a sink node selects answers `409 RESOURCE_IN_USE` and nothing changes. Otherwise its Layers are deleted. A table that was never provisioned is deleted at once; a provisioned table is scheduled for deletion, stays listed with `status: SCHEDULED_FOR_DELETION` and keeps its data until the next release drops it.
+
+  **Confirmation:** Removing a provisioned table needs `confirmDataLoss=true`. Without it the backend answers `409` with type `urn:civitas:error:REMOVAL_NOT_CONFIRMED` and changes nothing; the property `removal` lists the Layers that would go. The table of this collection is not provisioned, so it goes without confirmation.
+
+  **Expected Response:** 200 OK. 409 `RESOURCE_IN_USE` if a sink node selects the table. 409 `REMOVAL_NOT_CONFIRMED` if the table is provisioned and `confirmDataLoss` is not `true`.
+}

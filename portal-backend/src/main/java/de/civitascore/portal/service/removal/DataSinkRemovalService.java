@@ -3,14 +3,15 @@ package de.civitascore.portal.service.removal;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.LayerRepository;
-import de.civitascore.portal.service.DataSinkTableNames;
-import de.civitascore.portal.util.InvalidInputException;
+import de.civitascore.portal.service.DataSinkDefinitions;
+import de.civitascore.portal.service.DataSinkDefinitions.TableDefinition;
 import de.civitascore.portal.util.ResourceInUseException;
 import java.util.List;
 import java.util.Set;
@@ -27,10 +28,10 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * Owns the change of the links between Pipelines and Data sinks and the removal it causes (see
- * {@link DataSinkRemovalPlan}): the Pipeline create, update and delete and the direct Data sink
- * delete {@link #prepare} it before their first write and {@link #apply} it in the same
- * transaction.
+ * Owns the links between Pipelines and Data sinks and the direct delete of a Data sink (see {@link
+ * DataSinkRemovalPlan}). The Pipeline create, update and delete prepare their link change before
+ * their first write and {@link #apply} it in the same transaction. A Pipeline change only changes
+ * links: a Data sink stays until it is deleted directly.
  */
 @Slf4j
 @Service
@@ -40,41 +41,28 @@ public class DataSinkRemovalService {
   private final DataSinkRepository dataSinkRepository;
   private final LayerRepository layerRepository;
   private final ModelRegistryGateway modelRegistryGateway;
-  private final DataSinkTableNames dataSinkTableNames;
+  private final DataSinkDefinitions dataSinkDefinitions;
 
   /**
-   * Checks the change and computes what it takes with it on the state after the change. Writes
-   * nothing.
+   * Computes the link change of a Pipeline. Writes nothing.
    *
-   * @param confirmDataLoss whether the caller accepts that stored data goes
-   * @throws InvalidInputException if a requested Data sink id is unknown, not active, of another
-   *     Dataset, or linked to another Pipeline and of a type that Pipelines do not share
-   * @throws ResourceInUseException if a Pipeline still links a Data sink the change deletes
-   * @throws RemovalNotConfirmedException if the change removes a provisioned Data sink without
-   *     {@code confirmDataLoss}
+   * @param pipeline the Pipeline, already carrying its id
+   * @param dataSinkIds the full new set of linked Data sinks, which the sink node check of the
+   *     Pipeline accepts in the same transaction; empty when the Pipeline is deleted
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public PreparedDataSinkChange prepare(DataSinkChange change, boolean confirmDataLoss) {
-    return switch (change) {
-      case DataSinkChange.LinkPipeline(Pipeline pipeline, Set<UUID> dataSinkIds) ->
-          prepareLinks(pipeline, dataSinkIds, confirmDataLoss);
-      case DataSinkChange.DeletePipeline(Pipeline pipeline) ->
-          prepareLinks(pipeline, Set.of(), confirmDataLoss);
-      case DataSinkChange.DeleteDataSink(DataSink sink) ->
-          PreparedDataSinkChange.removalOnly(
-              planConfirmed(
-                  sink.getDataSet(),
-                  DataSinkRemovalRequest.deleteDataSink(sink.getId()),
-                  confirmDataLoss));
-    };
+  public PreparedDataSinkChange prepareLinks(Pipeline pipeline, Set<UUID> dataSinkIds) {
+    List<DataSink> requested =
+        dataSinkIds.isEmpty() ? List.of() : dataSinkRepository.findAllById(dataSinkIds);
+    List<DataSink> linked = dataSinkRepository.findByPipelinesId(pipeline.getId());
+    List<DataSink> linksToAdd =
+        requested.stream().filter(sink -> !isLinkedTo(sink, pipeline.getId())).toList();
+    List<DataSink> linksToRemove =
+        linked.stream().filter(sink -> !dataSinkIds.contains(sink.getId())).toList();
+    return new PreparedDataSinkChange(pipeline, linksToAdd, linksToRemove);
   }
 
-  /**
-   * Adds and removes the prepared links, then deletes the planned Layers and deactivates the
-   * planned Data sinks: one that was never provisioned is deleted; a provisioned one keeps its row
-   * as PENDING_UNPROVISION until the next release removes its storage. Either way its Model Forge
-   * configuration is deleted after the commit. Last the planned APIs go.
-   */
+  /** Adds and removes the prepared links. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void apply(PreparedDataSinkChange prepared) {
     Pipeline pipeline = prepared.pipeline();
@@ -83,11 +71,46 @@ public class DataSinkRemovalService {
         .forEach(sink ->
             sink.getPipelines().removeIf(linked -> linked.getId().equals(pipeline.getId())));
     prepared.linksToAdd().forEach(sink -> sink.getPipelines().add(pipeline));
+  }
 
-    DataSinkRemovalPlan plan = prepared.plan();
-    if (plan.isEmpty()) {
-      return;
+  /**
+   * Deletes the Data sink with what it takes with it.
+   *
+   * @param confirmDataLoss whether the caller accepts that stored data goes
+   * @throws ResourceInUseException if a Pipeline still links the Data sink
+   * @throws RemovalNotConfirmedException if the delete removes stored data without {@code
+   *     confirmDataLoss}
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void delete(DataSink sink, boolean confirmDataLoss) {
+    remove(prepareDeletion(sink, confirmDataLoss));
+  }
+
+  /** Checks the direct delete of the Data sink and computes what it takes with it. */
+  DataSinkRemovalPlan prepareDeletion(DataSink sink, boolean confirmDataLoss) {
+    DataSet dataSet = sink.getDataSet();
+    List<DataSink> activeDataSinks = activeDataSinksOf(dataSet);
+    requireUnlinked(sink);
+    DataSinkRemovalPlan plan =
+        DataSinkRemovalPlan.compute(
+            dataSet,
+            activeDataSinks,
+            layerRepository.findByDataSetId(dataSet.getId()),
+            dataSet.getNamedApis(),
+            Set.of(sink.getId()));
+    if (!confirmDataLoss) {
+      requireNoDataLoss(plan);
     }
+    return plan;
+  }
+
+  /**
+   * Deletes the planned Layers and deactivates the planned Data sinks: one that was never
+   * provisioned is deleted; a provisioned one keeps its row as PENDING_UNPROVISION until the next
+   * release removes its storage. Either way its Model Forge configuration is deleted after the
+   * commit. Last the planned APIs go.
+   */
+  void remove(DataSinkRemovalPlan plan) {
     plan.layers().forEach(this::deleteLayer);
     plan.deactivatedDataSinks().forEach(this::deactivate);
     plan.dataSet().getNamedApis().removeAll(plan.apis());
@@ -100,80 +123,32 @@ public class DataSinkRemovalService {
   }
 
   /**
-   * Deletes the PENDING_UNPROVISION Data sinks of the Dataset once a release removed their storage.
+   * Deletes the PENDING_UNPROVISION Data sinks and tables of the Dataset once a release removed
+   * their resources. A dropped table also leaves the storage's definition, so its Data structure
+   * version is no longer in use.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void deleteUnprovisioned(DataSet dataSet) {
     dataSinkRepository
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.PENDING_UNPROVISION)
         .forEach(dataSinkRepository::delete);
-  }
-
-  private PreparedDataSinkChange prepareLinks(
-      Pipeline pipeline, Set<UUID> dataSinkIds, boolean confirmDataLoss) {
-    List<DataSink> requested = requireLinkable(pipeline, dataSinkIds);
-    List<DataSink> linked = dataSinkRepository.findByPipelinesId(pipeline.getId());
-    List<DataSink> linksToAdd =
-        requested.stream().filter(sink -> !isLinkedTo(sink, pipeline.getId())).toList();
-    List<DataSink> linksToRemove =
-        linked.stream().filter(sink -> !dataSinkIds.contains(sink.getId())).toList();
-    Set<PipelineDataSinkLink> removedLinks =
-        linksToRemove.stream()
-            .map(sink -> new PipelineDataSinkLink(pipeline.getId(), sink.getId()))
-            .collect(Collectors.toSet());
-    DataSinkRemovalPlan plan =
-        planConfirmed(
-            pipeline.getDataSet(),
-            DataSinkRemovalRequest.removeLinks(removedLinks),
-            confirmDataLoss);
-    return new PreparedDataSinkChange(plan, pipeline, linksToAdd, linksToRemove);
-  }
-
-  private List<DataSink> requireLinkable(Pipeline pipeline, Set<UUID> dataSinkIds) {
-    if (dataSinkIds.isEmpty()) {
-      return List.of();
-    }
-    List<DataSink> requested =
-        dataSinkRepository.findAllById(dataSinkIds).stream().filter(DataSink::isActive).toList();
-    if (requested.size() != dataSinkIds.size()) {
-      throw new InvalidInputException(
-          "Pipeline", "dataSinkIds", "One or more DataSink IDs not found");
-    }
-    UUID dataSetId = pipeline.getDataSet().getId();
-    for (DataSink sink : requested) {
-      if (!dataSetId.equals(sink.getDataSet().getId())) {
-        throw new InvalidInputException(
-            "Pipeline",
-            "dataSinkIds",
-            "DataSink " + sink.getId() + " belongs to a different DataSet");
-      }
-      if (sink.getPipelines().stream().anyMatch(other -> !other.getId().equals(pipeline.getId()))
-          && !sink.getDataSinkType().isSharedByPipelines()) {
-        throw new InvalidInputException(
-            "Pipeline",
-            "dataSinkIds",
-            "DataSink " + sink.getId() + " is already attached to another Pipeline");
-      }
-    }
-    return requested;
+    dataSinkRepository
+        .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
+        .forEach(sink -> {
+          if (sink.getTables().removeIf(table -> !table.isActive())) {
+            Set<UUID> kept =
+                sink.getTables().stream().map(DataSinkTable::getId).collect(Collectors.toSet());
+            List<TableDefinition> tables =
+                dataSinkDefinitions.tablesOf(sink).stream()
+                    .filter(table -> kept.contains(table.id()))
+                    .toList();
+            dataSinkDefinitions.store(sink, tables);
+          }
+        });
   }
 
   private static boolean isLinkedTo(DataSink sink, UUID pipelineId) {
     return sink.getPipelines().stream().anyMatch(pipeline -> pipelineId.equals(pipeline.getId()));
-  }
-
-  private DataSinkRemovalPlan planConfirmed(
-      DataSet dataSet, DataSinkRemovalRequest request, boolean confirmDataLoss) {
-    if (request.isEmpty()) {
-      return DataSinkRemovalPlan.empty(dataSet);
-    }
-    List<DataSink> activeDataSinks = activeDataSinksOf(dataSet);
-    requireUnlinkedWhenDeleted(activeDataSinks, request);
-    DataSinkRemovalPlan plan = plan(dataSet, activeDataSinks, request);
-    if (!confirmDataLoss) {
-      requireNoDataLoss(plan);
-    }
-    return plan;
   }
 
   /**
@@ -189,16 +164,6 @@ public class DataSinkRemovalService {
     }
   }
 
-  private DataSinkRemovalPlan plan(
-      DataSet dataSet, List<DataSink> activeDataSinks, DataSinkRemovalRequest request) {
-    return DataSinkRemovalPlan.compute(
-        dataSet,
-        activeDataSinks,
-        layerRepository.findByDataSetId(dataSet.getId()),
-        dataSet.getNamedApis(),
-        request);
-  }
-
   private List<DataSink> activeDataSinksOf(DataSet dataSet) {
     return dataSinkRepository.findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE);
   }
@@ -207,30 +172,24 @@ public class DataSinkRemovalService {
    * A Data sink is deleted directly only once no Pipeline writes into it: the Pipeline's Model
    * Forge definition would keep referencing it.
    */
-  private static void requireUnlinkedWhenDeleted(
-      List<DataSink> activeDataSinks, DataSinkRemovalRequest request) {
-    for (DataSink sink : activeDataSinks) {
-      if (!request.deletedDataSinkIds().contains(sink.getId())) {
-        continue;
-      }
-      List<String> linkingPipelineIds =
-          sink.getPipelines().stream().map(Pipeline::getId).map(UUID::toString).toList();
-      if (!linkingPipelineIds.isEmpty()) {
-        throw new ResourceInUseException(
-            DataSink.class.getSimpleName(),
-            sink.getId(),
-            "Cannot delete Data sink " + sink.getId() + ": remove it from its Pipelines first",
-            linkingPipelineIds);
-      }
+  private static void requireUnlinked(DataSink sink) {
+    List<String> linkingPipelineIds =
+        sink.getPipelines().stream().map(Pipeline::getId).map(UUID::toString).toList();
+    if (!linkingPipelineIds.isEmpty()) {
+      throw new ResourceInUseException(
+          DataSink.class.getSimpleName(),
+          sink.getId(),
+          "Cannot delete Data sink " + sink.getId() + ": remove it from its Pipelines first",
+          linkingPipelineIds);
     }
   }
 
   /**
-   * Detaches the Layer from both parents first: their {@code cascade = ALL} collections would
-   * persist it again on flush.
+   * Deletes the Layer. Detaches it from both parents first: their {@code cascade = ALL} collections
+   * would persist it again on flush.
    */
-  private void deleteLayer(Layer layer) {
-    layer.getDataSink().getLayers().remove(layer);
+  public void deleteLayer(Layer layer) {
+    layer.getTable().getLayers().remove(layer);
     layer.getDataSet().getLayers().remove(layer);
     layerRepository.delete(layer);
   }
@@ -238,7 +197,7 @@ public class DataSinkRemovalService {
   private void deactivate(DataSink sink) {
     String configurationLogicalUrn = sink.getConfigurationLogicalUrn();
     if (sink.isProvisioned()) {
-      sink.markPendingUnprovision(dataSinkTableNames.of(sink));
+      sink.markPendingUnprovision();
       dataSinkRepository.save(sink);
     } else {
       sink.getPipelines().clear();

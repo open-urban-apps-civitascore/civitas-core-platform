@@ -4,12 +4,7 @@ import { toast } from 'sonner'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { useGetDataset } from '@/app/services/api/datasets/clientRequests'
-import {
-  useCreateDataSink,
-  useDeleteDataSink,
-  useGetDataSinks,
-  useUpdateDataSink,
-} from '@/app/services/api/datasets/datasinks/clientRequests'
+import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
 import { useCreateMapping, useDeleteMapping, useUpdateMapping } from '@/app/services/api/mappings/clientRequests'
 import {
   useCreatePipeline,
@@ -17,27 +12,21 @@ import {
   useGetPipelines,
   useUpdatePipeline,
 } from '@/app/services/api/pipelines/clientRequests'
-import type { RemovalConfirmationDialog } from '@/hooks/use-removal-confirmation'
-import type { DatasetRemovalState, DataSinkRemoval } from '@/types/dataSinkRemoval'
+import { type DataSink, DATASINK_TYPES } from '@/types/datasinks'
 import type { Datasource } from '@/types/datasources'
 
 import { getNodeDef } from '../../_config/nodeRegistry'
+import { CANVAS_CONFIG } from '../../_constants/pipelineStyles'
 import { useActivePipeline } from '../../_hooks/use-active-pipeline'
 import { useNodeValidationSeverity } from '../../_hooks/use-node-validation-severity'
 import { usePipelineSession } from '../../_hooks/use-pipeline-session'
 import {
-  buildDataSinkPayloads,
   buildMappingArtifacts,
   buildPipelinePayload,
   createMappingSnapshot,
-  dataSinkChangeKind,
   getRemovedMappingUrns,
-  hasDataSinkChanged,
   hasMappingChanged,
-  isDataSinkSavedInSnapshots,
-  MissingDataStructureUrnError,
   updateNodeData,
-  updateNodeEntityId,
 } from '../../_services/payloadBuilderService'
 import { createEmptyPipeline } from '../../_services/pipelineService'
 import { getNodeValidationSeverity, validatePipelineWithNodeStatus } from '../../_services/validationService'
@@ -61,6 +50,17 @@ vi.mock('next-intl', () => ({
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }))
+
+// The provider invalidates the Data storages query after a save; a stubbed client keeps that a no-op.
+const mockInvalidateQueries = vi.hoisted(() => vi.fn())
+
+vi.mock('@tanstack/react-query', async () => {
+  const actual = await vi.importActual('@tanstack/react-query')
+  return {
+    ...actual,
+    useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+  }
+})
 
 vi.mock('@/hooks/use-register-unsaved-changes', () => ({
   useRegisterUnsavedChanges: vi.fn(),
@@ -96,66 +96,14 @@ vi.mock('@/app/services/api/datasets/clientRequests', () => ({
   useGetDataset: vi.fn(),
 }))
 
-// The Dataset has no Data sinks, Layers or APIs unless a test sets them.
-const removalState = vi.hoisted(() => ({
-  current: { dataSinks: [], layers: [], apis: [] } as DatasetRemovalState | null,
-}))
-
-vi.mock('@/hooks/use-data-sink-removal-state', () => ({
-  useDataSinkRemovalState: () => ({ removalState: removalState.current, isLoadingError: false }),
-}))
+// The Dataset's Data storages. useDatasetStorages reads them through useGetDataSinks; a test sets the
+// list by mocking useGetDataSinks's return.
+const datasetStorages = vi.hoisted(() => ({ current: [] as DataSink[] }))
 
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useGetDataSinks: vi.fn(() => ({ data: undefined })),
-  useCreateDataSink: vi.fn(),
-  useUpdateDataSink: vi.fn(),
-  useDeleteDataSink: vi.fn(),
+  DATASINKS_QUERY_KEY: 'datasinks',
+  useGetDataSinks: vi.fn(() => ({ data: { data: datasetStorages.current }, isLoading: false })),
 }))
-
-// The latest props of each removal dialog, by title: the pipeline delete and the Save All dialog.
-const removalModals = vi.hoisted(() => ({ byTitle: {} as Record<string, { dialog: RemovalConfirmationDialog }> }))
-
-vi.mock('@/components/modals/removal-confirm-modal/RemovalConfirmModal', () => ({
-  RemovalConfirmModal: (props: { title: string; dialog: RemovalConfirmationDialog }) => {
-    removalModals.byTitle[props.title] = props
-    return null
-  },
-}))
-
-const deleteDialog = () => removalModals.byTitle['toolbar.deleteConfirmTitle']?.dialog
-const saveDialog = () => removalModals.byTitle['removalConfirm.title']?.dialog
-
-const ROADS_LAYER = { id: 'layer-1', layerName: 'roads', title: 'Roads' }
-
-const LAYER_REMOVAL: DataSinkRemoval = {
-  dataSinks: [{ id: 'old-sink-1', dataSinkType: 'POSTGIS', provisioned: true }],
-  layers: [ROADS_LAYER],
-  apis: [],
-}
-
-const STA_API = { id: 'api-sta', slug: 'sta', name: 'STA', standard: 'STA' } as const
-
-const STA_REMOVAL: DataSinkRemoval = {
-  dataSinks: [{ id: 'old-sink-2', dataSinkType: 'FROST', provisioned: true }],
-  layers: [],
-  apis: [STA_API],
-}
-
-const OWS_API = { id: 'api-ows', slug: 'map', name: 'Map', standard: 'OWS' } as const
-
-// pipeline-a writes into a released PostGIS Data sink with a Layer behind the OWS API, pipeline-b into a FROST Data
-// sink that was never released, behind the STA API.
-const TWO_PIPELINE_STATE: DatasetRemovalState = {
-  dataSinks: [
-    { id: 'sink-a', dataSinkType: 'POSTGIS', provisioned: true, pipelineIds: ['pipeline-a'] },
-    { id: 'sink-b', dataSinkType: 'FROST', provisioned: false, pipelineIds: ['pipeline-b'] },
-  ],
-  layers: [{ ...ROADS_LAYER, dataSinkId: 'sink-a', namedApiId: OWS_API.id }],
-  apis: [OWS_API, STA_API],
-}
-
-const removalNotConfirmed = (removal: DataSinkRemoval) =>
-  mockApiError(409, 'set confirmDataLoss=true to proceed', 'urn:civitas:error:REMOVAL_NOT_CONFIRMED', { removal })
 
 vi.mock('@/app/services/api/mappings/clientRequests', () => ({
   useCreateMapping: vi.fn(),
@@ -187,32 +135,21 @@ vi.mock('../../_services/validationService', () => ({
   getNodeValidationSeverity: vi.fn().mockReturnValue('none'),
 }))
 
-vi.mock('../../_services/payloadBuilderService', async importOriginal => {
-  const original = await importOriginal<typeof import('../../_services/payloadBuilderService')>()
-  return {
-    MissingDataStructureUrnError: original.MissingDataStructureUrnError,
-    isDataSinkSavedInSnapshots: vi.fn().mockImplementation(original.isDataSinkSavedInSnapshots),
-    buildPipelinePayload: vi.fn().mockReturnValue({
-      name: 'Test',
-      description: '',
-      styles: { nodes: [], edges: [], nodePositions: {}, viewport: { x: 0, y: 0, zoom: 1 } },
-      dataSourceIds: [],
-      apis: [],
-      dataSinks: [],
-      model: {},
-    }),
-    buildDataSinkPayloads: vi.fn().mockReturnValue([]),
-    buildMappingArtifacts: vi.fn().mockReturnValue([]),
-    createDataSinkSnapshot: vi.fn().mockReturnValue({}),
-    createMappingSnapshot: vi.fn().mockReturnValue({}),
-    getRemovedMappingUrns: vi.fn().mockReturnValue([]),
-    hasDataSinkChanged: vi.fn().mockReturnValue(false),
-    hasMappingChanged: vi.fn().mockReturnValue(true),
-    dataSinkChangeKind: vi.fn().mockReturnValue('none'),
-    updateNodeData: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
-    updateNodeEntityId: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
-  }
-})
+vi.mock('../../_services/payloadBuilderService', () => ({
+  buildPipelinePayload: vi.fn().mockReturnValue({
+    name: 'Test',
+    description: '',
+    styles: { nodes: [], edges: [], nodePositions: {}, viewport: { x: 0, y: 0, zoom: 1 } },
+    dataSourceIds: [],
+    dataSinkIds: [],
+    model: {},
+  }),
+  buildMappingArtifacts: vi.fn().mockReturnValue([]),
+  createMappingSnapshot: vi.fn().mockReturnValue({}),
+  getRemovedMappingUrns: vi.fn().mockReturnValue([]),
+  hasMappingChanged: vi.fn().mockReturnValue(true),
+  updateNodeData: vi.fn().mockImplementation((pipeline: unknown) => pipeline),
+}))
 
 const contextRef = { current: null as ReturnType<typeof useActivePipeline> | null }
 
@@ -298,42 +235,36 @@ const renderProviderWithSessions = (sessions: PipelineSession[]) => {
 let mockCreatePipelineMutateAsync: ReturnType<typeof vi.fn>
 let mockUpdatePipelineMutateAsync: ReturnType<typeof vi.fn>
 let mockDeleteMutateAsync: ReturnType<typeof vi.fn>
-let mockDeleteDataSinkMutateAsync: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   vi.clearAllMocks()
   contextRef.current = null
-  removalState.current = { dataSinks: [], layers: [], apis: [] }
+  datasetStorages.current = []
 
   mockReadOnly.isReadOnly = false
   mockDatasetPermissions.canDeletePipeline = true
   mockDatasources.entities = []
   mockDatasources.isFetching = false
 
-  vi.mocked(buildDataSinkPayloads).mockReturnValue([])
   vi.mocked(buildMappingArtifacts).mockReturnValue([])
   vi.mocked(createMappingSnapshot).mockReturnValue({})
-  vi.mocked(isDataSinkSavedInSnapshots).mockReset().mockReturnValue(false)
   vi.mocked(getRemovedMappingUrns).mockReturnValue([])
-  vi.mocked(hasDataSinkChanged).mockReturnValue(false)
   vi.mocked(hasMappingChanged).mockReturnValue(true)
   vi.mocked(updateNodeData).mockImplementation((pipeline: unknown) => pipeline as never)
-  vi.mocked(updateNodeEntityId).mockImplementation((pipeline: unknown) => pipeline as never)
 
   mockCreatePipelineMutateAsync = vi.fn().mockResolvedValue({ data: { id: 'created-id' } })
   mockUpdatePipelineMutateAsync = vi.fn().mockResolvedValue({})
   mockDeleteMutateAsync = vi.fn().mockResolvedValue({})
-  mockDeleteDataSinkMutateAsync = vi.fn().mockResolvedValue({})
 
   vi.mocked(useGetPipelines).mockReturnValue({
     data: undefined,
     isLoading: false,
   } as unknown as ReturnType<typeof useGetPipelines>)
 
-  vi.mocked(useGetDataSinks).mockReturnValue({
-    data: undefined,
-    isLoading: false,
-  } as unknown as ReturnType<typeof useGetDataSinks>)
+  vi.mocked(useGetDataSinks).mockImplementation(
+    () =>
+      ({ data: { data: datasetStorages.current }, isLoading: false }) as unknown as ReturnType<typeof useGetDataSinks>,
+  )
 
   vi.mocked(useGetDataset).mockReturnValue({
     data: { data: { provisioned: false } },
@@ -357,24 +288,6 @@ beforeEach(() => {
     mutateAsync: mockDeleteMutateAsync,
     isPending: false,
   } as unknown as ReturnType<typeof useDeletePipeline>)
-
-  vi.mocked(useCreateDataSink).mockReturnValue({
-    mutate: vi.fn(),
-    mutateAsync: vi.fn().mockResolvedValue({ data: { id: 'dataSink-id' } }),
-    isPending: false,
-  } as unknown as ReturnType<typeof useCreateDataSink>)
-
-  vi.mocked(useDeleteDataSink).mockReturnValue({
-    mutate: vi.fn(),
-    mutateAsync: mockDeleteDataSinkMutateAsync,
-    isPending: false,
-  } as unknown as ReturnType<typeof useDeleteDataSink>)
-
-  vi.mocked(useUpdateDataSink).mockReturnValue({
-    mutate: vi.fn(),
-    mutateAsync: vi.fn().mockResolvedValue({}),
-    isPending: false,
-  } as unknown as ReturnType<typeof useUpdateDataSink>)
 
   vi.mocked(useCreateMapping).mockReturnValue({
     mutate: vi.fn(),
@@ -453,7 +366,7 @@ describe('PipelineEditorProviderComponent', () => {
       expect(contextRef.current?.isLoadingEditor).toBe(true)
     })
 
-    it('waits for the data sink locks', () => {
+    it('waits for the Dataset Data storages', () => {
       vi.mocked(useGetDataSinks).mockReturnValue({
         data: undefined,
         isLoading: true,
@@ -462,25 +375,6 @@ describe('PipelineEditorProviderComponent', () => {
       renderProvider()
 
       expect(contextRef.current?.isLoadingEditor).toBe(true)
-    })
-
-    // A save before the Layers and APIs are known would remove them without asking.
-    it('waits for the Data sinks, Layers and APIs that a removal is planned on', () => {
-      removalState.current = null
-
-      renderProvider()
-
-      expect(contextRef.current?.isLoadingEditor).toBe(true)
-    })
-
-    // A failed Layers, Data sinks or Dataset request leaves the removal state null for good.
-    it('opens a read-only editor without the removal state', () => {
-      removalState.current = null
-      mockReadOnly.isReadOnly = true
-
-      renderProvider()
-
-      expect(contextRef.current?.isLoadingEditor).toBe(false)
     })
 
     it('is false once both queries are done', () => {
@@ -747,6 +641,96 @@ describe('PipelineEditorProviderComponent', () => {
         expect(added?.data).toEqual(getNodeDef(nodeType)?.createDefaultData())
       },
     )
+  })
+
+  describe('addStorageNodeAtCentre', () => {
+    // The canvas is 800 x 600 at (100, 50), so its centre on screen is (500, 350).
+    const showCanvas = () => {
+      const canvasElement = document.createElement('div')
+      canvasElement.getBoundingClientRect = () =>
+        ({ left: 100, top: 50, width: 800, height: 600, right: 900, bottom: 650, x: 100, y: 50 }) as DOMRect
+      contextRef.current!.canvasElementRef.current = canvasElement
+    }
+    // A canvas panned by (-1000, 200) at zoom 1: the centre (500, 350) is (1500, 150) on the canvas.
+    const screenToFlowPosition = vi.fn(({ x, y }: { x: number; y: number }) => ({ x: x + 1000, y: y - 200 }))
+    // (1500, 150) minus half the node size (80, 25) is (1420, 125); on the 20 px grid that is (1420, 120).
+    const CENTRED_POSITION = { x: 1420, y: 120 }
+
+    it.each([
+      [DATASINK_TYPES.FROST, PIPELINE_NODE_TYPES.Frost],
+      [DATASINK_TYPES.POSTGIS, PIPELINE_NODE_TYPES.GeoPersistence],
+      [DATASINK_TYPES.NGSI_LD, PIPELINE_NODE_TYPES.NgsiLd],
+    ])('adds an unconfigured %s node centred on the visible canvas', (dataSinkType, nodeType) => {
+      renderProvider()
+      showCanvas()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.addStorageNodeAtCentre(dataSinkType)
+      })
+
+      expect(screenToFlowPosition).toHaveBeenCalledWith({ x: 500, y: 350 }, { snapToGrid: false })
+      const added = contextRef.current?.pipeline?.nodes[0]
+      expect(added?.type).toBe(nodeType)
+      expect(added?.position).toEqual(CENTRED_POSITION)
+      expect(added?.data).toEqual(getNodeDef(nodeType)?.createDefaultData())
+      expect(added?.data.configured).toBe(false)
+    })
+
+    it('puts the new node on the grid', () => {
+      renderProvider()
+      showCanvas()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST)
+      })
+
+      const { x, y } = contextRef.current!.pipeline!.nodes[0].position
+      expect(x % CANVAS_CONFIG.gridSize).toBe(0)
+      expect(y % CANVAS_CONFIG.gridSize).toBe(0)
+    })
+
+    it('moves a new node two grid steps down and right while its spot is taken', () => {
+      renderProvider()
+      showCanvas()
+      const step = 2 * CANVAS_CONFIG.gridSize
+
+      act(() => contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition))
+      act(() => contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST))
+      act(() => contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.NGSI_LD))
+      act(() => contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.POSTGIS))
+
+      expect(contextRef.current?.pipeline?.nodes.map(node => node.position)).toEqual([
+        CENTRED_POSITION,
+        { x: CENTRED_POSITION.x + step, y: CENTRED_POSITION.y + step },
+        { x: CENTRED_POSITION.x + 2 * step, y: CENTRED_POSITION.y + 2 * step },
+      ])
+    })
+
+    it('adds no node while no canvas has registered its conversion', () => {
+      renderProvider()
+      showCanvas()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.registerScreenToFlowPosition(null)
+        contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST)
+      })
+
+      expect(contextRef.current?.pipeline?.nodes).toHaveLength(0)
+    })
+
+    it('adds no node while the canvas element is missing', () => {
+      renderProvider()
+
+      act(() => {
+        contextRef.current?.registerScreenToFlowPosition(screenToFlowPosition)
+        contextRef.current?.addStorageNodeAtCentre(DATASINK_TYPES.FROST)
+      })
+
+      expect(contextRef.current?.pipeline?.nodes).toHaveLength(0)
+    })
   })
 
   describe('updateNode', () => {
@@ -1106,7 +1090,7 @@ describe('PipelineEditorProviderComponent', () => {
     })
   })
 
-  describe('pipelineUsingTableName', () => {
+  describe('validation context inputs', () => {
     const sessionWithGeoNode = (sessionId: string, nodeId: string, tableName: string) =>
       makeSession({
         id: sessionId,
@@ -1117,43 +1101,6 @@ describe('PipelineEditorProviderComponent', () => {
           nodes: [makeGeoPersistenceNode(nodeId, undefined, tableName)],
         },
       })
-
-    it('is null for the name the node itself uses', () => {
-      renderProvider(sessionWithGeoNode('session-1', 'persist-1', 'roads'))
-
-      expect(contextRef.current?.pipelineUsingTableName('persist-1', 'roads')).toBeNull()
-    })
-
-    it('names the other pipeline of the dataset using the name, ignoring case', () => {
-      renderProviderWithSessions([
-        sessionWithGeoNode('session-1', 'persist-1', 'roads'),
-        sessionWithGeoNode('session-2', 'persist-2', 'Roads'),
-      ])
-
-      expect(contextRef.current?.pipelineUsingTableName('persist-1', 'ROADS')).toBe('session-2')
-    })
-
-    it('is null for an empty name', () => {
-      renderProvider(sessionWithGeoNode('session-1', 'persist-1', 'roads'))
-
-      expect(contextRef.current?.pipelineUsingTableName('persist-2', '  ')).toBeNull()
-    })
-
-    it('passes the names used outside the validated pipeline to the validation service', () => {
-      renderProviderWithSessions([
-        sessionWithGeoNode('session-1', 'persist-1', 'roads'),
-        sessionWithGeoNode('session-2', 'persist-2', 'Rivers'),
-      ])
-
-      act(() => {
-        contextRef.current?.runValidation()
-      })
-
-      expect(vi.mocked(validatePipelineWithNodeStatus)).toHaveBeenLastCalledWith(
-        expect.anything(),
-        expect.objectContaining({ tableNameOwners: { rivers: 'session-2' } }),
-      )
-    })
 
     it('passes the API call ids of the HTTP data sources to the validation service', () => {
       const { rerender } = renderProvider(sessionWithGeoNode('session-1', 'persist-1', 'roads'))
@@ -1284,114 +1231,6 @@ describe('PipelineEditorProviderComponent', () => {
 
       expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
       expect(mockCreatePipelineMutateAsync).not.toHaveBeenCalled()
-    })
-
-    it('calls createDataSink when a persistence node has no entityId', async () => {
-      const mockCreateDataSinkMutateAsync = vi.fn().mockResolvedValue({ data: { id: 'new-dataSink-id' } })
-      vi.mocked(useCreateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockCreateDataSinkMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useCreateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node-1', entityId: null, payload: { name: 'sink-1', type: 'postgres' } as never },
-      ])
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node-1')],
-        },
-      })
-      renderProvider(session)
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockCreateDataSinkMutateAsync).toHaveBeenCalledOnce()
-      expect(mockCreateDataSinkMutateAsync).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
-        data: { name: 'sink-1', type: 'postgres' },
-      })
-    })
-
-    it('updates the node entityId after dataSink creation', async () => {
-      const mockCreateDataSinkMutateAsync = vi.fn().mockResolvedValue({ data: { id: 'new-dataSink-id' } })
-      vi.mocked(useCreateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockCreateDataSinkMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useCreateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node-1', entityId: null, payload: { name: 'sink-1', type: 'postgres' } as never },
-      ])
-
-      const updatedPipeline = {
-        ...createEmptyPipeline('Test'),
-        id: 'pipeline-1',
-        nodes: [makeGeoPersistenceNode('persist-node-1', 'new-dataSink-id')],
-      }
-      vi.mocked(updateNodeEntityId).mockReturnValue(updatedPipeline)
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node-1')],
-        },
-      })
-      renderProvider(session)
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(updateNodeEntityId).toHaveBeenCalledWith(expect.anything(), 'persist-node-1', 'new-dataSink-id')
-    })
-
-    it('calls updateDataSink when a persistence node has changed', async () => {
-      const mockUpdateDataSinkMutateAsync = vi.fn().mockResolvedValue({})
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockUpdateDataSinkMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        {
-          nodeId: 'persist-node-1',
-          entityId: 'existing-dataSink-id',
-          payload: { name: 'sink-1', type: 'postgres' } as never,
-        },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node-1', 'existing-dataSink-id')],
-        },
-      })
-      renderProvider(session)
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockUpdateDataSinkMutateAsync).toHaveBeenCalledOnce()
-      expect(mockUpdateDataSinkMutateAsync).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
-        dataSinkId: 'existing-dataSink-id',
-        data: { name: 'sink-1', type: 'postgres' },
-      })
     })
 
     it('creates a mapping artifact via POST when the node has no prior logicalUrn', async () => {
@@ -1663,453 +1502,6 @@ describe('PipelineEditorProviderComponent', () => {
       consoleError.mockRestore()
     })
 
-    it('does not call updateDataSink when dataSink has not changed', async () => {
-      const mockUpdateDataSinkMutateAsync = vi.fn().mockResolvedValue({})
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockUpdateDataSinkMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        {
-          nodeId: 'persist-node-1',
-          entityId: 'existing-dataSink-id',
-          payload: { name: 'sink-1', type: 'postgres' } as never,
-        },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(false)
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node-1', 'existing-dataSink-id')],
-        },
-      })
-      renderProvider(session)
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockUpdateDataSinkMutateAsync).not.toHaveBeenCalled()
-    })
-
-    describe('pipeline updates the backend refuses as unconfirmed removals', () => {
-      const savedSession = (id: string, pipelineId: string) =>
-        makeSession({ id, name: id, isDirty: true, pipeline: { ...createEmptyPipeline(id), id: pipelineId } })
-
-      type PendingSave = { savePromise: Promise<boolean | undefined> | undefined }
-
-      const startSave = async (): Promise<PendingSave> => {
-        const pending: PendingSave = { savePromise: undefined }
-        await act(async () => {
-          pending.savePromise = contextRef.current?.saveAllPipelines()
-        })
-        return pending
-      }
-
-      const answerSaveDialog = async ({ savePromise }: PendingSave, isConfirmed: boolean) => {
-        let result: boolean | undefined
-        await act(async () => {
-          if (isConfirmed) {
-            saveDialog()?.onConfirm()
-          } else {
-            saveDialog()?.onCancel()
-          }
-          result = await savePromise
-        })
-        return result
-      }
-
-      // Saving sinks and pipeline per session would let one pipeline's update count a sink as gone that another
-      // session moves into its own pipeline in the same save.
-      it('creates the data sinks of every session before the first pipeline update', async () => {
-        const callOrder: string[] = []
-        vi.mocked(useCreateDataSink).mockReturnValue({
-          mutate: vi.fn(),
-          mutateAsync: vi.fn().mockImplementation(async () => {
-            callOrder.push('createDataSink')
-            return { data: { id: 'new-sink-id' } }
-          }),
-          isPending: false,
-        } as unknown as ReturnType<typeof useCreateDataSink>)
-        mockUpdatePipelineMutateAsync.mockImplementation(async () => {
-          callOrder.push('updatePipeline')
-          return {}
-        })
-        vi.mocked(buildDataSinkPayloads).mockImplementation(pipeline =>
-          pipeline.id === 'pipeline-b'
-            ? [{ nodeId: 'persist-new', entityId: null, payload: { name: 'new-sink' } as never }]
-            : [],
-        )
-        const sessionB = savedSession('session-b', 'pipeline-b')
-        renderProviderWithSessions([
-          savedSession('session-a', 'pipeline-a'),
-          { ...sessionB, pipeline: { ...sessionB.pipeline, nodes: [makeGeoPersistenceNode('persist-new')] } },
-        ])
-
-        await act(async () => {
-          await contextRef.current?.saveAllPipelines()
-        })
-
-        expect(callOrder).toEqual(['createDataSink', 'updatePipeline', 'updatePipeline'])
-      })
-
-      it('asks once before sending anything and saves each pipeline with its own confirmDataLoss', async () => {
-        removalState.current = TWO_PIPELINE_STATE
-        renderProviderWithSessions([savedSession('session-a', 'pipeline-a'), savedSession('session-b', 'pipeline-b')])
-
-        const pendingSave = await startSave()
-
-        expect(saveDialog()?.open).toBe(true)
-        expect(saveDialog()?.removal).toEqual({
-          dataSinks: [
-            { id: 'sink-a', dataSinkType: 'POSTGIS', provisioned: true },
-            { id: 'sink-b', dataSinkType: 'FROST', provisioned: false },
-          ],
-          layers: [ROADS_LAYER],
-          apis: [OWS_API, STA_API],
-        })
-        expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-
-        expect(await answerSaveDialog(pendingSave, true)).toBe(true)
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-a', isDataLossConfirmed: true }),
-        )
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-b', isDataLossConfirmed: false }),
-        )
-      })
-
-      it('sends nothing and returns false when the planned removal is cancelled', async () => {
-        removalState.current = TWO_PIPELINE_STATE
-        renderProviderWithSessions([savedSession('session-a', 'pipeline-a')])
-
-        const pendingSave = await startSave()
-
-        expect(await answerSaveDialog(pendingSave, false)).toBe(false)
-        expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-        expect(contextRef.current?.hasAnyDirtySession).toBe(true)
-      })
-
-      it('keeps the API without a dialog when a new storage node of the same type replaces the removed one', async () => {
-        removalState.current = {
-          dataSinks: [{ id: 'sink-a', dataSinkType: 'POSTGIS', provisioned: false, pipelineIds: ['pipeline-a'] }],
-          layers: [],
-          apis: [OWS_API],
-        }
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-new', entityId: null, payload: { dataSinkType: 'POSTGIS' } as never },
-        ])
-        renderProvider(savedSession('session-a', 'pipeline-a'))
-
-        let result: boolean | undefined
-        await act(async () => {
-          result = await contextRef.current?.saveAllPipelines()
-        })
-
-        expect(result).toBe(true)
-        expect(saveDialog()?.open).toBe(false)
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-a', isDataLossConfirmed: false }),
-        )
-      })
-
-      // Without the second question, the API of the removed sink would go although the user agreed to keep it.
-      it('asks again and sends no update when the replacement that kept the API fails to save', async () => {
-        removalState.current = {
-          dataSinks: [{ id: 'sink-a', dataSinkType: 'POSTGIS', provisioned: false, pipelineIds: ['pipeline-a'] }],
-          layers: [],
-          apis: [OWS_API],
-        }
-        vi.mocked(buildDataSinkPayloads).mockImplementation(pipeline =>
-          pipeline.id === 'pipeline-b'
-            ? [{ nodeId: 'persist-new', entityId: null, payload: { dataSinkType: 'POSTGIS' } as never }]
-            : [],
-        )
-        vi.mocked(useCreateDataSink).mockReturnValue({
-          mutate: vi.fn(),
-          mutateAsync: vi.fn().mockRejectedValue(new Error('server error')),
-          isPending: false,
-        } as unknown as ReturnType<typeof useCreateDataSink>)
-        const sessionB = savedSession('session-b', 'pipeline-b')
-        renderProviderWithSessions([
-          savedSession('session-a', 'pipeline-a'),
-          { ...sessionB, pipeline: { ...sessionB.pipeline, nodes: [makeGeoPersistenceNode('persist-new')] } },
-        ])
-
-        const pendingSave = await startSave()
-
-        expect(saveDialog()?.open).toBe(true)
-        expect(saveDialog()?.removal?.apis).toEqual([OWS_API])
-        expect(await answerSaveDialog(pendingSave, false)).toBe(false)
-        expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-      })
-
-      it('saves without a dialog when the backend needs no confirmation', async () => {
-        renderProvider(savedSession('session-1', 'pipeline-1'))
-
-        let result: boolean | undefined
-        await act(async () => {
-          result = await contextRef.current?.saveAllPipelines()
-        })
-
-        expect(result).toBe(true)
-        expect(saveDialog()?.open).toBe(false)
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-1', isDataLossConfirmed: false }),
-        )
-      })
-
-      it('asks once with the merged removal of every refused pipeline', async () => {
-        mockUpdatePipelineMutateAsync
-          .mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-          .mockRejectedValueOnce(removalNotConfirmed(STA_REMOVAL))
-        renderProviderWithSessions([savedSession('session-a', 'pipeline-a'), savedSession('session-b', 'pipeline-b')])
-
-        const pendingSave = await startSave()
-
-        expect(saveDialog()?.open).toBe(true)
-        expect(saveDialog()?.removal).toEqual({
-          dataSinks: [...LAYER_REMOVAL.dataSinks, ...STA_REMOVAL.dataSinks],
-          layers: [ROADS_LAYER],
-          apis: [STA_API],
-        })
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
-
-        expect(await answerSaveDialog(pendingSave, true)).toBe(true)
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(4)
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-a', isDataLossConfirmed: true }),
-        )
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-b', isDataLossConfirmed: true }),
-        )
-      })
-
-      it('sends the refused update again with confirmDataLoss and saves it once confirmed', async () => {
-        mockUpdatePipelineMutateAsync.mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-        renderProvider(savedSession('session-1', 'pipeline-1'))
-
-        const pendingSave = await startSave()
-        expect(await answerSaveDialog(pendingSave, true)).toBe(true)
-
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenLastCalledWith(
-          expect.objectContaining({ pipelineId: 'pipeline-1', isDataLossConfirmed: true }),
-        )
-        expect(contextRef.current?.isDirty).toBe(false)
-        expect(toast.success).toHaveBeenCalledWith('header.saveSuccess')
-        expect(toast.error).not.toHaveBeenCalled()
-      })
-
-      it('sends nothing more, keeps the session dirty and returns false when the removal is cancelled', async () => {
-        mockUpdatePipelineMutateAsync.mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-        renderProvider(savedSession('session-1', 'pipeline-1'))
-
-        const pendingSave = await startSave()
-        expect(await answerSaveDialog(pendingSave, false)).toBe(false)
-
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
-        expect(contextRef.current?.isDirty).toBe(true)
-        expect(toast.error).not.toHaveBeenCalled()
-      })
-
-      it('keeps a pipeline saved before the dialog when the removal is cancelled', async () => {
-        mockUpdatePipelineMutateAsync
-          .mockResolvedValueOnce({})
-          .mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-        renderProviderWithSessions([savedSession('session-a', 'pipeline-a'), savedSession('session-b', 'pipeline-b')])
-
-        const pendingSave = await startSave()
-        expect(await answerSaveDialog(pendingSave, false)).toBe(false)
-
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
-        expect(toast.success).toHaveBeenCalledOnce()
-        expect(contextRef.current?.isDirty).toBe(false)
-      })
-
-      it('names the pipeline when the confirmed update is refused again', async () => {
-        mockUpdatePipelineMutateAsync.mockRejectedValue(removalNotConfirmed(LAYER_REMOVAL))
-        renderProvider(savedSession('session-1', 'pipeline-1'))
-
-        const pendingSave = await startSave()
-        expect(await answerSaveDialog(pendingSave, true)).toBe(false)
-
-        expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
-        expect(vi.mocked(toast.error)).toHaveBeenCalledWith('header.unconfirmedDataLossError')
-        expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith('header.saveFailed')
-      })
-
-      it('reports a failed confirmed update like any failed save', async () => {
-        mockUpdatePipelineMutateAsync
-          .mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-          .mockRejectedValueOnce(new Error('Pipeline save failed'))
-        renderProvider(savedSession('session-1', 'pipeline-1'))
-
-        const pendingSave = await startSave()
-        expect(await answerSaveDialog(pendingSave, true)).toBe(false)
-
-        expect(vi.mocked(toast.error)).toHaveBeenCalledWith('header.saveFailed')
-        expect(contextRef.current?.isDirty).toBe(true)
-      })
-
-      describe('data sinks created by an aborted or failed save', () => {
-        const nodeData = () =>
-          contextRef.current?.pipeline?.nodes.find(node => node.id === 'persist-new')?.data as
-            { entityId?: string; configurationUrn?: string } | undefined
-
-        const renderWithNewSinkNode = async () => {
-          const actual = await vi.importActual<typeof import('../../_services/payloadBuilderService')>(
-            '../../_services/payloadBuilderService',
-          )
-          vi.mocked(updateNodeData).mockImplementation(actual.updateNodeData)
-          vi.mocked(updateNodeEntityId).mockImplementation(actual.updateNodeEntityId)
-          vi.mocked(useCreateDataSink).mockReturnValue({
-            mutate: vi.fn(),
-            mutateAsync: vi.fn().mockResolvedValue({ data: { id: 'new-sink-id', configurationUrn: 'urn:new-sink' } }),
-            isPending: false,
-          } as unknown as ReturnType<typeof useCreateDataSink>)
-          vi.mocked(buildDataSinkPayloads).mockReturnValue([
-            { nodeId: 'persist-new', entityId: null, payload: { name: 'new-sink' } as never },
-          ])
-          renderProvider(
-            makeSession({
-              isDirty: true,
-              pipeline: {
-                ...createEmptyPipeline('Test'),
-                id: 'pipeline-1',
-                nodes: [makeGeoPersistenceNode('persist-new')],
-              },
-            }),
-          )
-        }
-
-        const saveAndCancel = async () => answerSaveDialog(await startSave(), false)
-
-        it('deletes them and clears their refs when the removal is cancelled', async () => {
-          mockUpdatePipelineMutateAsync.mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-          await renderWithNewSinkNode()
-
-          expect(await saveAndCancel()).toBe(false)
-
-          expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
-          expect(mockDeleteDataSinkMutateAsync).toHaveBeenCalledWith({
-            datasetId: 'dataset-1',
-            dataSinkId: 'new-sink-id',
-          })
-          expect(nodeData()?.entityId).toBeUndefined()
-          expect(nodeData()?.configurationUrn).toBeUndefined()
-        })
-
-        // Deleting them here could remove an API without a confirmation.
-        it('keeps them and their refs when the pipeline update fails', async () => {
-          mockUpdatePipelineMutateAsync.mockRejectedValueOnce(new Error('Pipeline save failed'))
-          await renderWithNewSinkNode()
-
-          let result: boolean | undefined
-          await act(async () => {
-            result = await contextRef.current?.saveAllPipelines()
-          })
-
-          expect(result).toBe(false)
-          expect(mockDeleteDataSinkMutateAsync).not.toHaveBeenCalled()
-          expect(nodeData()?.entityId).toBe('new-sink-id')
-        })
-
-        it('deletes them when a later step of the same pipeline fails', async () => {
-          vi.mocked(useCreateMapping).mockReturnValue({
-            mutate: vi.fn(),
-            mutateAsync: vi.fn().mockRejectedValue(new Error('Mapping create failed')),
-            isPending: false,
-          } as unknown as ReturnType<typeof useCreateMapping>)
-          vi.mocked(buildMappingArtifacts).mockReturnValue([
-            { nodeId: 'map-1', logicalUrn: undefined, body: { title: 'Src-to-Tgt' } as never },
-          ])
-          await renderWithNewSinkNode()
-
-          let result: boolean | undefined
-          await act(async () => {
-            result = await contextRef.current?.saveAllPipelines()
-          })
-
-          expect(result).toBe(false)
-          expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-          expect(mockDeleteDataSinkMutateAsync).toHaveBeenCalledWith({
-            datasetId: 'dataset-1',
-            dataSinkId: 'new-sink-id',
-          })
-          expect(nodeData()?.entityId).toBeUndefined()
-        })
-
-        it('keeps the ref of a data sink whose delete fails, so the next save links it', async () => {
-          mockUpdatePipelineMutateAsync.mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-          mockDeleteDataSinkMutateAsync.mockRejectedValueOnce(new Error('network'))
-          vi.spyOn(console, 'error').mockImplementation(() => {})
-          await renderWithNewSinkNode()
-
-          expect(await saveAndCancel()).toBe(false)
-
-          expect(nodeData()?.entityId).toBe('new-sink-id')
-        })
-      })
-
-      describe('mappings saved by a cancelled save', () => {
-        const mockDeleteMappingMutateAsync = vi.fn()
-        const mappingNodeData = () =>
-          contextRef.current?.pipeline?.nodes.find(node => node.id === 'map-1')?.data as
-            { mappingRef?: string; mappingLogicalUrn?: string } | undefined
-
-        const saveWithMappingAndCancel = async (logicalUrn: string | undefined) => {
-          const actual = await vi.importActual<typeof import('../../_services/payloadBuilderService')>(
-            '../../_services/payloadBuilderService',
-          )
-          vi.mocked(updateNodeData).mockImplementation(actual.updateNodeData)
-          mockDeleteMappingMutateAsync.mockReset().mockResolvedValue({})
-          vi.mocked(useDeleteMapping).mockReturnValue({
-            mutate: vi.fn(),
-            mutateAsync: mockDeleteMappingMutateAsync,
-            isPending: false,
-          } as unknown as ReturnType<typeof useDeleteMapping>)
-          mockUpdatePipelineMutateAsync.mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-          vi.mocked(buildMappingArtifacts).mockReturnValue([
-            { nodeId: 'map-1', logicalUrn, body: { title: 'Src-to-Tgt' } as never },
-          ])
-          renderProvider(
-            makeSession({
-              isDirty: true,
-              pipeline: {
-                ...createEmptyPipeline('Test'),
-                id: 'pipeline-1',
-                nodes: [makeNode('map-1', PIPELINE_NODE_TYPES.Mapping)],
-              },
-            }),
-          )
-
-          return answerSaveDialog(await startSave(), false)
-        }
-
-        it('deletes the mappings it created and clears their refs', async () => {
-          expect(await saveWithMappingAndCancel(undefined)).toBe(false)
-
-          expect(mockDeleteMappingMutateAsync).toHaveBeenCalledWith('urn:logical')
-          expect(mappingNodeData()?.mappingRef).toBeUndefined()
-          expect(mappingNodeData()?.mappingLogicalUrn).toBeUndefined()
-        })
-
-        it('keeps a mapping that existed before the save', async () => {
-          expect(await saveWithMappingAndCancel('urn:logical')).toBe(false)
-
-          expect(mockDeleteMappingMutateAsync).not.toHaveBeenCalled()
-          expect(mappingNodeData()?.mappingLogicalUrn).toBe('urn:logical')
-        })
-      })
-    })
-
     it('shows a success toast with the pipeline name after save', async () => {
       const session = makeSession({
         isDirty: true,
@@ -2122,244 +1514,6 @@ describe('PipelineEditorProviderComponent', () => {
       })
 
       expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('saveSuccess'))
-    })
-
-    it('does not save the pipeline when dataSink creation fails', async () => {
-      const mockCreateDataSinkAsync = vi.fn().mockRejectedValue(new Error('DataSink creation failed'))
-      vi.mocked(useCreateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockCreateDataSinkAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useCreateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node', entityId: null, payload: { name: 'sink' } as never },
-      ])
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node')],
-        },
-      })
-      renderProvider(session)
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockCreateDataSinkAsync).toHaveBeenCalledOnce()
-      expect(result).toBe(false)
-      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-      expect(toast.error).toHaveBeenCalled()
-    })
-
-    it('does not save the pipeline when dataSink update fails', async () => {
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: vi.fn().mockRejectedValue(new Error('DataSink update failed')),
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node', entityId: 'existing-sink', payload: { name: 'sink' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node', 'existing-sink')],
-        },
-      })
-      renderProvider(session)
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(result).toBe(false)
-      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-      expect(toast.error).toHaveBeenCalled()
-    })
-
-    it('names the pipeline when the backend refuses a sink update as an unconfirmed table rebuild', async () => {
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: vi.fn().mockRejectedValue(
-          removalNotConfirmed({
-            dataSinks: [{ id: 'existing-sink', dataSinkType: 'FROST', provisioned: true }],
-            layers: [],
-            apis: [],
-          }),
-        ),
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node', entityId: 'existing-sink', payload: { name: 'sink' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-      renderProvider(
-        makeSession({
-          isDirty: true,
-          pipeline: {
-            ...createEmptyPipeline('Test'),
-            id: 'pipeline-1',
-            nodes: [makeGeoPersistenceNode('persist-node', 'existing-sink')],
-          },
-        }),
-      )
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('header.unconfirmedDataLossError')
-      expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith('header.dataSinkInUseError')
-      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-    })
-
-    it('handles multiple dataSink creates and updates in one save', async () => {
-      const mockCreateDataSinkAsync = vi.fn().mockResolvedValue({ data: { id: 'new-sink-id' } })
-      const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
-
-      vi.mocked(useCreateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockCreateDataSinkAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useCreateDataSink>)
-
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockUpdateDataSinkAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-new', entityId: null, payload: { name: 'new-sink' } as never },
-        { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { name: 'updated-sink' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [
-            makeGeoPersistenceNode('persist-new'),
-            makeGeoPersistenceNode('persist-existing', 'existing-sink-id'),
-          ],
-        },
-      })
-      renderProvider(session)
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockCreateDataSinkAsync).toHaveBeenCalledOnce()
-      expect(mockCreateDataSinkAsync).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
-        data: { name: 'new-sink' },
-      })
-      expect(mockUpdateDataSinkAsync).toHaveBeenCalledOnce()
-      expect(mockUpdateDataSinkAsync).toHaveBeenCalledWith({
-        datasetId: 'dataset-1',
-        dataSinkId: 'existing-sink-id',
-        data: { name: 'updated-sink' },
-      })
-    })
-
-    it('saves pipeline with updated entityIds from dataSink creation responses', async () => {
-      vi.mocked(useCreateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: vi.fn().mockResolvedValue({ data: { id: 'backend-sink-id' } }),
-        isPending: false,
-      } as unknown as ReturnType<typeof useCreateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node', entityId: null, payload: { name: 'sink' } as never },
-      ])
-
-      const pipelineWithUpdatedIds = {
-        ...createEmptyPipeline('Test'),
-        id: 'pipeline-1',
-        nodes: [makeGeoPersistenceNode('persist-node', 'backend-sink-id')],
-      }
-      vi.mocked(updateNodeEntityId).mockReturnValue(pipelineWithUpdatedIds)
-
-      const session = makeSession({
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Test'),
-          id: 'pipeline-1',
-          nodes: [makeGeoPersistenceNode('persist-node')],
-        },
-      })
-      renderProvider(session)
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(updateNodeEntityId).toHaveBeenCalledWith(expect.anything(), 'persist-node', 'backend-sink-id')
-      expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
-    })
-
-    it('continues saving other pipelines when one fails due to dataSink error', async () => {
-      const mockCreateDataSinkAsync = vi
-        .fn()
-        .mockRejectedValueOnce(new Error('Sink creation failed'))
-        .mockResolvedValueOnce({ data: { id: 'new-sink-id' } })
-
-      vi.mocked(useCreateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockCreateDataSinkAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useCreateDataSink>)
-
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'persist-node', entityId: null, payload: { name: 'sink' } as never },
-      ])
-
-      const session1 = makeSession({
-        id: 'session-a',
-        name: 'Pipeline A',
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Pipeline A'),
-          id: 'pipeline-a',
-          nodes: [makeGeoPersistenceNode('persist-node')],
-        },
-      })
-      const session2 = makeSession({
-        id: 'session-b',
-        name: 'Pipeline B',
-        isDirty: true,
-        pipeline: {
-          ...createEmptyPipeline('Pipeline B'),
-          id: 'pipeline-b',
-          nodes: [makeGeoPersistenceNode('persist-node')],
-        },
-      })
-
-      renderProviderWithSessions([session1, session2])
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(result).toBe(false)
-      expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
-      expect(toast.error).toHaveBeenCalled()
     })
 
     it('returns false without API calls when sessions share the same pipeline name', async () => {
@@ -2438,26 +1592,6 @@ describe('PipelineEditorProviderComponent', () => {
       expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith(expect.stringContaining('header.saveFailed'))
     })
 
-    it('reports a duplicate table name instead of a generic save failure on a 409 error', async () => {
-      const axiosError = mockApiError(
-        409,
-        "Another POSTGIS DataSink of this dataset already uses tableName 'roads'; they would share one physical table",
-        'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
-      )
-      mockCreatePipelineMutateAsync.mockRejectedValue(axiosError)
-
-      renderProvider(makeSession({ isDirty: true, pipeline: { ...createEmptyPipeline('Test'), id: undefined } }))
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(result).toBe(false)
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('header.tableNameConflict')
-      expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith('header.saveFailed')
-    })
-
     it('shows a not-draft toast instead of a generic save failure on a DATASET_NOT_EDITABLE error', async () => {
       const axiosError = mockApiError(
         400,
@@ -2492,41 +1626,6 @@ describe('PipelineEditorProviderComponent', () => {
       })
 
       expect(result).toBe(false)
-    })
-
-    it('asks to re-add the geo persistence node when it has no data structure URN', async () => {
-      vi.mocked(buildDataSinkPayloads).mockImplementation(() => {
-        throw new MissingDataStructureUrnError('persist-1')
-      })
-
-      renderProvider(makeSession({ isDirty: true, pipeline: { ...createEmptyPipeline('Test'), id: 'pipeline-1' } }))
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(result).toBe(false)
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('header.missingDataStructureUrn')
-      expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith(expect.stringContaining('header.saveFailed'))
-    })
-
-    it('names the pipeline when a data sink is still referenced by a layer', async () => {
-      const axiosError = mockApiError(
-        409,
-        'DataSink is referenced by one or more Layers',
-        'urn:civitas:error:RESOURCE_IN_USE',
-      )
-      mockUpdatePipelineMutateAsync.mockRejectedValue(axiosError)
-
-      renderProvider(makeSession({ isDirty: true, pipeline: { ...createEmptyPipeline('Test'), id: 'pipeline-1' } }))
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('header.dataSinkInUseError')
-      expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith(expect.stringContaining('header.saveFailed'))
     })
 
     it('shows a saga-in-flight toast instead of a generic save failure when a saga is running', async () => {
@@ -2582,251 +1681,6 @@ describe('PipelineEditorProviderComponent', () => {
 
       expect(result).toBe(false)
     })
-
-    describe('data-loss confirmation', () => {
-      const destructiveUpdateSession = () =>
-        makeSession({
-          isDirty: true,
-          pipeline: {
-            ...createEmptyPipeline('Test'),
-            id: 'pipeline-1',
-            nodes: [makeGeoPersistenceNode('persist-existing', 'existing-sink-id')],
-          },
-        })
-
-      const armDestructiveUpdate = (mockUpdateDataSinkAsync: ReturnType<typeof vi.fn>) => {
-        vi.mocked(useUpdateDataSink).mockReturnValue({
-          mutate: vi.fn(),
-          mutateAsync: mockUpdateDataSinkAsync,
-          isPending: false,
-        } as unknown as ReturnType<typeof useUpdateDataSink>)
-        vi.mocked(useGetDataset).mockReturnValue({
-          data: { data: { provisioned: true } },
-          isLoading: false,
-        } as unknown as ReturnType<typeof useGetDataset>)
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { name: 'sink' } as never },
-        ])
-        vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-        vi.mocked(dataSinkChangeKind).mockReturnValue('table')
-      }
-
-      it('confirms the dialog and sends confirmDataLoss on a destructive change', async () => {
-        const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
-        armDestructiveUpdate(mockUpdateDataSinkAsync)
-
-        renderProvider(destructiveUpdateSession())
-
-        let savePromise: Promise<boolean | undefined> | undefined
-        await act(async () => {
-          savePromise = contextRef.current?.saveAllPipelines()
-        })
-        // Dialog is now open, awaiting the user's decision.
-        expect(warningModalRef.current?.open).toBe(true)
-
-        await act(async () => {
-          warningModalRef.current?.onConfirm?.()
-          await savePromise
-        })
-
-        expect(mockUpdateDataSinkAsync).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
-          dataSinkId: 'existing-sink-id',
-          data: { name: 'sink', confirmDataLoss: true },
-        })
-      })
-
-      it('cancels the dialog and saves nothing on a destructive change', async () => {
-        const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
-        armDestructiveUpdate(mockUpdateDataSinkAsync)
-
-        renderProvider(destructiveUpdateSession())
-
-        let savePromise: Promise<boolean | undefined> | undefined
-        await act(async () => {
-          savePromise = contextRef.current?.saveAllPipelines()
-        })
-        expect(warningModalRef.current?.open).toBe(true)
-
-        let result: boolean | undefined
-        await act(async () => {
-          warningModalRef.current?.onDiscard?.()
-          result = await savePromise
-        })
-
-        expect(result).toBe(false)
-        expect(mockUpdateDataSinkAsync).not.toHaveBeenCalled()
-      })
-
-      it('rejects a second save-all while the data-loss dialog is open, then completes the first', async () => {
-        const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
-        armDestructiveUpdate(mockUpdateDataSinkAsync)
-
-        renderProvider(destructiveUpdateSession())
-
-        let firstSave: Promise<boolean | undefined> | undefined
-        await act(async () => {
-          firstSave = contextRef.current?.saveAllPipelines()
-        })
-        expect(warningModalRef.current?.open).toBe(true)
-
-        // A second trigger while the dialog awaits confirmation must be rejected by the guard,
-        // not reopen the dialog or overwrite the first save's pending resolve.
-        let secondResult: boolean | undefined
-        await act(async () => {
-          secondResult = await contextRef.current?.saveAllPipelines()
-        })
-        expect(secondResult).toBe(false)
-        expect(mockUpdateDataSinkAsync).not.toHaveBeenCalled()
-
-        // The first save's promise is still live and resolves normally once confirmed.
-        let firstResult: boolean | undefined
-        await act(async () => {
-          warningModalRef.current?.onConfirm?.()
-          firstResult = await firstSave
-        })
-        expect(firstResult).toBe(true)
-        expect(mockUpdateDataSinkAsync).toHaveBeenCalledTimes(1)
-        expect(mockUpdateDataSinkAsync).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
-          dataSinkId: 'existing-sink-id',
-          data: { name: 'sink', confirmDataLoss: true },
-        })
-      })
-
-      it('shows the NGSI-LD entity type text when an NGSI_LD sink changes its entity type', async () => {
-        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'NGSI_LD' } as never },
-        ])
-        vi.mocked(dataSinkChangeKind).mockReturnValue('ngsiLdEntityType')
-
-        renderProvider(destructiveUpdateSession())
-
-        await act(async () => {
-          void contextRef.current?.saveAllPipelines()
-        })
-
-        expect(warningModalRef.current?.open).toBe(true)
-        expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdTitle')
-      })
-
-      it('shows the NGSI-LD version text and sends confirmDataLoss when an NGSI_LD sink changes only its version', async () => {
-        const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
-        armDestructiveUpdate(mockUpdateDataSinkAsync)
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'NGSI_LD' } as never },
-        ])
-        vi.mocked(dataSinkChangeKind).mockReturnValue('ngsiLdVersion')
-
-        renderProvider(destructiveUpdateSession())
-
-        let savePromise: Promise<boolean | undefined> | undefined
-        await act(async () => {
-          savePromise = contextRef.current?.saveAllPipelines()
-        })
-
-        expect(warningModalRef.current?.open).toBe(true)
-        expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdVersionTitle')
-
-        await act(async () => {
-          warningModalRef.current?.onConfirm?.()
-          await savePromise
-        })
-
-        expect(mockUpdateDataSinkAsync).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
-          dataSinkId: 'existing-sink-id',
-          data: { dataSinkType: 'NGSI_LD', confirmDataLoss: true },
-        })
-      })
-
-      it('shows the entity type title when one NGSI_LD sink changes its entity type and another its version', async () => {
-        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-a', entityId: 'sink-a', payload: { dataSinkType: 'NGSI_LD' } as never },
-          { nodeId: 'persist-b', entityId: 'sink-b', payload: { dataSinkType: 'NGSI_LD' } as never },
-        ])
-        vi.mocked(dataSinkChangeKind).mockReturnValueOnce('ngsiLdVersion').mockReturnValueOnce('ngsiLdEntityType')
-
-        renderProvider(destructiveUpdateSession())
-
-        await act(async () => {
-          void contextRef.current?.saveAllPipelines()
-        })
-
-        expect(warningModalRef.current?.title).toBe('dataLoss.ngsiLdTitle')
-        expect(warningModalRef.current?.description).toBe(
-          'dataLoss.ngsiLdDescription[persist-b] dataLoss.ngsiLdVersionDescription[persist-a]',
-        )
-      })
-
-      it('names every kind of change under the title of the most severe one when several sinks change', async () => {
-        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-a', entityId: 'sink-a', payload: { dataSinkType: 'NGSI_LD' } as never },
-          { nodeId: 'persist-b', entityId: 'sink-b', payload: { dataSinkType: 'FROST' } as never },
-          { nodeId: 'persist-c', entityId: 'sink-c', payload: { dataSinkType: 'NGSI_LD' } as never },
-        ])
-        vi.mocked(dataSinkChangeKind)
-          .mockReturnValueOnce('ngsiLdVersion')
-          .mockReturnValueOnce('table')
-          .mockReturnValueOnce('ngsiLdVersion')
-
-        renderProvider(destructiveUpdateSession())
-
-        await act(async () => {
-          void contextRef.current?.saveAllPipelines()
-        })
-
-        expect(warningModalRef.current?.title).toBe('dataLoss.title')
-        expect(warningModalRef.current?.description).toBe(
-          'dataLoss.description[persist-b] dataLoss.ngsiLdVersionDescription[persist-a, persist-c]',
-        )
-      })
-
-      it('shows the table text when a non-NGSI_LD sink changes destructively', async () => {
-        armDestructiveUpdate(vi.fn().mockResolvedValue({}))
-        vi.mocked(buildDataSinkPayloads).mockReturnValue([
-          { nodeId: 'persist-existing', entityId: 'existing-sink-id', payload: { dataSinkType: 'POSTGIS' } as never },
-        ])
-
-        renderProvider(destructiveUpdateSession())
-
-        await act(async () => {
-          void contextRef.current?.saveAllPipelines()
-        })
-
-        expect(warningModalRef.current?.open).toBe(true)
-        expect(warningModalRef.current?.title).toBe('dataLoss.title')
-        expect(warningModalRef.current?.description).toBe(
-          'dataLoss.description[nodeTypes.geoPersistence (table_persist-existing)]',
-        )
-      })
-
-      it('does not open the dialog when the dataset is not provisioned', async () => {
-        const mockUpdateDataSinkAsync = vi.fn().mockResolvedValue({})
-        armDestructiveUpdate(mockUpdateDataSinkAsync)
-        // Override: never provisioned → no table at risk → no dialog, no confirmDataLoss flag.
-        vi.mocked(useGetDataset).mockReturnValue({
-          data: { data: { provisioned: false } },
-          isLoading: false,
-        } as unknown as ReturnType<typeof useGetDataset>)
-
-        renderProvider(destructiveUpdateSession())
-
-        await act(async () => {
-          await contextRef.current?.saveAllPipelines()
-        })
-
-        expect(warningModalRef.current?.open).toBeFalsy()
-        expect(mockUpdateDataSinkAsync).toHaveBeenCalledWith({
-          datasetId: 'dataset-1',
-          dataSinkId: 'existing-sink-id',
-          data: { name: 'sink' },
-        })
-      })
-    })
   })
 
   describe('deletePipeline', () => {
@@ -2840,127 +1694,52 @@ describe('PipelineEditorProviderComponent', () => {
 
     const confirmDelete = async () => {
       await act(async () => {
-        deleteDialog()?.onConfirm()
+        warningModalRef.current?.onConfirm?.()
       })
     }
 
-    it('lists what the delete takes along and deletes once with confirmDataLoss when it deletes stored data', async () => {
-      removalState.current = {
-        ...TWO_PIPELINE_STATE,
-        dataSinks: [{ id: 'sink-a', dataSinkType: 'POSTGIS', provisioned: true, pipelineIds: ['pipeline-to-delete'] }],
-      }
-      renderProvider(savedSession())
-
-      await startDelete()
-
-      expect(deleteDialog()?.removal).toEqual({
-        dataSinks: [{ id: 'sink-a', dataSinkType: 'POSTGIS', provisioned: true }],
-        layers: [ROADS_LAYER],
-        apis: [OWS_API],
-      })
-      expect(mockDeleteMutateAsync).not.toHaveBeenCalled()
-
-      await confirmDelete()
-
-      expect(mockDeleteMutateAsync).toHaveBeenCalledOnce()
-      expect(mockDeleteMutateAsync).toHaveBeenCalledWith({
-        pipelineId: 'pipeline-to-delete',
-        isDataLossConfirmed: true,
-      })
-    })
-
-    it('asks the plain delete question first and sends nothing before it is answered', async () => {
-      renderProvider(savedSession())
-
-      await startDelete()
-
-      expect(deleteDialog()?.open).toBe(true)
-      expect(deleteDialog()?.removal).toEqual({ dataSinks: [], layers: [], apis: [] })
-      expect(mockDeleteMutateAsync).not.toHaveBeenCalled()
-    })
-
-    it('deletes once without confirmDataLoss and removes the session when the backend needs no confirmation', async () => {
-      renderProvider(savedSession())
-
-      await startDelete()
-      await confirmDelete()
-
-      expect(mockDeleteMutateAsync).toHaveBeenCalledOnce()
-      expect(mockDeleteMutateAsync).toHaveBeenCalledWith({
-        pipelineId: 'pipeline-to-delete',
-        isDataLossConfirmed: false,
-      })
-      expect(contextRef.current?.activeSessionId).not.toBe('session-1')
-    })
-
-    it('shows the removal the backend names and deletes again with confirmDataLoss once confirmed', async () => {
-      mockDeleteMutateAsync.mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-      renderProvider(savedSession())
-
-      await startDelete()
-      await confirmDelete()
-
-      expect(deleteDialog()?.open).toBe(true)
-      expect(deleteDialog()?.removal).toEqual(LAYER_REMOVAL)
-      expect(mockDeleteMutateAsync).toHaveBeenCalledOnce()
-
-      await confirmDelete()
-
-      expect(mockDeleteMutateAsync).toHaveBeenLastCalledWith({
-        pipelineId: 'pipeline-to-delete',
-        isDataLossConfirmed: true,
-      })
-      expect(contextRef.current?.activeSessionId).not.toBe('session-1')
-    })
-
-    it('sends nothing more and keeps the session when the named removal is cancelled', async () => {
-      mockDeleteMutateAsync.mockRejectedValueOnce(removalNotConfirmed(STA_REMOVAL))
-      renderProvider(savedSession())
-
-      await startDelete()
-      await confirmDelete()
+    const cancelDelete = async () => {
       await act(async () => {
-        deleteDialog()?.onCancel()
+        warningModalRef.current?.onDiscard?.()
       })
+    }
 
-      expect(mockDeleteMutateAsync).toHaveBeenCalledOnce()
-      expect(contextRef.current?.activeSessionId).toBe('session-1')
-      expect(vi.mocked(toast.error)).not.toHaveBeenCalled()
+    it('asks for confirmation and sends nothing before it is answered', async () => {
+      renderProvider(savedSession())
+
+      await startDelete()
+
+      expect(warningModalRef.current?.open).toBe(true)
+      expect(mockDeleteMutateAsync).not.toHaveBeenCalled()
     })
 
-    it('shows the delete-failed toast when the confirmed delete fails', async () => {
-      mockDeleteMutateAsync
-        .mockRejectedValueOnce(removalNotConfirmed(LAYER_REMOVAL))
-        .mockRejectedValueOnce(new Error('Network failure'))
-      vi.spyOn(console, 'error').mockImplementation(() => {})
+    it('deletes the pipeline and removes the session once the confirmation is accepted', async () => {
       renderProvider(savedSession())
 
       await startDelete()
       await confirmDelete()
-      await confirmDelete()
 
-      expect(vi.mocked(toast.error)).toHaveBeenCalledWith('toolbar.deleteFailed')
-      expect(contextRef.current?.activeSessionId).toBe('session-1')
+      expect(mockDeleteMutateAsync).toHaveBeenCalledOnce()
+      expect(mockDeleteMutateAsync).toHaveBeenCalledWith({ pipelineId: 'pipeline-to-delete' })
+      expect(contextRef.current?.activeSessionId).not.toBe('session-1')
     })
 
     it('deletes nothing and keeps the session when the confirmation is cancelled', async () => {
       renderProvider(savedSession())
 
       await startDelete()
-      await act(async () => {
-        deleteDialog()?.onCancel()
-      })
+      await cancelDelete()
 
       expect(mockDeleteMutateAsync).not.toHaveBeenCalled()
       expect(contextRef.current?.activeSessionId).toBe('session-1')
     })
 
-    it('closes the session without a backend call when pipeline has no id', async () => {
+    it('closes the session without a backend call or confirmation when the pipeline has no id', async () => {
       renderProvider(makeSession({ pipeline: { ...createEmptyPipeline('Test'), id: undefined } }))
 
       await startDelete()
 
-      expect(deleteDialog()?.open).toBe(false)
+      expect(warningModalRef.current?.open).toBeFalsy()
       expect(mockDeleteMutateAsync).not.toHaveBeenCalled()
       expect(contextRef.current?.activeSessionId).not.toBe('session-1')
     })
@@ -2974,13 +1753,13 @@ describe('PipelineEditorProviderComponent', () => {
       expect(contextRef.current?.activeSessionId).not.toBe('session-1')
     })
 
-    it('neither deletes nor removes the session when canDeletePipeline is false', async () => {
+    it('neither asks, deletes nor removes the session when canDeletePipeline is false', async () => {
       mockDatasetPermissions.canDeletePipeline = false
       renderProvider(savedSession())
 
       await startDelete()
 
-      expect(deleteDialog()?.open).toBe(false)
+      expect(warningModalRef.current?.open).toBeFalsy()
       expect(mockDeleteMutateAsync).not.toHaveBeenCalled()
       expect(contextRef.current?.activeSessionId).toBe('session-1')
     })
@@ -2989,8 +1768,9 @@ describe('PipelineEditorProviderComponent', () => {
       ['header.notDraftError', mockApiError(400, 'DataSet must be in DRAFT', 'urn:civitas:error:DATASET_NOT_EDITABLE')],
       ['header.sagaInFlightError', mockApiError(409, 'Saga running', 'urn:civitas:error:SAGA_IN_FLIGHT')],
       ['toolbar.deleteFailed', new Error('Network failure')],
-    ])('shows the %s toast when the delete fails', async (toastKey, error) => {
+    ])('shows the %s toast and keeps the session when the confirmed delete fails', async (toastKey, error) => {
       mockDeleteMutateAsync.mockRejectedValueOnce(error)
+      vi.spyOn(console, 'error').mockImplementation(() => {})
       renderProvider(savedSession())
 
       await startDelete()
@@ -3035,182 +1815,6 @@ describe('PipelineEditorProviderComponent', () => {
       })
 
       expect(mockUpdatePipelineMutateAsync).toHaveBeenCalled()
-    })
-  })
-
-  describe('NGSI-LD Data storage of several pipelines (E10)', () => {
-    const makeNgsiLdNode = (id: string, entityId?: string): PipelineNode => ({
-      id,
-      type: PIPELINE_NODE_TYPES.NgsiLd,
-      position: { x: 0, y: 0 },
-      data: {
-        label: 'NGSI-LD',
-        configured: true,
-        entityType: 'ngsiLd',
-        entityId,
-        dataStructureVersionId: 'ds-1/v-1',
-        dataStructureUrn: 'urn:element:1.0.0',
-        ngsiLdEntityType: 'WeatherObserved',
-      } as unknown as ControlNodeData,
-    })
-
-    const sessionWithNgsiLdNode = (sessionId: string, node: PipelineNode, isDirty = false) =>
-      makeSession({
-        id: sessionId,
-        name: sessionId,
-        isDirty,
-        pipeline: { ...createEmptyPipeline(sessionId), id: `pipeline-${sessionId}`, nodes: [node] },
-      })
-
-    it('applies a change of the shared Data storage to the other pipeline and marks it dirty', () => {
-      const sessions = [
-        sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1')),
-        sessionWithNgsiLdNode('session-2', makeNgsiLdNode('ngsi-2', 'sink-1')),
-      ]
-      const sessionManagerRef = { current: null as ReturnType<typeof usePipelineSession> | null }
-      const Wrapper: React.FC = () => {
-        const sessionManager = usePipelineSession()
-        sessionManagerRef.current = sessionManager
-        const { loadSessions } = sessionManager
-        React.useEffect(() => {
-          loadSessions(sessions, 'session-1')
-        }, [loadSessions])
-        return (
-          <PipelineEditorProviderComponent sessionManager={sessionManager}>
-            <Consumer />
-          </PipelineEditorProviderComponent>
-        )
-      }
-      render(<Wrapper />)
-
-      act(() => {
-        contextRef.current?.updateNode('ngsi-1', { dataStructureUrn: 'urn:element:2.0.0' })
-      })
-
-      const otherSession = sessionManagerRef.current?.sessions.find(session => session.id === 'session-2')
-      expect(otherSession?.isDirty).toBe(true)
-      expect(otherSession?.pipeline.nodes[0].data).toMatchObject({ dataStructureUrn: 'urn:element:2.0.0' })
-    })
-
-    it('saves the shared Data storage once when two pipelines change it', async () => {
-      const mockUpdateDataSinkMutateAsync = vi.fn().mockResolvedValue({ data: { configurationUrn: 'urn:sink-1:2' } })
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync: mockUpdateDataSinkMutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-
-      renderProviderWithSessions([
-        sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true),
-        sessionWithNgsiLdNode('session-2', makeNgsiLdNode('ngsi-2', 'sink-1'), true),
-      ])
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockUpdateDataSinkMutateAsync).toHaveBeenCalledOnce()
-      expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledTimes(2)
-    })
-
-    const mockUpdateDataSink = (mutateAsync: ReturnType<typeof vi.fn>) =>
-      vi.mocked(useUpdateDataSink).mockReturnValue({
-        mutate: vi.fn(),
-        mutateAsync,
-        isPending: false,
-      } as unknown as ReturnType<typeof useUpdateDataSink>)
-
-    it('shows the D6 conflict of the backend instead of a generic save failure', async () => {
-      mockUpdateDataSink(
-        vi
-          .fn()
-          .mockRejectedValue(
-            mockApiError(
-              409,
-              "Another NGSI_LD DataSink of this dataset uses entityType 'WeatherObserved' with another data structure version. All NGSI_LD DataSinks of one entity type must use the same data structure version",
-              'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
-            ),
-          ),
-      )
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-      vi.mocked(isDataSinkSavedInSnapshots).mockReturnValueOnce(false)
-
-      renderProviderWithSessions([sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true)])
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(result).toBe(false)
-      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-      expect(toast.error).toHaveBeenCalledWith('header.ngsiLdEntityTypeVersionConflict')
-      expect(toast.error).not.toHaveBeenCalledWith('header.saveFailed')
-      expect(toast.error).not.toHaveBeenCalledWith('header.tableNameConflict')
-    })
-
-    it('shows the core term refusal of the backend instead of a generic save failure', async () => {
-      mockUpdateDataSink(
-        vi
-          .fn()
-          .mockRejectedValue(
-            mockApiError(
-              400,
-              "entityType 'Feature' is a term of the NGSI-LD core context; choose another name",
-              'urn:civitas:error:INVALID_INPUT',
-            ),
-          ),
-      )
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-      vi.mocked(isDataSinkSavedInSnapshots).mockReturnValueOnce(false)
-
-      renderProviderWithSessions([sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true)])
-
-      let result: boolean | undefined
-      await act(async () => {
-        result = await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(result).toBe(false)
-      expect(mockUpdatePipelineMutateAsync).not.toHaveBeenCalled()
-      expect(toast.error).toHaveBeenCalledWith('header.ngsiLdEntityTypeCoreTerm')
-      expect(toast.error).not.toHaveBeenCalledWith('header.saveFailed')
-    })
-
-    it('gives the node the configurationUrn of the saved Data storage when the update is skipped (R-16)', async () => {
-      const mockUpdateDataSinkMutateAsync = vi.fn()
-      mockUpdateDataSink(mockUpdateDataSinkMutateAsync)
-      vi.mocked(buildDataSinkPayloads).mockReturnValue([
-        { nodeId: 'ngsi-1', entityId: 'sink-1', payload: { dataSinkType: 'NGSI_LD' } as never },
-      ])
-      vi.mocked(hasDataSinkChanged).mockReturnValue(true)
-      // The other pipeline saved this configuration of the Data storage before.
-      vi.mocked(isDataSinkSavedInSnapshots).mockReturnValueOnce(true)
-      const savedNode = makeNgsiLdNode('ngsi-2', 'sink-1')
-      savedNode.data = { ...savedNode.data, configurationUrn: 'urn:sink-1:2.0.0' } as typeof savedNode.data
-
-      renderProviderWithSessions([
-        sessionWithNgsiLdNode('session-1', makeNgsiLdNode('ngsi-1', 'sink-1'), true),
-        sessionWithNgsiLdNode('session-2', savedNode),
-      ])
-
-      await act(async () => {
-        await contextRef.current?.saveAllPipelines()
-      })
-
-      expect(mockUpdateDataSinkMutateAsync).not.toHaveBeenCalled()
-      expect(updateNodeData).toHaveBeenCalledWith(expect.anything(), 'ngsi-1', { configurationUrn: 'urn:sink-1:2.0.0' })
-      expect(mockUpdatePipelineMutateAsync).toHaveBeenCalledOnce()
     })
   })
 
@@ -3361,6 +1965,37 @@ describe('PipelineEditorProviderComponent', () => {
         rerender()
 
         expect(validatedPipelineIds()).toEqual(['pipeline-a'])
+      })
+
+      it('waits until the Data storages are loaded and validates with them', () => {
+        const storage = { id: 'sink-1', dataSinkType: DATASINK_TYPES.POSTGIS } as unknown as DataSink
+        vi.mocked(useGetDataSinks).mockReturnValue({
+          data: undefined,
+          isLoading: true,
+        } as unknown as ReturnType<typeof useGetDataSinks>)
+        const { rerender } = loadPipelines([pipelineDto('pipeline-a')])
+        expect(validatePipelineWithNodeStatus).not.toHaveBeenCalled()
+
+        vi.mocked(useGetDataSinks).mockReturnValue({
+          data: { data: [storage] },
+          isLoading: false,
+        } as unknown as ReturnType<typeof useGetDataSinks>)
+        rerender()
+
+        expect(validatedPipelineIds()).toEqual(['pipeline-a'])
+        expect(vi.mocked(validatePipelineWithNodeStatus).mock.calls[0][1]).toMatchObject({ dataSinks: [storage] })
+      })
+
+      it('skips the Data storage check when the Data storages fail to load', () => {
+        vi.mocked(useGetDataSinks).mockReturnValue({
+          data: undefined,
+          isLoading: false,
+        } as unknown as ReturnType<typeof useGetDataSinks>)
+
+        loadPipelines([pipelineDto('pipeline-a')])
+
+        expect(validatedPipelineIds()).toEqual(['pipeline-a'])
+        expect(vi.mocked(validatePipelineWithNodeStatus).mock.calls[0][1]?.dataSinks).toBeUndefined()
       })
 
       it('validates with the fetched Data source list, not with the cached list', () => {

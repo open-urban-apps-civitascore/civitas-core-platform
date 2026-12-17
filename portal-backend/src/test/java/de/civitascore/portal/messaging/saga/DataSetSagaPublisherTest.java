@@ -21,6 +21,8 @@ import de.civitascore.portal.model.embedded.PipelineRuntimeState;
 import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
@@ -35,10 +37,12 @@ import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.service.DashboardModelStore;
 import de.civitascore.portal.service.DataSetStaticNames;
+import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.util.InvalidInputException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -97,9 +101,10 @@ class DataSetSagaPublisherTest {
   }
 
   private DataSetSagaPublisher publisher(int maxDepth) {
+    DataSinkDefinitions definitions = new DataSinkDefinitions(modelRegistryGateway);
     ngsiLdContextService =
         new NgsiLdContextService(
-            modelRegistryGateway, dataStructureVersionRepository, dataSinkRepository);
+            modelRegistryGateway, dataStructureVersionRepository, dataSinkRepository, definitions);
     return new DataSetSagaPublisher(
         kafkaTemplate,
         new JsonMapper(),
@@ -111,7 +116,8 @@ class DataSetSagaPublisherTest {
         new DashboardModelStore(modelRegistryGateway, dashboardRepository),
         new PipelineClosureValidationProperties(maxDepth),
         ngsiLdContextService,
-        new DataSetStaticNames(dataSetRepository, modelRegistryGateway));
+        new DataSetStaticNames(dataSetRepository, modelRegistryGateway),
+        definitions);
   }
 
   /** Marks the Data structure version with this model URN as AVAILABLE (or not). */
@@ -123,15 +129,48 @@ class DataSetSagaPublisherTest {
         .thenReturn(available);
   }
 
-  private DataSink ngsiLdSink(String elementUrn, String entityType) {
+  /** The Data structure version of the tables {@link #postgisSink(UUID, String)} creates. */
+  private static final String TABLE_ELEMENT =
+      "urn:core:platform:civitas:element:common:0b6c7d8e-1f2a-8b3c-9d4e-5f6a7b8c9d0e:1.0.0";
+
+  private static DataSink storage(UUID id, DataSinkType type) {
     DataSink sink = new DataSink();
-    sink.setId(UUID.randomUUID());
-    sink.setDataSinkType(DataSinkType.NGSI_LD);
-    Map<String, Object> cfg = new HashMap<>();
-    cfg.put("element", elementUrn);
-    cfg.put("entityType", entityType);
-    stubSinkConfiguration(sink, cfg);
+    sink.setId(id);
+    sink.setDataSinkType(type);
+    sink.setConfigurationLogicalUrn("urn:core:platform:civitas:datasink:common:" + id);
+    sink.setConfigurationUrn(sink.getConfigurationLogicalUrn() + ":1.0.0");
     return sink;
+  }
+
+  /**
+   * The NGSI_LD storage with the given entity types, each with a row and a definition entry of the
+   * given Data structure version. Arguments alternate element URN and entity type.
+   */
+  private DataSink ngsiLdSink(String... elementAndEntityType) {
+    DataSink sink = storage(UUID.randomUUID(), DataSinkType.NGSI_LD);
+    List<Map<String, Object>> entries = new ArrayList<>();
+    for (int i = 0; i < elementAndEntityType.length; i += 2) {
+      DataSinkEntityType type = entityType(sink, elementAndEntityType[i + 1]);
+      entries.add(
+          Map.of(
+              "id",
+              type.getId().toString(),
+              "entityType",
+              elementAndEntityType[i + 1],
+              "element",
+              elementAndEntityType[i]));
+    }
+    stubSinkConfiguration(sink, Map.of("connectionType", "ngsi_ld", "entityTypes", entries));
+    return sink;
+  }
+
+  private static DataSinkEntityType entityType(DataSink sink, String name) {
+    DataSinkEntityType type = new DataSinkEntityType();
+    type.setId(UUID.randomUUID());
+    type.setDataSink(sink);
+    type.setEntityType(name);
+    sink.getEntityTypes().add(type);
+    return type;
   }
 
   private static String datasourceUrn(UUID id) {
@@ -169,29 +208,65 @@ class DataSetSagaPublisherTest {
    * Lenient so tests that fail the publish before reading the sink don't trip strict stubbing.
    */
   private void stubSinkConfiguration(DataSink sink, Map<String, Object> cfg) {
-    String urn = "urn:core:platform:civitas:datasink:common:" + sink.getId() + ":1.0.0";
-    sink.setConfigurationUrn(urn);
     lenient()
-        .when(modelRegistryGateway.fetchPayload(urn))
+        .when(modelRegistryGateway.fetchPayload(sink.getConfigurationUrn()))
         .thenReturn(Optional.of(new ModelRegistryGateway.RegistryDocument(cfg, null)));
   }
 
+  /** A POSTGIS storage with one active table of {@link #TABLE_ELEMENT}. */
   private DataSink postgisSink(UUID id, String tableName) {
-    DataSink sink = new DataSink();
-    sink.setId(id);
-    sink.setDataSinkType(DataSinkType.POSTGIS);
-    Map<String, Object> cfg = new HashMap<>();
-    cfg.put("tableName", tableName);
-    stubSinkConfiguration(sink, cfg);
+    lenient()
+        .when(modelRegistryGateway.fetchInlinedModel(TABLE_ELEMENT))
+        .thenReturn(Optional.of(Map.of("title", "Observation")));
+    return postgisSink(id, TABLE_ELEMENT, tableName);
+  }
+
+  /** A POSTGIS storage with one active table per name, each of the given element. */
+  private DataSink postgisSink(UUID id, String elementUrn, String... tableNames) {
+    DataSink sink = storage(id, DataSinkType.POSTGIS);
+    for (String tableName : tableNames) {
+      table(sink, tableName);
+    }
+    stubDefinition(sink, elementUrn);
     return sink;
   }
 
+  private static DataSinkTable table(DataSink sink, String name) {
+    DataSinkTable table = new DataSinkTable();
+    table.setId(UUID.randomUUID());
+    table.setDataSink(sink);
+    table.setName(name);
+    sink.getTables().add(table);
+    return table;
+  }
+
+  /** Stores a definition that names every table of the storage with the given element. */
+  private void stubDefinition(DataSink sink, String elementUrn) {
+    stubSinkConfiguration(
+        sink,
+        Map.of(
+            "connectionType",
+            "postgis",
+            "tables",
+            sink.getTables().stream()
+                .map(table ->
+                    Map.of(
+                        "id",
+                        table.getId().toString(),
+                        "name",
+                        table.getName(),
+                        "element",
+                        elementUrn))
+                .toList()));
+  }
+
+  /** A Layer on the first table of the POSTGIS storage. */
   private Layer layer(UUID id, String layerName, String crs, DataSink sink) {
     Layer layer = new Layer();
     layer.setId(id);
     layer.setLayerName(layerName);
     layer.setCrs(crs);
-    layer.setDataSink(sink);
+    layer.setTable(sink.getTables().iterator().next());
     return layer;
   }
 
@@ -207,17 +282,6 @@ class DataSetSagaPublisherTest {
   @Nested
   @DisplayName("buildDatasinks() schema resolution")
   class BuildDatasinksTests {
-
-    private DataSink postgisSink(UUID id, String elementUrn, String tableName) {
-      DataSink sink = new DataSink();
-      sink.setId(id);
-      sink.setDataSinkType(DataSinkType.POSTGIS);
-      Map<String, Object> cfg = new HashMap<>();
-      cfg.put("tableName", tableName);
-      cfg.put("element", elementUrn);
-      stubSinkConfiguration(sink, cfg);
-      return sink;
-    }
 
     private DataSet datasetWithPipeline(Pipeline pipeline) {
       DataSet dataSet = new DataSet();
@@ -293,13 +357,7 @@ class DataSetSagaPublisherTest {
     void carriesModelOnNgsiLdSink() {
       String modelUrn =
           "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
-      DataSink sink = new DataSink();
-      sink.setId(UUID.randomUUID());
-      sink.setDataSinkType(DataSinkType.NGSI_LD);
-      stubSinkConfiguration(
-          sink,
-          Map.of(
-              "element", modelUrn, "entityType", "WeatherObserved", "connectionType", "ngsi_ld"));
+      DataSink sink = ngsiLdSink(modelUrn, "WeatherObserved");
       DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
       stubAvailable(modelUrn, true);
       when(modelRegistryGateway.fetchInlinedModel(modelUrn))
@@ -321,14 +379,12 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName(
-        "an NGSI_LD sink of two pipelines is listed once and in the dataSinkIds of both (E10)")
+        "an entity type of a storage two Pipelines link is listed once and the storage is in the"
+            + " dataSinkIds of both")
     void sharedNgsiLdSinkIsInDataSinkIdsOfEveryPipeline() {
       String modelUrn =
           "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
-      DataSink sink = new DataSink();
-      sink.setId(UUID.randomUUID());
-      sink.setDataSinkType(DataSinkType.NGSI_LD);
-      stubSinkConfiguration(sink, Map.of("element", modelUrn, "entityType", "WeatherObserved"));
+      DataSink sink = ngsiLdSink(modelUrn, "WeatherObserved");
       Pipeline masterData = pipeline(UUID.randomUUID());
       Pipeline measurements = pipeline(UUID.randomUUID());
       sink.getPipelines().add(masterData);
@@ -359,6 +415,137 @@ class DataSetSagaPublisherTest {
         assertThat(entry.get("dataSinkIds").get(0).asString())
             .isEqualTo(sink.getConfigurationUrn());
       }
+    }
+
+    @Test
+    @DisplayName(
+        "carries one entry per active table of a POSTGIS storage, with its element and model")
+    void carriesOneEntryPerActiveTable() {
+      String readingsElement =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      String stationsElement =
+          "urn:core:platform:civitas:element:common:6d2e9f1a-3b4c-8d5e-9f6a-7b8c9d0e1f2a:1.0.0";
+      DataSink sink = storage(UUID.randomUUID(), DataSinkType.POSTGIS);
+      DataSinkTable stations = table(sink, "stations");
+      DataSinkTable readings = table(sink, "readings");
+      table(sink, "dropped").markPendingUnprovision();
+      stubSinkConfiguration(
+          sink,
+          Map.of(
+              "connectionType",
+              "postgis",
+              "tables",
+              List.of(
+                  Map.of(
+                      "id",
+                      readings.getId().toString(),
+                      "name",
+                      "readings",
+                      "element",
+                      readingsElement),
+                  Map.of(
+                      "id",
+                      stations.getId().toString(),
+                      "name",
+                      "stations",
+                      "element",
+                      stationsElement))));
+      when(modelRegistryGateway.fetchInlinedModel(readingsElement))
+          .thenReturn(Optional.of(Map.of("title", "Reading")));
+      when(modelRegistryGateway.fetchInlinedModel(stationsElement))
+          .thenReturn(Optional.of(Map.of("title", "Station")));
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      JsonNode payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      JsonNode datasinks = payload.get("datasinks");
+      assertThat(datasinks.size()).isEqualTo(2);
+      assertThat(datasinks.valueStream().map(entry -> entry.get("id").asString()))
+          .containsOnly(sink.getConfigurationUrn());
+      assertThat(datasinks.valueStream().map(entry -> entry.get("type").asString()))
+          .containsOnly("POSTGIS");
+      assertThat(
+              datasinks
+                  .valueStream()
+                  .map(entry ->
+                      tuple(
+                          entry.get("configuration").get("connectionType").asString(),
+                          entry.get("configuration").get("tableName").asString(),
+                          entry.get("configuration").get("element").asString(),
+                          entry.get("dataStructure").get("title").asString())))
+          .containsExactly(
+              tuple("postgis", "readings", readingsElement, "Reading"),
+              tuple("postgis", "stations", stationsElement, "Station"));
+      assertThat(payload.get("pendingUnprovisionDatasinks").size()).isEqualTo(1);
+      assertThat(
+              payload
+                  .get("pendingUnprovisionDatasinks")
+                  .get(0)
+                  .get("configuration")
+                  .get("tableName")
+                  .asString())
+          .isEqualTo("dropped");
+    }
+
+    @Test
+    @DisplayName("fails the publish when an active table is missing from the storage definition")
+    void failsWhenTableMissingFromDefinition() {
+      DataSink sink = postgisSink(UUID.randomUUID(), "readings");
+      table(sink, "orphan");
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+
+      assertThatThrownBy(() -> publisher.publishCreateRequested(dataSet))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("orphan")
+          .hasMessageContaining("missing from its Data storage definition");
+      verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("a POSTGIS storage without tables carries no entry")
+    void postgisStorageWithoutTablesCarriesNoEntry() {
+      DataSink sink = storage(UUID.randomUUID(), DataSinkType.POSTGIS);
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishCreateRequested(dataSet);
+
+      assertThat(new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks").size()).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "carries one NGSI_LD entry per entity type of the storage definition, sorted by type")
+    void carriesOneNgsiLdEntryPerEntityType() {
+      String modelUrn =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      DataSink sink = ngsiLdSink(modelUrn, "WeatherObserved", modelUrn, "Station");
+      DataSet dataSet = datasetWithPipeline(pipeline(UUID.randomUUID()));
+      when(modelRegistryGateway.fetchInlinedModel(modelUrn))
+          .thenReturn(Optional.of(Map.of("title", "WeatherObserved")));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
+      ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
+
+      publisher.publishDeleteRequested(dataSet);
+
+      JsonNode datasinks = new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks");
+      assertThat(
+              datasinks
+                  .valueStream()
+                  .map(entry ->
+                      tuple(
+                          entry.get("id").asString(),
+                          entry.get("configuration").get("connectionType").asString(),
+                          entry.get("configuration").get("element").asString(),
+                          entry.get("configuration").get("entityType").asString())))
+          .containsExactly(
+              tuple(sink.getConfigurationUrn(), "ngsi_ld", modelUrn, "Station"),
+              tuple(sink.getConfigurationUrn(), "ngsi_ld", modelUrn, "WeatherObserved"));
     }
 
     @Test
@@ -394,13 +581,11 @@ class DataSetSagaPublisherTest {
     }
 
     @Test
-    @DisplayName("FROST sink without a DSV reference carries a null dataStructure, no failure")
+    @DisplayName("a FROST storage carries one entry with its definition and no dataStructure")
     void frostSinkHasNoSchema() {
-      UUID sinkId = UUID.randomUUID();
       Pipeline pipeline = pipeline(UUID.randomUUID());
-      DataSink sink = new DataSink();
-      sink.setId(sinkId);
-      sink.setDataSinkType(DataSinkType.FROST);
+      DataSink sink = storage(UUID.randomUUID(), DataSinkType.FROST);
+      stubSinkConfiguration(sink, Map.of("connectionType", "frost"));
       DataSet dataSet = datasetWithPipeline(pipeline);
 
       when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(sink));
@@ -414,8 +599,11 @@ class DataSetSagaPublisherTest {
       publisher.publishCreateRequested(dataSet);
 
       var payload = new JsonMapper().readTree(jsonCaptor.getValue());
+      assertThat(payload.get("datasinks").size()).isEqualTo(1);
       var ds = payload.get("datasinks").get(0);
+      assertThat(ds.get("id").asString()).isEqualTo(sink.getConfigurationUrn());
       assertThat(ds.get("type").asString()).isEqualTo("FROST");
+      assertThat(ds.get("configuration").get("connectionType").asString()).isEqualTo("frost");
       assertThat(ds.get("dataStructure").isNull())
           .as("FROST sink carries a null dataStructure")
           .isTrue();
@@ -528,25 +716,26 @@ class DataSetSagaPublisherTest {
 
     @Test
     @DisplayName(
-        "create trigger: each NGSI_LD sink carries the @context of its entity type, a POSTGIS"
-            + " sink carries none")
+        "create trigger: each NGSI_LD entry carries the @context of its entity type, a POSTGIS"
+            + " entry carries none")
     void createTrigger_ngsiLdSinks_carryContextOfTheirEntityType() {
-      DataSink weather = ngsiLdSink(ELEMENT_URN, "WeatherObserved");
-      DataSink station = ngsiLdSink(ELEMENT_URN, "Station");
+      DataSink ngsiLd = ngsiLdSink(ELEMENT_URN, "WeatherObserved", ELEMENT_URN, "Station");
       DataSink postgis = postgisSink(UUID.randomUUID(), "observations");
       DataSet dataSet = dataSet();
       stubAvailable(ELEMENT_URN, true);
       when(modelRegistryGateway.fetchInlinedModel(ELEMENT_URN))
           .thenReturn(Optional.of(weatherModel()));
       when(dataSinkRepository.findByDataSetId(dataSet.getId()))
-          .thenReturn(List.of(weather, station, postgis));
+          .thenReturn(List.of(ngsiLd, postgis));
       ArgumentCaptor<String> jsonCaptor = stubKafkaSend();
 
       publisher.publishCreateRequested(dataSet);
 
       JsonNode datasinks = new JsonMapper().readTree(jsonCaptor.getValue()).get("datasinks");
       assertThat(datasinks.size()).isEqualTo(3);
-      JsonNode weatherContext = datasinks.get(0).get("context");
+      assertThat(datasinks.get(0).get("context")).isEqualTo(expectedContext("Station"));
+      assertThat(datasinks.get(0).get("context").get("@context").get(0).has("Station")).isTrue();
+      JsonNode weatherContext = datasinks.get(1).get("context");
       assertThat(weatherContext).isEqualTo(expectedContext("WeatherObserved"));
       assertThat(weatherContext.get("@context").get(0).get("WeatherObserved").asString())
           .isEqualTo(LOGICAL_URN + "#WeatherObserved");
@@ -554,8 +743,6 @@ class DataSetSagaPublisherTest {
           .isEqualTo(LOGICAL_URN + "#temperature");
       assertThat(weatherContext.get("@context").get(1).asString())
           .isEqualTo(NgsiLdContextService.CORE_CONTEXT);
-      assertThat(datasinks.get(1).get("context")).isEqualTo(expectedContext("Station"));
-      assertThat(datasinks.get(1).get("context").get("@context").get(0).has("Station")).isTrue();
       assertThat(datasinks.get(2).get("type").asString()).isEqualTo("POSTGIS");
       assertThat(datasinks.get(2).has("context"))
           .as("a sink that is not NGSI_LD has no context field")
@@ -640,11 +827,10 @@ class DataSetSagaPublisherTest {
     @BeforeEach
     void setUp() {
       active = postgisSink(UUID.randomUUID(), "active_table");
-      pending = new DataSink();
-      pending.setId(UUID.randomUUID());
-      pending.setDataSinkType(DataSinkType.POSTGIS);
+      pending = storage(UUID.randomUUID(), DataSinkType.POSTGIS);
       pending.setProvisioned(true);
-      pending.markPendingUnprovision("pending_table");
+      table(pending, "pending_table").setProvisioned(true);
+      pending.markPendingUnprovision();
       dataSet = new DataSet();
       dataSet.setId(UUID.randomUUID());
       dataSet.setName("test");
@@ -677,6 +863,108 @@ class DataSetSagaPublisherTest {
       assertThat(tableNames(trigger.get("pendingUnprovisionDatasinks")))
           .containsExactly("pending_table");
       assertThat(trigger.get("projectId").asString()).isEqualTo("proj-1");
+    }
+
+    @Test
+    @DisplayName("CREATE trigger lists a pending table of an active storage as pending")
+    void createTriggerListsPendingTableOfActiveStorage() {
+      table(active, "dropped_table").markPendingUnprovision();
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(active));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+
+      assertThat(tableNames(trigger.get("datasinks"))).containsExactly("active_table");
+      assertThat(tableNames(trigger.get("pendingUnprovisionDatasinks")))
+          .containsExactly("dropped_table");
+    }
+
+    @Test
+    @DisplayName("CREATE trigger lists a pending FROST storage as one entry without configuration")
+    void createTriggerListsPendingFrostStorage() {
+      DataSink pendingFrost = storage(UUID.randomUUID(), DataSinkType.FROST);
+      pendingFrost.setProvisioned(true);
+      pendingFrost.markPendingUnprovision();
+      when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(active, pendingFrost));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+
+      assertThat(tableNames(trigger.get("datasinks"))).containsExactly("active_table");
+      JsonNode pendingEntries = trigger.get("pendingUnprovisionDatasinks");
+      assertThat(pendingEntries.size()).isEqualTo(1);
+      assertThat(pendingEntries.get(0).get("type").asString()).isEqualTo("FROST");
+      assertThat(pendingEntries.get(0).get("id").isNull()).isTrue();
+      assertThat(pendingEntries.get(0).get("configuration").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("CREATE trigger lists a pending NGSI_LD storage as one pending entry")
+    void createTriggerListsPendingNgsiLdStorageOnce() {
+      DataSink pendingNgsiLd = storage(UUID.randomUUID(), DataSinkType.NGSI_LD);
+      entityType(pendingNgsiLd, "WeatherObserved").setProvisioned(true);
+      entityType(pendingNgsiLd, "Station").setProvisioned(true);
+      pendingNgsiLd.setProvisioned(true);
+      pendingNgsiLd.markPendingUnprovision();
+      when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(active, pendingNgsiLd));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+
+      assertThat(tableNames(trigger.get("datasinks"))).containsExactly("active_table");
+      JsonNode pendingEntries = trigger.get("pendingUnprovisionDatasinks");
+      assertThat(pendingEntries.size()).isEqualTo(1);
+      assertThat(pendingEntries.get(0).get("type").asString()).isEqualTo("NGSI_LD");
+      assertThat(pendingEntries.get(0).get("id").isNull()).isTrue();
+      assertThat(pendingEntries.get(0).get("configuration").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("CREATE trigger lists a pending NGSI_LD storage without entity types as pending")
+    void createTriggerListsPendingNgsiLdStorageWithoutEntityTypes() {
+      DataSink pendingNgsiLd = storage(UUID.randomUUID(), DataSinkType.NGSI_LD);
+      pendingNgsiLd.setProvisioned(true);
+      pendingNgsiLd.markPendingUnprovision();
+      when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(active, pendingNgsiLd));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+
+      JsonNode pendingEntries = trigger.get("pendingUnprovisionDatasinks");
+      assertThat(pendingEntries.size()).isEqualTo(1);
+      assertThat(pendingEntries.get(0).get("type").asString()).isEqualTo("NGSI_LD");
+    }
+
+    @Test
+    @DisplayName("CREATE trigger fails for an entity type its storage definition lacks")
+    void createTriggerFailsForAnEntityTypeWithoutDefinition() {
+      String element =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      DataSink ngsiLd = ngsiLdSink(element, "WeatherObserved");
+      entityType(ngsiLd, "Station");
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(ngsiLd));
+
+      assertThatThrownBy(() -> publisher.publishCreateRequested(dataSet))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("Entity type Station is missing from its Data storage definition");
+    }
+
+    @Test
+    @DisplayName("CREATE trigger lists no pending entry for an active NGSI_LD or FROST storage")
+    void createTriggerListsNoPendingEntryForActiveStoragesWithoutTables() {
+      String element =
+          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:2.0.0";
+      DataSink ngsiLd = ngsiLdSink(element, "WeatherObserved");
+      DataSink frost = storage(UUID.randomUUID(), DataSinkType.FROST);
+      stubSinkConfiguration(frost, Map.of("connectionType", "frost"));
+      stubAvailable(element, true);
+      when(modelRegistryGateway.fetchInlinedModel(element))
+          .thenReturn(Optional.of(Map.of("title", "WeatherObserved")));
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(ngsiLd, frost));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishCreateRequested(dataSet));
+
+      assertThat(trigger.get("datasinks").size()).isEqualTo(2);
+      assertThat(trigger.has("pendingUnprovisionDatasinks")).isFalse();
     }
 
     @Test
@@ -750,6 +1038,41 @@ class DataSetSagaPublisherTest {
 
       assertThat(trigger.get("dashboardIds").valueStream().map(JsonNode::asString).toList())
           .containsExactly("43", "42");
+    }
+
+    @Test
+    @DisplayName(
+        "DELETE trigger carries a pending FROST storage and a pending NGSI_LD storage, each as one"
+            + " entry")
+    void deleteTriggerCarriesPendingFrostAndNgsiLdStorages() {
+      DataSink pendingFrost = storage(UUID.randomUUID(), DataSinkType.FROST);
+      pendingFrost.markPendingUnprovision();
+      DataSink pendingNgsiLd = storage(UUID.randomUUID(), DataSinkType.NGSI_LD);
+      entityType(pendingNgsiLd, "WeatherObserved");
+      pendingNgsiLd.markPendingUnprovision();
+      when(dataSinkRepository.findByDataSetId(dataSet.getId()))
+          .thenReturn(List.of(pendingFrost, pendingNgsiLd));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishDeleteRequested(dataSet));
+
+      JsonNode datasinks = trigger.get("datasinks");
+      assertThat(datasinks.size()).isEqualTo(2);
+      assertThat(datasinks.get(0).get("type").asString()).isEqualTo("FROST");
+      assertThat(datasinks.get(0).get("configuration").isNull()).isTrue();
+      assertThat(datasinks.get(1).get("type").asString()).isEqualTo("NGSI_LD");
+      assertThat(datasinks.get(1).get("configuration").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("DELETE trigger carries the pending table of an active storage")
+    void deleteTriggerCarriesPendingTableOfActiveStorage() {
+      table(active, "dropped_table").markPendingUnprovision();
+      when(dataSinkRepository.findByDataSetId(dataSet.getId())).thenReturn(List.of(active));
+
+      JsonNode trigger = publishedTrigger(() -> publisher.publishDeleteRequested(dataSet));
+
+      assertThat(tableNames(trigger.get("datasinks")))
+          .containsExactlyInAnyOrder("active_table", "dropped_table");
     }
   }
 
@@ -1094,15 +1417,8 @@ class DataSetSagaPublisherTest {
   @DisplayName("buildLayers() native-name resolution")
   class BuildLayersTests {
 
-    private DataSink frostSink(UUID id) {
-      DataSink sink = new DataSink();
-      sink.setId(id);
-      sink.setDataSinkType(DataSinkType.FROST);
-      return sink;
-    }
-
     @Test
-    @DisplayName("CREATE trigger carries a layer with nativeName from its POSTGIS sink's tableName")
+    @DisplayName("CREATE trigger carries a layer with its table name as nativeName")
     void createTriggerCarriesLayerWithPostgisTableName() {
       UUID sinkId = UUID.randomUUID();
       UUID layerId = UUID.randomUUID();
@@ -1178,29 +1494,6 @@ class DataSetSagaPublisherTest {
       assertThat(entry.has("description")).isFalse();
       assertThat(entry.has("attribute")).isFalse();
       assertThat(entry.has("cqlFilter")).isFalse();
-    }
-
-    @Test
-    @DisplayName("Layer on a non-POSTGIS sink carries a null nativeName (adapter falls back)")
-    void layerOnNonPostgisSinkHasNullNativeName() {
-      DataSink sink = frostSink(UUID.randomUUID());
-      Layer l = layer(UUID.randomUUID(), "frost-layer", null, sink);
-
-      DataSet dataSet = new DataSet();
-      dataSet.setId(UUID.randomUUID());
-      dataSet.setName("test");
-      dataSet.setOpenDataAccess(false);
-      dataSet.setLayers(Set.of(l));
-      var jsonCaptor = stubKafkaSend();
-
-      publisher.publishCreateRequested(dataSet);
-
-      var payload = new JsonMapper().readTree(jsonCaptor.getValue());
-      var entry = payload.get("layers").get(0);
-      assertThat(entry.get("layerName").asString()).isEqualTo("frost-layer");
-      assertThat(entry.has("nativeName"))
-          .as("non-POSTGIS sink → nativeName omitted via @JsonInclude(NON_NULL)")
-          .isFalse();
     }
 
     @Test

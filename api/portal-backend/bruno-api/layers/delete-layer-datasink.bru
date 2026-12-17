@@ -1,0 +1,26 @@
+meta {
+  name: Delete the PostGIS Data storage of the Layer
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:id
+  body: none
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  id: {{postgisDataSinkId}}
+}
+
+tests {
+  test("Data storage deleted", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  A Dataset has one PostGIS Data storage. The `pipelines` folder creates its own, so this folder removes the one it created. It was never provisioned, so it goes at once with its table.
+}

@@ -1,5 +1,5 @@
 meta {
-  name: Create FROST DataSink
+  name: Create FROST Data storage
   type: http
   seq: 2
 }
@@ -16,15 +16,14 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "FROST",
-    "configuration": {}
+    "name": "Sensordaten-Speicher",
+    "dataSinkType": "FROST"
   }
 }
 
 script:post-response {
   if (res.body && res.body.id) {
-    // Deliberately not dataSinkId: that names the POSTGIS sink the mutation steps below act on,
-    // and overwriting it pointed them at this FROST sink, whose type they then tried to change.
+    // Deliberately not dataSinkId: that names the POSTGIS storage the steps below act on.
     bru.setVar('frostDataSinkId', res.body.id);
   }
 }
@@ -40,7 +39,7 @@ tests {
     }
   });
 
-  test("An empty configuration still yields a referencable artifact", function() {
+  test("The storage has a definition a sink node can reference", function() {
     if (res.getStatus() === 201) {
       expect(res.body.configurationUrn).to.contain('urn:core:');
     }
@@ -50,9 +49,9 @@ tests {
 docs {
   **Precondition:** `dataSetId` is set.
 
-  **Expected Response:** 201 Created, body contains `id`. FROST sinks carry no configuration of their own — provisioning happens via the FROST adapter on dataset release.
+  **Expected Response:** 201 Created, body contains `id`. A FROST Data storage has no configuration of its own; each sink node selects its port. Provisioning happens via the FROST adapter on dataset release.
 
-  **Post-condition:** Save `dataSinkId` and `frostDataSinkId` from `body.id`.
+  **Post-condition:** Save `frostDataSinkId` from `body.id`.
 
   **System Impact:**
 

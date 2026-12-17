@@ -16,11 +16,8 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "POSTGIS",
-    "configuration": {
-      "tableName": "pipeline_crud_observations",
-      "element": "{{setupModelUrn}}"
-    }
+    "name": "Geodaten-Speicher",
+    "dataSinkType": "POSTGIS"
   }
 }
 
@@ -29,7 +26,8 @@ script:post-response {
     bru.setVar('pipelinesDataSinkId', res.body.id);
   }
   if (res.body && res.body.configurationUrn) {
-    bru.setVar('pipelinesDataSinkConfigurationUrn', res.body.configurationUrn);
+    // A sink node names the storage by its current definition.
+    bru.setVar('pipelinesDataSinkConfigurationUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
   }
 }
 
@@ -38,7 +36,7 @@ tests {
     expect(res.getStatus()).to.equal(201);
   });
 
-  test("Carries the URN the pipeline references as sinkRef", function() {
+  test("Carries the URN a sink node references with version latest", function() {
     if (res.getStatus() === 201) {
       expect(res.body.configurationUrn).to.contain('urn:core:');
     }
@@ -48,8 +46,8 @@ tests {
 docs {
   **Pipelines setup 00a** — the pipeline fixtures need a sink of their own.
 
-  The `datasinks/` folder deletes the sink it creates as its last step, so a pipeline cannot reference
-  it. This sink belongs to the pipeline fixtures and is referenced by `sinkRef` in their CORE model.
+  The `datasinks/` and `layers/` folders delete the storage they create, so this folder brings its
+  own. A sink node of the pipeline fixtures names it by `sinkRef` and selects its table.
 
   **Expected Response:** 201 Created with `id` and `configurationUrn`.
 

@@ -5,7 +5,7 @@
  *
  */
 
-import { isDataSourceNodeData } from '../_types/nodes'
+import { isDataSourceNodeData, isGeoPersistenceNodeData, isNgsiLdNodeData, type NgsiLdNodeData } from '../_types/nodes'
 import type {
   CorePipelineNode,
   Pipeline,
@@ -14,6 +14,7 @@ import type {
   PipelineStylesPayload,
 } from '../_types/pipeline'
 import type { PipelineSession, PipelineSessionAction, PipelineSessionState } from '../_types/session'
+import { isNgsiLdNodeConfigured } from './ngsiLdService'
 import { createEmptyPipeline, omitSelectedKey } from './pipelineService'
 
 // ============================================================================
@@ -62,6 +63,35 @@ const withApiCallsOfModel = (nodes: PipelineNode[], model: object | null | undef
   })
 }
 
+type LegacyNgsiLdFields = { ngsiLdEntityType?: string; dataStructureVersionId?: string; dataStructureUrn?: string }
+
+/**
+ * Takes the table of each Geo node and the entity type of each NGSI-LD node from the model when the model has the
+ * node; `configured` follows from them.
+ */
+const withSinkReferencesOfModel = (nodes: PipelineNode[], model: object | null | undefined): PipelineNode[] => {
+  const modelNodes = (model as { nodes?: CorePipelineNode[] } | null | undefined)?.nodes ?? []
+  const modelNodeById = new Map(modelNodes.map(node => [node.id, node]))
+  return nodes.map(node => {
+    const modelNode = modelNodeById.get(node.id)
+    if (isGeoPersistenceNodeData(node.data)) {
+      const tableId = modelNode ? (modelNode.tableId ?? '') : (node.data.tableId ?? '')
+      return { ...node, data: { ...node.data, tableId, configured: tableId !== '' } }
+    }
+    if (isNgsiLdNodeData(node.data)) {
+      const {
+        ngsiLdEntityType: _legacyEntityType,
+        dataStructureVersionId: _legacyVersionKey,
+        dataStructureUrn: _legacyUrn,
+        ...data
+      } = node.data as NgsiLdNodeData & LegacyNgsiLdFields
+      const entityTypeId = modelNode ? (modelNode.entityTypeId ?? '') : (data.entityTypeId ?? '')
+      return { ...node, data: { ...data, entityTypeId, configured: isNgsiLdNodeConfigured({ entityTypeId }) } }
+    }
+    return node
+  })
+}
+
 /**
  * Creates a PipelineSession from a backend PipelineOutputDTO.
  * Parses the `styles` JSON string to restore nodes, edges, and viewport.
@@ -83,7 +113,7 @@ export const createSessionFromBackendDTO = (dto: PipelineOutputDTO): PipelineSes
     name: dto.name,
     description: dto.description || '',
     ...omitSelectedKey({
-      nodes: withApiCallsOfModel(parsedStyles?.nodes ?? [], dto.model),
+      nodes: withSinkReferencesOfModel(withApiCallsOfModel(parsedStyles?.nodes ?? [], dto.model), dto.model),
       edges: parsedStyles?.edges ?? [],
     }),
     viewport: parsedStyles?.viewport ?? { x: 0, y: 0, zoom: 1 },

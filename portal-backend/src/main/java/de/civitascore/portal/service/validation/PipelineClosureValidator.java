@@ -2,7 +2,6 @@ package de.civitascore.portal.service.validation;
 
 import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
-import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
@@ -217,7 +216,7 @@ public class PipelineClosureValidator {
 
   /** Several records can pin the same artifact, so one released record is enough. */
   private static boolean unreleased(String root, String urn, List<DataStructureVersion> records) {
-    if (records.stream().noneMatch(PipelineClosureValidator::isReleased)) {
+    if (!GoverningVersionLookup.anyReleased(records)) {
       log.info("Closure validation: {} reached by {} is still a draft", Encode.forJava(urn), root);
       return true;
     }
@@ -242,9 +241,5 @@ public class PipelineClosureValidator {
     } catch (AccessDeniedException denied) {
       return false;
     }
-  }
-
-  private static boolean isReleased(DataStructureVersion version) {
-    return version.getDataStructureVersionStatus() == DataStructureVersionStatus.AVAILABLE;
   }
 }

@@ -482,7 +482,10 @@ public class ModelRegistryGateway {
    * @throws ModelMissingException when the registry holds no such model
    */
   public boolean hasSourceNodeWithoutApiCall(String modelUrn) {
-    List<Diagnostic> unnamed = modelForge.unnamedParts(requireExisting(modelUrn));
+    List<Diagnostic> unnamed =
+        modelForge.unnamedParts(requireExisting(modelUrn)).stream()
+            .filter(problem -> problem.path() != null && problem.path().endsWith("/apiCallId"))
+            .toList();
     unnamed.forEach(problem ->
         log.info("Pipeline {}: {}", Encode.forJava(modelUrn), Encode.forJava(problem.message())));
     return !unnamed.isEmpty();

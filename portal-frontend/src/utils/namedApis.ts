@@ -2,7 +2,7 @@ import proj4 from 'proj4'
 
 import { GEOJSON_REF_BASE } from '@/components/datastructure-editor/services/jsonSchemaExportService'
 import { crsOptions } from '@/const/crs'
-import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
+import { DataSink, DATASINK_TYPES, DataSinkTable } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'
 import { BoundingBox, Layer, LayerApiPayload, LayerFormData } from '@/types/layers'
 import {
@@ -19,21 +19,21 @@ import {
   StaApiFormData,
 } from '@/types/namedApis'
 import { Style, StyleFormData, StyleInput } from '@/types/styles'
+import { activeDataSinkOfType } from '@/utils/dataStorages'
 
 export const hasApiType = (apis: NamedApi[], apiType: ApiStandard): boolean =>
   apis.some(api => api.standard === apiType)
 
+// Each API needs no API of its standard yet and an active Data storage of the matching type. A
+// Pipeline is no longer required: a Data storage exists on its own.
 export const canCreateStaApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
-  !hasApiType(apis, API_STANDARDS.STA) &&
-  dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.FROST && dataSink.pipelineIds.length > 0)
+  !hasApiType(apis, API_STANDARDS.STA) && !!activeDataSinkOfType(dataSinks, DATASINK_TYPES.FROST)
 
 export const canCreateOwsApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
-  !hasApiType(apis, API_STANDARDS.OWS) && dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.POSTGIS)
+  !hasApiType(apis, API_STANDARDS.OWS) && !!activeDataSinkOfType(dataSinks, DATASINK_TYPES.POSTGIS)
 
-// No NGSI-LD API yet and at least one NGSI_LD sink that a pipeline writes into
 export const canCreateNgsiLdApi = (apis: NamedApi[], dataSinks: DataSink[]): boolean =>
-  !hasApiType(apis, API_STANDARDS.NGSI_LD) &&
-  dataSinks.some(dataSink => dataSink.dataSinkType === DATASINK_TYPES.NGSI_LD && dataSink.pipelineIds.length > 0)
+  !hasApiType(apis, API_STANDARDS.NGSI_LD) && !!activeDataSinkOfType(dataSinks, DATASINK_TYPES.NGSI_LD)
 
 /** The JSON-LD @context links of a named API (one per NGSI-LD entity type). */
 export const getContextLinks = (api: NamedApi): NamedApiLink[] =>
@@ -59,18 +59,18 @@ export const toBoundingBoxFormData = (bbox: BoundingBox | null) => ({
 
 export const mapApiLayerToFormData = (
   layers: Layer[],
-  resolveNativeCRS: (dataSinkId: string) => string,
+  resolveNativeCRS: (tableId: string) => string,
 ): LayerFormData[] =>
   layers.map(layer => ({
     id: layer.id,
     title: layer.title,
     layerName: layer.layerName,
     description: layer.description || '',
-    dataSinkId: layer.dataSinkId,
+    tableId: layer.tableId,
     attribute: layer.attribute,
     cqlFilter: layer.cqlFilter || '',
     geometryColumnRef: layer.geometryColumnRef,
-    nativeCRS: resolveNativeCRS(layer.dataSinkId),
+    nativeCRS: resolveNativeCRS(layer.tableId),
     crs: layer.crs,
     nativeBoundingBox: toBoundingBoxFormData(layer.nativeBoundingBox),
     latLonBoundingBox: toBoundingBoxFormData(layer.latLonBoundingBox),
@@ -159,13 +159,13 @@ const findNativeCRS = (schema?: SchemaObject): string => {
   return ''
 }
 
-export const getNativeCRSFromDataSink = (
-  dataSinkId: string,
-  postgisDataSinks: DataSink[],
+export const getNativeCRSFromTable = (
+  tableId: string,
+  tables: DataSinkTable[],
   postgisDatastructures: DatastructureVersion[],
 ): string => {
-  const dataSink = postgisDataSinks.find(d => d.id === dataSinkId)
-  const datastructure = postgisDatastructures.find(d => d.id === dataSink?.configuration.dataStructureVersion.id)
+  const table = tables.find(t => t.id === tableId)
+  const datastructure = postgisDatastructures.find(d => d.id === table?.dataStructureVersion?.id)
   return findNativeCRS(datastructure?.model as SchemaObject | undefined)
 }
 

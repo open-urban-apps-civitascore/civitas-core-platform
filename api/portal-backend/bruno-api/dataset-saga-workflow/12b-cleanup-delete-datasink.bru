@@ -16,24 +16,24 @@ params:path {
 }
 
 tests {
-  test("A PENDING_UNPROVISION DataSink is not found", function() {
+  test("A Data storage scheduled for deletion cannot be deleted again", function() {
     const status = res.getStatus();
-    // 404=marked PENDING_UNPROVISION by step 15a, 400=sagaDataSinkId never set (aborted run)
-    expect(status === 404 || status === 400).to.be.true;
+    // 409=scheduled for deletion by step 15a, 400=sagaDataSinkId never set (aborted run)
+    expect(status === 409 || status === 400).to.be.true;
   });
 }
 
 docs {
-  **Saga step 12b** — Delete the FROST DataSink after step 15a made it inactive.
+  **Saga step 12b** — Delete the FROST Data storage after step 15a made it inactive.
 
-  Step 15a marked the provisioned FROST DataSink `PENDING_UNPROVISION`. Such a DataSink waits only for its storage to be removed: the DataSink endpoints no longer return it, and get, update and delete answer `404`. The dataset delete in step 13 removes its FROST project and then the record.
+  Step 15a scheduled the provisioned FROST Data storage for deletion. It stays listed with `status: SCHEDULED_FOR_DELETION` until its storage is removed; a second delete answers `409 RESOURCE_IN_USE`. The dataset delete in step 13 removes its FROST project and then the record.
 
-  **Expected Response:** 404 Not Found. 400 if `sagaDataSinkId` is not set (first run / aborted earlier).
+  **Expected Response:** 409 Conflict. 400 if `sagaDataSinkId` is not set (first run / aborted earlier).
 
   **System Impact:**
 
   | Layer | Effect |
   |---|---|
-  | Backend | — (DataSink record kept as `PENDING_UNPROVISION`) |
+  | Backend | — (Data storage kept, scheduled for deletion) |
   | Config Adapter | — |
 }

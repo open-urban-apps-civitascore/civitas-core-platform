@@ -48,7 +48,7 @@ class ProblemExamplesTest {
         new PipelineClosureValidationException(List.of(id), List.of()),
         new RemovalNotConfirmedException(
             id,
-            new UnconfirmedRemoval(List.of(), List.of(), List.of()),
+            new UnconfirmedRemoval(List.of(), List.of(), List.of(), List.of()),
             "This request deletes stored data of the Dataset; set confirmDataLoss=true to proceed"));
   }
 

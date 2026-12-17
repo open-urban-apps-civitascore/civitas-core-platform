@@ -9,16 +9,21 @@
  *
  */
 
+import { useParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
+import { CreateDataStorageMenu } from '@/app/(main)/datasets/[datasetId]/components/data-storage/CreateDataStorageMenu'
 import { PaletteCategory } from '@/components/node-editor/palette/PaletteCategory'
 import { PaletteItem } from '@/components/node-editor/palette/PaletteItem'
+import { useDatasetPermissionsById } from '@/hooks/use-dataset-permissions'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 
 import { PIPELINE_NODE_DEFS, type PipelineNodeDef } from '../../_config/nodeRegistry'
-import { NODE_CATEGORY_ORDER, type NodeCategory } from '../../_constants/nodeCategories'
+import { NODE_CATEGORIES, NODE_CATEGORY_ORDER, type NodeCategory } from '../../_constants/nodeCategories'
 import { LAYOUT_DIMENSIONS } from '../../_constants/pipelineStyles'
+import { useActivePipeline } from '../../_hooks/use-active-pipeline'
+import { useDatasetStorages } from '../../_hooks/use-dataset-storages'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
 
 // ============================================================================
@@ -60,8 +65,14 @@ interface PipelinePaletteProps {
  */
 export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = '' }) => {
   const t = useTranslations('pipelineEditor')
+  const { datasetId } = useParams<{ datasetId: string }>()
   const { isReadOnly } = useReadOnly()
   const { isNgsiLdEnabled } = usePlatformFeatures()
+  const { canEditDataStorages } = useDatasetPermissionsById(datasetId)
+  const { pipeline, addStorageNodeAtCentre } = useActivePipeline()
+  const { dataSinks, activeDataSinkOfType, isLoaded } = useDatasetStorages()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const canCreateStorage = !isReadOnly && canEditDataStorages && isLoaded && !!pipeline
   const categories = useMemo(() => paletteCategories(isNgsiLdEnabled), [isNgsiLdEnabled])
 
   // Track expanded state for each category (all expanded by default)
@@ -83,33 +94,63 @@ export const PipelinePalette: React.FC<PipelinePaletteProps> = ({ className = ''
     >
       {/* Palette Header */}
       <div className="border-b border-border px-3 py-2">
-        <h3 className="text-sm font-medium text-foreground">{t('palette.title')}</h3>
+        <h3 ref={titleRef} tabIndex={-1} className="text-sm font-medium text-foreground outline-none">
+          {t('palette.title')}
+        </h3>
       </div>
 
       {/* Categories */}
       <div className="flex-1 overflow-y-auto">
-        {categories.map(category => (
-          <PaletteCategory
-            key={category.id}
-            isCollapsible
-            label={t(`categories.${category.id}`)}
-            isExpanded={expandedCategories[category.id] ?? true}
-            onToggle={() => toggleCategory(category.id)}
-          >
-            <div className="space-y-1">
-              {category.defs.map(def => (
-                <PaletteItem
-                  key={def.type}
-                  type={def.type}
-                  label={t(`paletteItems.${def.paletteKey}`)}
-                  icon={def.icon}
-                  description={t(`paletteItems.${def.paletteKey}Desc`)}
-                  isDisabled={isReadOnly}
-                />
-              ))}
-            </div>
-          </PaletteCategory>
-        ))}
+        {categories.map(category => {
+          // A sink node is offered only while an active Data storage of its type exists; its label is
+          // the storage name and its description is the storage type name.
+          const items = category.defs
+            .map(def => {
+              const storage = def.dataSinkType ? activeDataSinkOfType(def.dataSinkType) : undefined
+              if (def.dataSinkType && !storage) return null
+              return {
+                def,
+                label: storage ? storage.name : t(`paletteItems.${def.paletteKey}`),
+                description: def.paletteDescKey
+                  ? t(`paletteItems.${def.paletteDescKey}`)
+                  : t(`paletteItems.${def.paletteKey}`),
+              }
+            })
+            .filter((item): item is { def: PipelineNodeDef; label: string; description: string } => item !== null)
+          const isStorageCategory = category.id === NODE_CATEGORIES.STORAGE
+          if (items.length === 0 && !isStorageCategory) return null
+          return (
+            <PaletteCategory
+              key={category.id}
+              isCollapsible
+              label={t(`categories.${category.id}`)}
+              isExpanded={expandedCategories[category.id] ?? true}
+              onToggle={() => toggleCategory(category.id)}
+            >
+              <div className="space-y-1">
+                {isStorageCategory && canCreateStorage && (
+                  <CreateDataStorageMenu
+                    datasetId={datasetId}
+                    dataSinks={dataSinks}
+                    fallbackFocusRef={titleRef}
+                    onCreated={dataSink => addStorageNodeAtCentre(dataSink.dataSinkType)}
+                    variant="palette"
+                  />
+                )}
+                {items.map(({ def, label, description }) => (
+                  <PaletteItem
+                    key={def.type}
+                    type={def.type}
+                    label={label}
+                    icon={def.icon}
+                    description={description}
+                    isDisabled={isReadOnly}
+                  />
+                ))}
+              </div>
+            </PaletteCategory>
+          )
+        })}
       </div>
     </div>
   )

@@ -65,7 +65,8 @@ class SingleVersionPayloadMigrationIntegrationTest {
     prepare(dataSource, "migration/multi-version-payloads.sql");
 
     registryFlyway(dataSource).load().migrate();
-    portalFlyway(dataSource).load().migrate();
+    // Later migrations rewrite the sink references this test checks.
+    portalFlyway(dataSource).target(MigrationVersion.fromVersion("1.2.35")).load().migrate();
   }
 
   @AfterAll

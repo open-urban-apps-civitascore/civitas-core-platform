@@ -48,9 +48,10 @@ pipeline-editor/
 ├── _components/
 │   ├── layout/
 │   │   ├── PipelineEditorLayout.tsx    # Main 3-panel layout
-│   │   └── PipelineEditorWrapper.tsx   # ReactFlowProvider wrapper
+│   │   └── PipelineEditorWrapper.tsx   # Read-only state
 │   ├── canvas/
-│   │   └── PipelineCanvas.tsx          # React Flow canvas
+│   │   ├── PipelineCanvas.tsx          # React Flow canvas
+│   │   └── ScreenToFlowPositionBridge.tsx  # Screen-to-canvas conversion for the provider
 │   ├── nodes/
 │   │   ├── base/
 │   │   │   └── BasePipelineNode.tsx    # Base node component
@@ -298,6 +299,8 @@ All activity-style nodes extend from `BasePipelineNode`. It provides:
 
 ### Inspector Panels
 
+The `InspectorHeader` shows the node name, the type and, for a sink node, the description of its Data storage. For a sink node of an active storage it has a menu with "Edit Data storage" when the user may edit storages (`canEditDataStorages`) and the pipeline is not read-only. The `PipelineInspector` renders the storage modal and gives the focus back to the menu when it closes.
+
 Each node type has a corresponding inspector panel:
 
 | Node Type   | Panel Component   | Features                                 |
@@ -332,12 +335,29 @@ Unchecking the selected Data source and confirming clears the selection.
 
 ### Drag & Drop from Palette
 
+The palette offers one entry per Data storage type of the Dataset: a sink entry (Sensor, Geospatial, NGSI) appears only while an active Data storage of that type exists (`useDatasetStorages().activeDataSinkOfType`). The entry's label is the storage name, its description the type name.
+
 1. User drags a `PaletteItem`
 2. `onDragStart` sets `dataTransfer` with node type
 3. User drops on `PipelineCanvas`
 4. `onDrop` handler extracts node type and position
 5. `addNode()` creates node with default data
 6. React Flow renders the new node
+
+### Creating a Data storage
+
+The category "Sinks" (`categories.storage`) is always shown, also without a storage. With `canEditDataStorages` and outside read-only mode, it starts with `CreateDataStorageMenu` (`variant="palette"`). The menu offers the types the Dataset has no storage of yet and opens `DataStorageModal`. The menu shows only while the storage list has data and a pipeline is open.
+
+After the storage is created, the palette calls `addStorageNodeAtCentre(dataSinkType)`. The provider places an unconfigured node of that type in the centre of the visible canvas:
+
+1. It takes the centre of `canvasElementRef` (`getBoundingClientRect`).
+2. It converts it with the canvas's `screenToFlowPosition` (without snapping) and subtracts half the activity node size.
+3. It puts the top-left corner on the grid. While another node sits there, it moves two grid steps down and right.
+4. It calls `addNode()` with the node type whose registry entry has this `dataSinkType`.
+
+`CanvasScaffold` brings its own `ReactFlowProvider`, so only components inside the canvas reach the canvas's store with its pan and zoom. `ScreenToFlowPositionBridge` renders inside `CanvasScaffold` and registers `screenToFlowPosition` with the provider (`registerScreenToFlowPosition`). Without a canvas, no node is added.
+
+Until the storage list has reloaded, the node shows the type name; then it shows the storage name (`useNodeName`).
 
 ### Node Configuration
 
@@ -536,7 +556,7 @@ for (const node of newNodes) {
 | Source requires CRON         | Error    | An HTTP source needs a CRON node wired to it |
 | API call missing             | Error    | An HTTP source needs an API call             |
 | API call not found           | Error    | The API call must exist in the Data source   |
-| NGSI-LD entity type version  | Error    | One data structure version per type (D6)     |
+| Sink node references         | Error    | The sink's Data storage (and PostGIS table or NGSI-LD entity type) must be available (`validateSinkNodeReferences`) |
 
 ### Validation & Save Behavior
 
@@ -602,76 +622,60 @@ The `buildPipelinePayload()` function extracts data from the pipeline graph:
 
 1. **Styles** – Captures viewport and all node positions for frontend reload
 2. **Model** – The CORE Pipeline document from `buildPipelineModel()`, validated against `PipelineDraftSchema`. An invalid document throws `PipelineModelValidationError` and blocks the save.
-3. **DataSourceIds / DataSinkIds** – Entity IDs of the DataSource, FROST and GeoPersistence nodes that have one
+3. **DataSourceIds / DataSinkIds** – The DataSource entity ids, and the ids of the Dataset's Data storages that the sink nodes reference (one per type, deduplicated). The storages are resolved from the Dataset's `dataSinks` list by the sink node's type, not from node data.
+
+Both `buildPipelineModel()` and `buildPipelinePayload()` take the Dataset's `dataSinks` list as a parameter so they can resolve each sink's storage.
 
 ### Model Generation (`buildPipelineModel`)
 
-`buildPipelineModel()` maps every editor node to a CORE node with `id`, `kind` and `x-ui-position`, and every edge to a CORE edge. The backend stores the document as it is; Model Forge validates it against `pipeline.schema.json`.
+`buildPipelineModel()` maps every editor node to a CORE node with `id`, `kind` and `x-ui-position`, and every edge to a CORE edge. The backend stores the document as it is; Model Forge validates it against `pipeline.schema.json`. A sink node references the Dataset's Data storage of its type (`sinkRef` = `latestUrnOf(storage.configurationUrn)`) and, for PostGIS, the chosen table.
 
-| Node Type                 | `kind`    | Reference                                            |
-| ------------------------- | --------- | ---------------------------------------------------- |
-| `dataSource`              | `source`  | `sourceRef`, and `apiCallName` for an HTTP connector |
-| `mapping`                 | `mapping` | `mappingRef`                                         |
-| `frost`, `geoPersistence` | `sink`    | `sinkRef`                                            |
-| `cron`                    | `cron`    | `cronExpression`                                     |
-| `start`, `end`            | same name | none                                                 |
+| Node Type        | `kind`    | Reference                                            |
+| ---------------- | --------- | ---------------------------------------------------- |
+| `dataSource`     | `source`  | `sourceRef`, and `apiCallId` for an HTTP connector   |
+| `mapping`        | `mapping` | `mappingRef`                                         |
+| `geoPersistence` | `sink`    | `sinkRef`, `tableId`                                 |
+| `frost`          | `sink`    | `sinkRef`, `port`, `element`                         |
+| `ngsiLd`         | `sink`    | `sinkRef`, `entityTypeId`                            |
+| `cron`           | `cron`    | `cronExpression`                                     |
+| `start`, `end`   | same name | none                                                 |
 
 A reference is left out while its node is not configured, so a draft pipeline is still a valid document.
 
 ### Save Flow
 
-`saveAllPipelines()` in `PipelineEditorProvider` saves every dirty session, one after the other, in two phases.
-
-Before phase 1, `planPipelineSaves()` (`utils/dataSinkRemoval.ts`) calculates what each pipeline update removes, in save order and on the state the previous update leaves. It reads the Data sinks, Layers and APIs that `useDataSinkRemovalState()` loads, and counts a sink node without `entityId` as a new sink without a pipeline. When the updates together delete stored data, a Layer or an API, the `RemovalConfirmModal` shows the merged list once. Cancel sends nothing and the save returns `false`. The calculation mirrors the backend's `DataSinkRemovalPlan`; both run the cases in `api/portal-backend/data-sink-removal-cases.json`.
+`saveAllPipelines()` in `PipelineEditorProvider` saves every dirty session, one after the other, in two phases. It no longer creates, updates or deletes Data storages: a sink node writes into a storage of the Dataset that already exists, and several pipelines can write into the same storage. There is no removal planning, no data-loss dialog and no `confirmDataLoss`.
 
 Phase 1, per session:
 
-1. **Save the data sinks** – create a sink for a node that has no `entityId`, update a changed one. The returned `configurationUrn` is stashed on the node and becomes the model's `sinkRef`.
-2. **Save the mappings** – create or version the mapping artifacts. An unchanged mapping is skipped, so a save sends a request only for the mappings that changed.
+1. **Save the mappings** – create or version the mapping artifacts. An unchanged mapping is skipped, so a save sends a request only for the mappings that changed. The returned versioned and logical URNs are stashed on the node (`mappingRef`, `mappingLogicalUrn`).
 
 Phase 2, per session:
 
-3. **Save the pipeline** – `POST` for a new pipeline, `PUT` for an existing one, with the ids and URNs from the steps above, with `confirmDataLoss` when the calculated removal of this update deletes stored data. The backend deletes or deactivates the removed sinks, their Layers and the APIs without a sink in the same request. When the update would remove a provisioned sink without `confirmDataLoss`, because the calculation missed it, the backend changes nothing and answers `409 REMOVAL_NOT_CONFIRMED` with a `removal` property that lists the `dataSinks`, `layers` and `apis` it would remove. The save keeps that list and goes on with the next session.
-4. **Delete the removed mappings** – `getRemovedMappingUrns()` collects the logical URNs of mapping nodes that were removed since the last save. A node that was never saved has no URN and is skipped. A failed delete gives an error toast (`mappingStillInUse` or `mappingCleanupFailed`) but keeps the save successful.
-5. **Clean the session** – mark it clean, write the new data sink and mapping snapshots, show the success toast.
+2. **Save the pipeline** – `POST` for a new pipeline, `PUT` for an existing one. `buildPipelinePayload()` references the Dataset's existing Data storages by the sink nodes' types (`dataSinkIds`); `PipelineService` only wires those ids and validates no sink references, so no sink/table/entity-type error comes back here. Missing storages, tables or entity types are shown in the editor by the client rule `validateSinkNodeReferences` instead.
+3. **Delete the removed mappings** – `getRemovedMappingUrns()` collects the logical URNs of mapping nodes that were removed since the last save. A node that was never saved has no URN and is skipped. The delete stays behind the pipeline save; before it, the backend refuses with `409 RESOURCE_IN_USE` because the stored pipeline still points at the mapping through `mappingRef`. A failed delete gives an error toast (`mappingStillInUse` or `mappingCleanupFailed`) but keeps the save successful.
+4. **Clean the session** – mark it clean, write the new mapping snapshot, show the success toast.
 
-After phase 2, when the backend refused one or more updates, `mergeRemovals()` combines their lists (each item once, by id) and the `RemovalConfirmModal` shows them once, with a note when a provisioned sink loses its stored data. Confirm sends each refused update again with `confirmDataLoss=true` and handles it like steps 3 to 5; a second refusal is reported as `unconfirmedDataLossError`. Cancel restores the refused sessions (see below) and the save returns `false`. Pipelines saved before the dialog stay saved.
-
-**Order rules:** phase 1 runs for every session before any pipeline update, so the backend counts the new sinks when it plans a removal: a sink node replaced in one save keeps its API. The mapping delete stays behind the pipeline save. When it comes first, the backend refuses it with `409 RESOURCE_IN_USE`, because the stored pipeline still points at the mapping through `mappingRef`.
-
-If a step throws, the partial progress is written back to the session — still dirty — so a retry updates the artifacts that were already created instead of creating duplicates. An error is classified and reported in a toast.
-
-If the removal is cancelled, every refused session is written back the same way, except for the data sinks and mappings that phase 1 created: no pipeline references them, so they are deleted again (`DELETE /datasets/{datasetId}/datasinks/{id}`, where a sink without storage or Layers needs no confirmation, and `DELETE /datasets/{datasetId}/mappings/{mappingId}`). Their nodes lose `entityId` and `configurationUrn`, or `mappingRef` and `mappingLogicalUrn`. An artifact whose delete fails keeps its ref, so the next save links or versions it. A mapping that existed before the save keeps the version phase 1 added. A pipeline save that fails in phase 2 for another reason keeps the data sinks that phase 1 created, with their refs: pipelines saved earlier in the same run counted them as staying, and deleting them could remove an API without a confirmation.
+If a step throws, the partial progress is written back to the session — still dirty — so a retry versions the mappings that were already created instead of creating duplicates. After every failed save the Dataset's `DATASINKS_QUERY_KEY` is invalidated, so the user sees the current storage state; the session keeps its node settings. `classifySaveError()` reports `notDraftError`, `sagaInFlightError`, `datasourceScopeViolation` or the generic `saveFailed`.
 
 ### Pipeline Delete
 
-`deletePipeline()` shows the `RemovalConfirmModal` with the delete question and the Layers, APIs and stored data that `planPipelineDelete()` calculates, then sends the `DELETE`, with `confirmDataLoss=true` when stored data goes. When the calculation missed stored data, the backend answers `409 REMOVAL_NOT_CONFIRMED`; the modal then shows the list from its `removal` property, and Confirm sends the `DELETE` again with `confirmDataLoss=true`. Cancel sends nothing more. The Dataset overview (`PipelineCard`) works the same way; both use `sendConfirmingRemoval()` from `useRemovalConfirmation()`.
+`deletePipeline()` asks a plain confirmation (`WarningModal` with `toolbar.deleteConfirm*`), then sends the `DELETE` (`deletePipelineMutation.mutateAsync({ pipelineId })`). Removing a node or deleting a pipeline leaves the Data storage; a storage is deleted on its own page, not here. The Dataset overview (`PipelineCard`) works the same way with `useConfirmation()` and the `pipelines.deleteConfirm.*` texts.
 
-**NGSI-LD entity types (decisions D5, D6):** several NGSI-LD storages of a dataset can have the same entity type, in one pipeline or in several pipelines. All of them must use the same data structure version. The rule `validateNgsiLdSinks` and the inspector (`ngsiLdEntityTypeVersionConflictOutsideNode`) compare the versioned URN of the data structure version (`dataStructureUrn`, the sink's `element`, which the backend compares too). When a node has no URN, they compare `dataStructureVersionId`. A node with another version gets the error `ngsiLdEntityTypeVersionConflict`, which names the entity type and the pipeline. If the backend still rejects the save (`409 UNIQUE_CONSTRAINT_VIOLATION` with the D6 message), the toast `header.ngsiLdEntityTypeVersionConflict` names the pipeline and the entity type.
+**NGSI-LD entity types:** the Dataset owns one NGSI-LD Data storage, and several pipelines can write into it. The entity types belong to the storage's `configuration`: each has a name and a Data structure version (`element`). They are add-only: a saved entity type cannot change or go. The storage modal (`DataStorageModal`) adds them. The entity type is read-only and derived from the root class of the chosen Data structure version (`rootClassKeyOf`, the class the Data structure editor marks as root; #2692); without a valid root class the block reports an error and cannot be saved.
 
-**Change of a provisioned NGSI-LD storage (D25):** a new entity type or a new data structure version (`element`) of a saved NGSI-LD storage is a destructive change. On a provisioned dataset, Save All shows the data-loss dialog first and sends the sink update with `confirmDataLoss=true`. The next release deletes the subscriptions whose `@context` names the old type or version, and the entities of an old type. `dataSinkChangeKind` classifies each sink change, and every sink with a change other than `none` gets the flag. The dialog shows the title and button of the most severe kind and one text for each kind that occurs, with the Data storages it applies to (type name and canvas sublabel): a table rebuild (`dataLoss.*`), a new entity type (`dataLoss.ngsiLd*`), a new version only (`dataLoss.ngsiLdVersion*`).
+An NGSI-LD node picks one entity type of the storage by id (`entityTypeId`, `''` while none is picked). The `NgsiLdPanel` offers the active entity types, shows the Data structure of the picked one read-only, and ends the list with "+ Create another entity type": it opens the storage modal with an empty block and leaves the node value as it is. The node's sublabel is the entity type name (`NgsiLdSublabel`). Name rules and core context terms live in `utils/ngsiLdEntityTypes.ts`; the backend enforces one Data structure version per entity type.
 
-The `NgsiLdPanel` links the error texts of the entity type to the input with `aria-describedby`. The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
+The allowlist of notification targets is not a setting of the NGSI-LD storage: it is a setting of the named NGSI-LD API, on the API page (R-49).
 
-**NGSI-LD storage of several pipelines (decision E10):** several pipelines of a dataset can write into one NGSI-LD storage. Their nodes carry the same `entityId`. A new NGSI-LD node whose entity type a saved storage of another pipeline already has offers "Write into this storage" in the inspector, which copies `entityId` and the storage settings onto the node. A change of the storage settings goes to the nodes of the other pipelines too and makes them dirty. In step 1 such a storage is updated only once per save. When the update is skipped because another pipeline saved the same configuration before, the node takes the `configurationUrn` of that save, so the pipeline does not keep an old `sinkRef`. The backend keeps a storage while another pipeline still writes into it and removes it with its last pipeline. All other sink types keep one pipeline per sink.
-
-### Locked Data Sinks
-
-`GET /datasets/{datasetId}/datasinks` reports two flags per sink, `provisioned` and `inUseByLayer`. `useDataSinkLocks()` reads the flags once and tells the inspector which lock a node has. It finds the sink through the node's `entityId`, so a node without one is new and never has these two locks. Every sink node can be deleted; the removal confirmation above covers what goes with it.
-
-| Flag           | Data structure       | Table name |
-| -------------- | -------------------- | ---------- |
-| `provisioned`  | edit button hidden   | locked     |
-| `inUseByLayer` | edit button disabled | editable   |
-
-`provisioned` wins when both apply. The `PipelineInspector` shows a notice with the lock reason. In read-only mode, only the `inUseByLayer` hint is shown.
+**Geospatial tables:** a Geospatial node picks one table of the Dataset's Geospatial Data storage by id (`tableId`). The `GeoPersistencePanel` offers the active tables, shows the Data structure of the picked one read-only, and ends the list with "+ Create another table": it opens the storage modal with an empty table block and leaves the node value as it is. After the save the storage list reloads and the new table is offered; it is not picked by itself. The node's sublabel is the table name (`GeoPersistenceSublabel`).
 
 ### Read-only Mode
 
 `PipelineEditorWrapper` sets the editor to read-only (`ReadOnlyProvider`) in two cases:
 
 - The user has neither edit nor create permission for pipelines.
-- The first load of the pipelines, the data sinks or the dataset fails (`useEditorLoadError`). Without this data, the locks above are incomplete. The editor then shows one error toast (`header.loadFailed`).
+- The first load of the pipelines, the Data storages or the dataset fails (`useEditorLoadError`). Without this data, a sink node cannot resolve its storage. The editor then shows one error toast (`header.loadFailed`).
 
 In read-only mode:
 

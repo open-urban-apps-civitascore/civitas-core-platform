@@ -19,7 +19,7 @@ import { FormItem, FormLabel } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { crsOptions } from '@/const/crs'
 import { cn } from '@/lib/utils'
-import { DataSink } from '@/types/datasinks'
+import { DataSinkTable } from '@/types/datasinks'
 import { DatastructureVersion } from '@/types/datastructures'
 import { LAYER_TITLE_MAX_LENGTH, LayerFormData } from '@/types/layers'
 import { OwsApiFormData } from '@/types/namedApis'
@@ -35,7 +35,7 @@ const DELAYED_ERROR_FIELDS: ReadonlySet<keyof LayerFormData> = new Set(['cqlFilt
 interface LayerConfigProps {
   form: UseFormReturn<OwsApiFormData>
   styles: Style[]
-  postgisDataSinks: DataSink[]
+  postgisTables: DataSinkTable[]
   postGisDatastructures: DatastructureVersion[]
   selectedLayerIndex: number | null
   isReadOnly: boolean
@@ -43,14 +43,14 @@ interface LayerConfigProps {
   onSelectLayer: (index: number) => void
   onAddLayer: () => void
   onDeleteLayer?: () => Promise<void>
-  onTableChange: (dataSinkId: string) => void
+  onTableChange: (tableId: string) => void
 }
 
 export const LayerConfig = (props: LayerConfigProps) => {
   const {
     form,
     styles,
-    postgisDataSinks,
+    postgisTables,
     postGisDatastructures,
     selectedLayerIndex,
     isReadOnly,
@@ -67,7 +67,7 @@ export const LayerConfig = (props: LayerConfigProps) => {
     if (selectedLayerIndex === null) return false
     const layer = form.getValues(`layers.${selectedLayerIndex}`)
     if (!layer?.id.startsWith('new-')) return false
-    return !layer.title && !layer.layerName && !layer.dataSinkId
+    return !layer.title && !layer.layerName && !layer.tableId
   }
 
   const handleDeleteClick = () => {
@@ -87,7 +87,7 @@ export const LayerConfig = (props: LayerConfigProps) => {
 
   const allLayers = form.watch('layers')
   const selectedLayer = selectedLayerIndex !== null ? allLayers[selectedLayerIndex] : null
-  const tableWatch = selectedLayer?.dataSinkId ?? ''
+  const tableWatch = selectedLayer?.tableId ?? ''
   const crsWatch = selectedLayer?.crs ?? ''
 
   const handleCalculateFromCrs = () => {
@@ -109,13 +109,12 @@ export const LayerConfig = (props: LayerConfigProps) => {
 
   const styleOptions = styles.map(style => ({ value: style.id, label: style.name }))
 
-  const tableOptions = postgisDataSinks?.map(dataSink => ({
-    value: dataSink.id,
-    label: dataSink.configuration.tableName,
+  const tableOptions = postgisTables.map(table => ({
+    value: table.id,
+    label: table.name,
   }))
 
-  const currentDatastructureVersion = postgisDataSinks?.find(dataSink => dataSink.id === tableWatch)?.configuration
-    .dataStructureVersion
+  const currentDatastructureVersion = postgisTables.find(table => table.id === tableWatch)?.dataStructureVersion
 
   const currentDatastructure = postGisDatastructures.find(
     datastructure => datastructure.id === currentDatastructureVersion?.id,
@@ -231,7 +230,7 @@ export const LayerConfig = (props: LayerConfigProps) => {
                     form={form}
                     id="tableSelect"
                     label={t('dataSelection.table')}
-                    name={layerPath('dataSinkId')}
+                    name={layerPath('tableId')}
                     options={tableOptions}
                     onChange={onTableChange}
                     formItemProps={wideField}

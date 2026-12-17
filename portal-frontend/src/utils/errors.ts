@@ -1,7 +1,6 @@
 import { isAxiosError } from 'axios'
 
 import { ConnectionTestProblem } from '@/types/connectionTest'
-import type { DataSinkRemoval } from '@/types/dataSinkRemoval'
 
 type ApiError = {
   type: string
@@ -40,24 +39,31 @@ export const isDatapoolScopeViolationError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'DATASOURCE_SCOPE_VIOLATION')
 }
 
-export const isTableNameConflictError = (error: unknown) => {
-  const problem = problemWithStatus(error, 409)
-  if (!problem || !hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')) return false
-  return problem.detail.includes('tableName') && /already use[sd]/.test(problem.detail)
-}
-
 // The entity type in the message of the backend
 const NGSI_LD_ENTITY_TYPE_IN_DETAIL = /entityType '([A-Za-z][A-Za-z0-9_]*)'/
 
-/**
- * The entity type when the backend rejects an NGSI-LD Data storage because another Data storage of
- * the dataset uses this entity type with another data structure version, else null.
- */
-export const ngsiLdEntityTypeOfVersionConflict = (error: unknown): string | null => {
+/** The entity type when the NGSI-LD Data storage already has it, else null */
+export const ngsiLdEntityTypeTaken = (error: unknown): string | null => {
   const problem = problemWithStatus(error, 409)
   if (!problem || !hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')) return null
-  if (!problem.detail.includes('data structure version')) return null
-  return NGSI_LD_ENTITY_TYPE_IN_DETAIL.exec(problem.detail)?.[1] ?? null
+  return /already has the entity type '([A-Za-z][A-Za-z0-9_]*)'/.exec(problem.detail)?.[1] ?? null
+}
+
+/** The table name that the list repeats or that the dataset already has, else null */
+export const takenTableName = (error: unknown): string | null => {
+  const listProblem = problemWithStatus(error, 400)
+  if (listProblem && hasErrorType(listProblem, 'INVALID_INPUT')) {
+    return /Two tables of the list are named '([A-Za-z0-9_]+)'/.exec(listProblem.detail)?.[1] ?? null
+  }
+  const datasetProblem = problemWithStatus(error, 409)
+  if (!datasetProblem || !hasErrorType(datasetProblem, 'UNIQUE_CONSTRAINT_VIOLATION')) return null
+  return /(?:already has a table|A table) '([A-Za-z0-9_]+)'/.exec(datasetProblem.detail)?.[1] ?? null
+}
+
+/** The backend refuses an entity type name that breaks the naming rule */
+export const isNgsiLdEntityTypeInvalidError = (error: unknown): boolean => {
+  const problem = problemWithStatus(error, 400)
+  return !!problem && hasErrorType(problem, 'INVALID_INPUT') && problem.detail.startsWith('entityType must start')
 }
 
 /** The entity type when the backend refuses a core context term, else null */
@@ -142,6 +148,18 @@ export const isResourceInUseError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'RESOURCE_IN_USE')
 }
 
+export const isTableSelectedBySinkNodeError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return !!problem && hasErrorType(problem, 'RESOURCE_IN_USE') && /a sink node selects it/.test(problem.detail)
+}
+
+export const isDataSinkLinkedByPipelineError = (error: unknown) => {
+  const problem = problemWithStatus(error, 409)
+  return (
+    !!problem && hasErrorType(problem, 'RESOURCE_IN_USE') && /remove it from its Pipelines first/.test(problem.detail)
+  )
+}
+
 export const isUniqueConstraintViolationError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'UNIQUE_CONSTRAINT_VIOLATION')
@@ -167,30 +185,33 @@ export const isPipelineClosureInvalidError = (error: unknown) => {
   return !!problem && hasErrorType(problem, 'PIPELINE_CLOSURE_INVALID')
 }
 
-export const isUnconfirmedDataLossError = (error: unknown) => {
+/** The release finds an incomplete sink node or a storage on a Data structure version that is not AVAILABLE. */
+export const isSinkNodeReleaseInvalidError = (error: unknown) => {
+  const problem = problemWithStatus(error, 400)
+  return (
+    !!problem &&
+    hasErrorType(problem, 'INVALID_INPUT') &&
+    /release the data structure versions before the release/.test(problem.detail)
+  )
+}
+
+export const isReleaseBlockedError = (error: unknown) =>
+  isPipelineClosureInvalidError(error) || isSinkNodeReleaseInvalidError(error)
+
+export const isRemovalNotConfirmedError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)
   return !!problem && hasErrorType(problem, 'REMOVAL_NOT_CONFIRMED')
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
-
-const listOf = <T>(value: unknown, isItem: (item: Record<string, unknown>) => boolean): T[] =>
-  Array.isArray(value) ? (value.filter(item => isRecord(item) && isItem(item)) as T[]) : []
-
-/** What the backend would remove with a request it refused as unconfirmed, or null for any other error. */
-export const unconfirmedRemoval = (error: unknown): DataSinkRemoval | null => {
-  if (!isUnconfirmedDataLossError(error) || !isAxiosError(error)) return null
-  const removal: unknown = (error.response?.data as { removal?: unknown } | undefined)?.removal
-  const fields = isRecord(removal) ? removal : {}
-  return {
-    dataSinks: listOf(
-      fields.dataSinks,
-      dataSink => typeof dataSink.id === 'string' && typeof dataSink.provisioned === 'boolean',
-    ),
-    layers: listOf(fields.layers, layer => typeof layer.id === 'string' && typeof layer.layerName === 'string'),
-    apis: listOf(fields.apis, api => typeof api.id === 'string' && typeof api.name === 'string'),
-  }
+/** The names of the provisioned tables whose removal still needs a confirmation, else an empty list */
+export const unconfirmedTableNames = (error: unknown): string[] => {
+  if (!isAxiosError(error) || !isRemovalNotConfirmedError(error)) return []
+  const tables = (error.response?.data as { removal?: { tables?: unknown } } | undefined)?.removal?.tables
+  if (!Array.isArray(tables)) return []
+  return tables.flatMap((table: { name?: unknown } | null) => (typeof table?.name === 'string' ? [table.name] : []))
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
 export const isLayerNameError = (error: unknown) => {
   const problem = problemWithStatus(error, 409)

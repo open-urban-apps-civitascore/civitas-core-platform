@@ -1,9 +1,9 @@
 'use client'
 
-import { Globe, Layers, MoreVertical, Network, Timer } from 'lucide-react'
+import { MoreVertical, Plug } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { ComponentType, MouseEvent, useState } from 'react'
+import { MouseEvent, useState } from 'react'
 import { toast } from 'sonner'
 
 import { usePatchDataset } from '@/app/services/api/datasets/clientRequests'
@@ -17,24 +17,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { usePlatformFeatures } from '@/hooks/use-platform-features'
 import { cn } from '@/lib/utils'
-import {
-  API_STANDARDS,
-  ApiStandard,
-  NamedApi,
-  namedApiPathPrefix,
-  NamedApiPayload,
-  toNamedApiPayload,
-} from '@/types/namedApis'
+import { API_STANDARDS, NamedApi, namedApiPathPrefix, NamedApiPayload, toNamedApiPayload } from '@/types/namedApis'
 import { getContextLinks } from '@/utils/namedApis'
 
 import { useApiAccessBadge } from '../../apis/hooks/useApiAccessBadge'
-
-const STANDARD_ICONS: Record<ApiStandard, ComponentType<{ className?: string }>> = {
-  STA: Timer,
-  OWS: Layers,
-  NGSI_LD: Network,
-  CUSTOM: Globe,
-}
 
 interface ApiCardProps {
   api: NamedApi
@@ -56,7 +42,6 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
   const copyToClipboard = useCopyToClipboard()
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
 
-  const Icon = STANDARD_ICONS[api.standard]
   const typeLabel = tStandard(api.standard)
   const pathPrefix = namedApiPathPrefix(datasetId)
   const contextLinks = getContextLinks(api)
@@ -101,7 +86,7 @@ export const ApiCard = ({ api, datasetId, existingApis, canEdit, canView, isOpen
       >
         <div className="flex items-start gap-3 p-5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-muted">
-            <Icon className="h-5 w-5 text-muted-foreground" />
+            <Plug className="h-5 w-5 text-muted-foreground" />
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col gap-2">

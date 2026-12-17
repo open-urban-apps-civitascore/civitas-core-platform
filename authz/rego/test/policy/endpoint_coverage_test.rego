@@ -93,6 +93,33 @@ test_dataset_subresource_write_allowed_with_update if {
 	result.required_permissions == {"DATASET_UPDATE"}
 }
 
+# Replacing the configuration of a Data storage (its tables or entity types) and deleting it
+# require DATASET_UPDATE; DATASET_READ is not enough.
+data_sink_write_requests := {
+	"PUT": "/v1/datasets/dataset-abc/datasinks/sink-1",
+	"DELETE": "/v1/datasets/dataset-abc/datasinks/sink-1",
+}
+
+test_data_sink_replace_and_delete_allowed_with_update if {
+	every method, path in data_sink_write_requests {
+		result := authz.decision with http.send as mock_send_dataset_abc_editor
+			with data.config as mock_http.mock_config
+			with input as portal_request(method, path)
+		result.allow == true
+		result.required_permissions == {"DATASET_UPDATE"}
+	}
+}
+
+test_data_sink_replace_and_delete_denied_with_read if {
+	every method, path in data_sink_write_requests {
+		result := authz.decision with http.send as mock_send_dataset_abc_reader
+			with data.config as mock_http.mock_config
+			with input as portal_request(method, path)
+		result.allow == false
+		result.reason == "permission_denied"
+	}
+}
+
 mock_send_dataset_abc_creator_deleter(_) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_READ", "DATASET_CREATE", "DATASET_DELETE"], "DATASET", "dataset-abc")}
 
 pipeline_write_requests := {

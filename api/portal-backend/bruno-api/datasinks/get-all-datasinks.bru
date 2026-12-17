@@ -1,5 +1,5 @@
 meta {
-  name: Get All DataSinks
+  name: Get All Data storages
   type: http
   seq: 4
 }
@@ -38,5 +38,5 @@ tests {
 docs {
   **Precondition:** `dataSetId` is set.
 
-  **Expected Response:** 200 OK, paginated list of DataSinks belonging to the data set.
+  **Expected Response:** 200 OK, paginated list of the Data storages of the data set, at most one per type. A storage scheduled for deletion is listed with `status: SCHEDULED_FOR_DELETION`.
 }

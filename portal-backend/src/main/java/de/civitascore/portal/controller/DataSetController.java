@@ -170,8 +170,8 @@ public class DataSetController {
       summary = "Stage a dataset",
       description =
           "Validates the dataset's pipeline configuration, then transitions status from DRAFT to"
-              + " READY. The artifacts participating in its flows may still be DRAFT; release"
-              + " validates them.")
+              + " READY. A dataset without a Pipeline needs a Data storage or a named API. The"
+              + " artifacts participating in its flows may still be DRAFT; release validates them.")
   @Problems({ProblemType.NOT_FOUND, ProblemType.DATASOURCE_SCOPE_VIOLATION})
   public DataSetOutputDTO stageDataSet(@PathVariable UUID dataSetId) {
     return dataSetAssembler.toOutput(dataSetService.stage(dataSetId));

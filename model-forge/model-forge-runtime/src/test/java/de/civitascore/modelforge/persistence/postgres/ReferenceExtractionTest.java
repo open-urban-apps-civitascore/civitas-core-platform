@@ -65,11 +65,48 @@ class ReferenceExtractionTest {
     }
 
     @Test
-    void dataSinkRefs_extractsElement() {
+    void dataSinkRefs_extractsTheElementOfEachTable() {
         var rows = ReferenceExtraction.dataSinkRefs(json("""
-            {"connectionType":"sql","element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0"}"""));
-        assertThat(byUrn(rows)).containsExactly(
-            java.util.Map.entry("urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0", "datasink-element"));
+            {"connectionType":"postgis","tables":[
+               {"name":"baeume","element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0"},
+               {"name":"parks","element":"urn:core:p:o:element:c:8d239491-afe4-8354-9d6d-a47677860094:1.0.0"}
+            ]}"""));
+        assertThat(rows).containsExactly(
+            new ReferenceRow("urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0",
+                "datasink-element", "baeume", 0),
+            new ReferenceRow("urn:core:p:o:element:c:8d239491-afe4-8354-9d6d-a47677860094:1.0.0",
+                "datasink-element", "parks", 1));
+    }
+
+    @Test
+    void dataSinkRefs_extractsTheElementOfEachEntityType() {
+        var rows = ReferenceExtraction.dataSinkRefs(json("""
+            {"connectionType":"ngsi_ld","entityTypes":[
+               {"entityType":"WeatherObserved","element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0"}
+            ]}"""));
+        assertThat(rows).containsExactly(
+            new ReferenceRow("urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0",
+                "datasink-element", "WeatherObserved", 0));
+    }
+
+    @Test
+    void dataSinkRefs_withoutTables_isEmpty() {
+        assertThat(ReferenceExtraction.dataSinkRefs(json("""
+            {"connectionType":"frost"}"""))).isEmpty();
+    }
+
+    @Test
+    void pipelineRefs_extractsTheElementOfASinkNode() {
+        var rows = ReferenceExtraction.pipelineRefs(json("""
+            {"nodes":[
+               {"id":"n1","kind":"sink","sinkRef":"urn:core:p:o:datasink:c:05e5b74a-63d2-8f1b-9e3b-4797757bddd1:latest",
+                "element":"urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0","port":"Things"}
+            ]}"""));
+        assertThat(rows).containsExactly(
+            new ReferenceRow("urn:core:p:o:datasink:c:05e5b74a-63d2-8f1b-9e3b-4797757bddd1:latest",
+                "pipeline-node", "sink", 0),
+            new ReferenceRow("urn:core:p:o:element:c:06c8e6a6-80c1-8baa-bba8-f7b474f34b8b:1.0.0",
+                "sink-node-element", "n1", 1));
     }
 
     @Test

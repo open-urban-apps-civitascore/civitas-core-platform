@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataStructure;
@@ -97,11 +98,15 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
 
     DataSet dataSet = dataSetWithManifest();
     Pipeline pipeline = portalData.pipeline(dataSet);
-    DataSink sink = portalData.dataSink(dataSet, pipeline);
+    DataSink sink =
+        portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS));
     // The sink writes into the target's model, then is repointed at the replacement. Its first
     // configuration version keeps the original edge.
-    sink = portalData.attachSinkConfiguration(sink, Map.of("element", target.getModelUrn()));
-    portalData.attachSinkConfiguration(sink, Map.of("element", replacement.getModelUrn()));
+    sink =
+        portalData.attachSinkConfiguration(
+            sink, Map.of("tables", List.of(Map.of("name", "t", "element", target.getModelUrn()))));
+    portalData.attachSinkConfiguration(
+        sink, Map.of("tables", List.of(Map.of("name", "t", "element", replacement.getModelUrn()))));
 
     UUID structureId = target.getDataStructure().getId();
     assertThat(delete("/datastructures/" + structureId).getStatusCode())
