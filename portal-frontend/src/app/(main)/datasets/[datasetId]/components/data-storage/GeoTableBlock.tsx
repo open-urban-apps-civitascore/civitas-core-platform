@@ -31,7 +31,7 @@ interface GeoTableBlockProps {
   pipelineNames: string[]
   isDisabled: boolean
   isRemoveBlocked: boolean
-  isUsageLoading: boolean
+  isUsageUnknown: boolean
   canPickDataStructure: boolean
   storageTitle: string
   onRemove?: (trigger: HTMLButtonElement) => void
@@ -45,7 +45,7 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
     pipelineNames,
     isDisabled,
     isRemoveBlocked,
-    isUsageLoading,
+    isUsageUnknown,
     canPickDataStructure,
     storageTitle,
     onRemove,
@@ -57,7 +57,7 @@ export const GeoTableBlock = (props: GeoTableBlockProps) => {
   const isUsedByLayer = savedTable?.inUseByLayer ?? false
   const isUsed = pipelineNames.length > 0 || isUsedByLayer
   const isDataStructureLocked =
-    !canPickDataStructure || (!!savedTable?.element && (isProvisioned || isUsed || isUsageLoading))
+    !canPickDataStructure || (!!savedTable?.element && (isProvisioned || isUsed || isUsageUnknown))
   const usageHints = [
     ...(pipelineNames.length > 0 ? [t('modal.tableInUseHint')] : []),
     ...(isUsedByLayer ? [t('modal.inUseByLayerHint')] : []),

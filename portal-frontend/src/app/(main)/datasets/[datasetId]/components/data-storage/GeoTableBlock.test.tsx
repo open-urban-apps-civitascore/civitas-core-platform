@@ -101,12 +101,12 @@ const savedTable = (status: DataSinkStatus, overrides: Partial<DataSinkTable> = 
 interface HarnessProps {
   table?: DataSinkTable
   pipelineNames?: string[]
-  isUsageLoading?: boolean
+  isUsageUnknown?: boolean
   canPickDataStructure?: boolean
 }
 
 const Harness = (props: HarnessProps) => {
-  const { table, pipelineNames = [], isUsageLoading = false, canPickDataStructure = true } = props
+  const { table, pipelineNames = [], isUsageUnknown = false, canPickDataStructure = true } = props
   form = useForm<DataStorageFormValues>({
     defaultValues: {
       name: 'Test Storage 1',
@@ -134,7 +134,7 @@ const Harness = (props: HarnessProps) => {
         pipelineNames={pipelineNames}
         isDisabled={false}
         isRemoveBlocked={false}
-        isUsageLoading={isUsageLoading}
+        isUsageUnknown={isUsageUnknown}
         canPickDataStructure={canPickDataStructure}
         storageTitle="Test Storage 1"
         onRemove={vi.fn()}
@@ -239,7 +239,7 @@ describe('GeoTableBlock', () => {
     })
 
     it('locks the Data structure while it is unknown whether a pipeline uses the table', () => {
-      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED), isUsageLoading: true })
+      renderBlock({ table: savedTable(DATASINK_STATUS.CONFIGURED), isUsageUnknown: true })
       expect(dataStructureButton()).toBeDisabled()
       expect(tableNameField()).toBeEnabled()
     })

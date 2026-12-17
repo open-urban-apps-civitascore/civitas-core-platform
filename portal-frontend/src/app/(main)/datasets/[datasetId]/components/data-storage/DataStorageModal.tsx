@@ -59,12 +59,14 @@ import {
 import {
   emptyEntityType,
   emptyTable,
+  hasTablesRemovedMeanwhile,
   initialFormValues,
   removedTablesOf,
   reservedTableNamesOf,
   scheduledTablesOf,
   toEntityTypeInputs,
   toTableInputs,
+  withEntityTypesAddedMeanwhile,
   withTablesAddedMeanwhile,
 } from './dataStorageFormValues'
 import { EntityTypeBlock } from './EntityTypeBlock'
@@ -91,6 +93,9 @@ interface RemovalImpact {
 }
 
 const FORM_ITEM_PROPS = { className: 'flex flex-col gap-2' }
+
+/** A saved table of the dialog is no longer active in the latest storage. */
+class DataStorageChangedError extends Error {}
 
 export const DataStorageModal = (props: DataStorageModalProps) => {
   const {
@@ -127,8 +132,9 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   const layersQuery = useGetLayers(datasetId, { isEnabled: isEdit && isPostgis })
   const pipelinesQuery = useGetPipelines(datasetId, { isEnabled: isEdit })
   const pipelines = pipelinesQuery.data?.data
-  const isPipelineUsageLoading = isEdit && pipelines === undefined && !pipelinesQuery.isError
-  const isPipelineUsageUnknown = isEdit && pipelines === undefined && pipelinesQuery.isError
+  const isPipelineUsageUnknown = isEdit && pipelines === undefined
+  const isPipelineLoadFailed = isPipelineUsageUnknown && pipelinesQuery.isError
+  const [isChangedMeanwhile, setIsChangedMeanwhile] = useState(false)
 
   const form = useForm<DataStorageFormValues>({
     resolver: (values, context, options) =>
@@ -187,7 +193,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
 
   const isTableRemoveBlocked = (savedTable: DataSinkTable | undefined, pipelineNames: string[]): boolean => {
     if (!savedTable) return false
-    return pipelines === undefined || pipelineNames.length > 0
+    return isPipelineUsageUnknown || pipelineNames.length > 0
   }
 
   const handleOpenChange = (isOpen: boolean) => {
@@ -216,6 +222,10 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
   }
 
   const showSaveError = (error: unknown) => {
+    if (error instanceof DataStorageChangedError) {
+      setIsChangedMeanwhile(true)
+      return
+    }
     if (setTableError(takenTableName(error))) return
     if (isTableSelectedBySinkNodeError(error)) {
       queryClient.invalidateQueries({ queryKey: [PIPELINES_QUERY_KEY, datasetId] })
@@ -223,8 +233,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
       return
     }
     if (isPostgis && isResourceInUseError(error)) {
-      queryClient.invalidateQueries({ queryKey: [DATASINKS_QUERY_KEY, datasetId] })
-      toast.error(t('modal.tableSaveError'))
+      setIsChangedMeanwhile(true)
       return
     }
     if (setEntityTypeError(ngsiLdEntityTypeTaken(error), 'dataStorages.messages.entityTypeExists')) return
@@ -243,9 +252,9 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     }
   }
 
-  const latestTablesOf = async (savedDataSink: DataSink): Promise<DataSinkTable[]> => {
+  const latestDataSinkOf = async (savedDataSink: DataSink): Promise<DataSink | undefined> => {
     const { data } = await queryClient.fetchQuery({ ...dataSinksQueryOptions(datasetId), staleTime: 0 })
-    return activeTablesOf(data.find(latest => latest.id === savedDataSink.id))
+    return data.find(latest => latest.id === savedDataSink.id)
   }
 
   const save = async (values: DataStorageFormValues, isDataLossConfirmed: boolean): Promise<DataSink> => {
@@ -253,7 +262,9 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     const entityTypeInputs = toEntityTypeInputs(entityTypes)
     const tableInputs = toTableInputs(tables)
     if (dataSink) {
-      const latestTables = isPostgis ? await latestTablesOf(dataSink) : []
+      const latest = isPostgis || isNgsiLd ? await latestDataSinkOf(dataSink) : undefined
+      const latestTables = activeTablesOf(latest)
+      if (latest && hasTablesRemovedMeanwhile(tableInputs, latestTables)) throw new DataStorageChangedError()
       const response = await updateDataSink.mutateAsync({
         datasetId,
         dataSinkId: dataSink.id,
@@ -263,7 +274,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           description: description || undefined,
           configuration: {
             tables: withTablesAddedMeanwhile(tableInputs, latestTables, removedTableIdsRef.current),
-            entityTypes: entityTypeInputs,
+            entityTypes: withEntityTypesAddedMeanwhile(entityTypeInputs, latest?.configuration.entityTypes ?? []),
           },
         },
         isDataLossConfirmed,
@@ -322,6 +333,29 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
     toast.success(t(isEdit ? 'messages.updateSuccess' : 'messages.createSuccess'))
     onClose()
     if (!isEdit) onCreated?.(savedDataSink)
+  }
+
+  const reloadChangedStorage = async () => {
+    if (!dataSink) return
+    try {
+      const latest = await latestDataSinkOf(dataSink)
+      if (!latest) {
+        onClose()
+        return
+      }
+      removedTableIdsRef.current.clear()
+      form.reset(
+        initialFormValues({
+          dataSinkType,
+          dataSink: latest,
+          isNewEntityTypeAppended: false,
+          isNewTableAppended: false,
+        }),
+      )
+      setIsChangedMeanwhile(false)
+    } catch {
+      toast.error(tMessages('common.errors.loadingError'))
+    }
   }
 
   return (
@@ -416,7 +450,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                     {t('modal.tables')}
                     {!isEdit && <span className="ml-1 text-red-500">*</span>}
                   </h3>
-                  {isPipelineUsageUnknown && (
+                  {isPipelineLoadFailed && (
                     <p className="text-sm text-muted-foreground">{t('modal.pipelinesLoadError')}</p>
                   )}
                   {tablesError && (
@@ -437,7 +471,7 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
                       pipelineNames={pipelineNames}
                       isDisabled={isPending}
                       isRemoveBlocked={isTableRemoveBlocked(savedTable, pipelineNames)}
-                      isUsageLoading={isPipelineUsageLoading}
+                      isUsageUnknown={isPipelineUsageUnknown}
                       canPickDataStructure={canPickDataStructures}
                       storageTitle={storageTitle}
                       onRemove={isTableRemovable() ? trigger => removeTable(index, savedTable, trigger) : undefined}
@@ -468,11 +502,26 @@ export const DataStorageModal = (props: DataStorageModalProps) => {
           </form>
         </Form>
 
+        {isChangedMeanwhile && (
+          <div className="flex items-center gap-4 text-sm" role="alert" data-testid="dataStorageChangedMeanwhile">
+            <span>{t('modal.changedMeanwhile')}</span>
+            <Button type="button" variant="outline" size="sm" onClick={reloadChangedStorage}>
+              {tMessages('common.errors.tryAgain')}
+            </Button>
+          </div>
+        )}
+
         <DialogFooter className="flex gap-2 sm:justify-end">
           <Button data-testid="discardButton" type="button" variant="outline" disabled={isPending} onClick={onClose}>
             {tActions('cancel')}
           </Button>
-          <Button ref={saveButtonRef} data-testid="confirmButton" type="submit" form={formId} disabled={isPending}>
+          <Button
+            ref={saveButtonRef}
+            data-testid="confirmButton"
+            type="submit"
+            form={formId}
+            disabled={isPending || isChangedMeanwhile}
+          >
             {t(isEdit ? 'modal.saveChanges' : 'modal.create')}
           </Button>
         </DialogFooter>

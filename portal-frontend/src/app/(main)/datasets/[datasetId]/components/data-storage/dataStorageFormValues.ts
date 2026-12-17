@@ -2,6 +2,7 @@ import {
   type DataSink,
   DATASINK_STATUS,
   DATASINK_TYPES,
+  type DataSinkEntityType,
   type DataSinkEntityTypeFormData,
   type DataSinkEntityTypeInput,
   type DataSinkTable,
@@ -104,6 +105,22 @@ export const withTablesAddedMeanwhile = (
   const sentIds = new Set(inputs.map(input => input.id))
   const addedMeanwhile = latestTables.filter(table => !sentIds.has(table.id) && !removedTableIds.has(table.id))
   return [...inputs, ...addedMeanwhile.map(({ id, name, element }) => ({ id, name, element: element ?? '' }))]
+}
+
+/** Whether a saved table of the inputs is no longer active in the latest storage. */
+export const hasTablesRemovedMeanwhile = (inputs: DataSinkTableInput[], latestTables: DataSinkTable[]): boolean => {
+  const latestIds = new Set(latestTables.map(table => table.id))
+  return inputs.some(input => input.id !== undefined && !latestIds.has(input.id))
+}
+
+/** Adds the entity types that were saved after the modal opened, so that the update keeps them. */
+export const withEntityTypesAddedMeanwhile = (
+  inputs: DataSinkEntityTypeInput[],
+  latestEntityTypes: DataSinkEntityType[],
+): DataSinkEntityTypeInput[] => {
+  const sentIds = new Set(inputs.map(input => input.id))
+  const addedMeanwhile = latestEntityTypes.filter(entityType => !sentIds.has(entityType.id))
+  return [...inputs, ...addedMeanwhile.map(({ id, entityType, element }) => ({ id, entityType, element }))]
 }
 
 export const removedTablesOf = (dataSink: DataSink | undefined, tables: GeoTableFormData[]): DataSinkTable[] => {

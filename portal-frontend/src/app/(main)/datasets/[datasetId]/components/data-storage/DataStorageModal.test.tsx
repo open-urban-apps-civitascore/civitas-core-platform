@@ -438,6 +438,7 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
     mockMutationState.isPending = false
     mockMutateAsync.mockResolvedValue({ data: { id: 'sink-ngsi' } })
     mockUpdateAsync.mockResolvedValue({ data: { id: 'sink-ngsi' } })
+    latestDataSinks.current = []
     queryClient = new QueryClient()
   })
 
@@ -712,6 +713,27 @@ describe('DataStorageModal — NGSI-LD entity types', () => {
         expect.stringContaining(texts.messages.entityTypeExists),
       )
       expect(onClose).not.toHaveBeenCalled()
+    })
+
+    it('keeps an entity type that another user saved after the modal opened in the update', async () => {
+      const latest = savedNgsiLdStorage()
+      latest.configuration.entityTypes.push({
+        ...latest.configuration.entityTypes[0],
+        id: 'et-new',
+        entityType: 'WeatherObserved',
+        element: WEATHER_URN,
+      })
+      latestDataSinks.current = [latest]
+      renderModal(DATASINK_TYPES.NGSI_LD, undefined, { dataSink: savedNgsiLdStorage() })
+      await userEvent.clear(nameField())
+      await userEvent.type(nameField(), 'Test Storage 2')
+      await userEvent.click(saveButton())
+
+      await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+      expect(mockUpdateAsync.mock.calls[0][0].data.configuration.entityTypes).toEqual([
+        { id: 'et-1', entityType: 'ParkingSpot', element: 'urn:test:element:parking' },
+        { id: 'et-new', entityType: 'WeatherObserved', element: WEATHER_URN },
+      ])
     })
 
     it('saves a changed name and description', async () => {
@@ -1354,11 +1376,12 @@ describe('DataStorageModal — Geospatial tables', () => {
         expect(screen.getByRole('menuitem', { name: texts.modal.remove })).toHaveAttribute('aria-disabled', 'true')
       })
 
-      it('says why saved tables cannot be removed when the pipelines fail to load', async () => {
+      it('blocks the removal and the Data structure of a saved table and says why when the pipelines fail to load', async () => {
         mockPipelines.data = undefined
         mockPipelines.isError = true
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
         expect(screen.getByText(texts.modal.pipelinesLoadError)).toBeInTheDocument()
+        expect(dataStructureButtons()[1]).toBeDisabled()
         await userEvent.click(screen.getByRole('button', { name: tableMenuName(2) }))
         expect(screen.getByRole('menuitem', { name: texts.modal.remove })).toHaveAttribute('aria-disabled', 'true')
       })
@@ -1370,31 +1393,64 @@ describe('DataStorageModal — Geospatial tables', () => {
         expect(tableNameFields()[1]).toBeEnabled()
       })
 
-      it.each([
-        [
-          'a change to a provisioned table',
-          mockApiError(
-            409,
-            'The table is provisioned; its name and Data structure version can no longer change. Add a new table instead',
-            'urn:civitas:error:RESOURCE_IN_USE',
-          ),
-          texts.modal.tableSaveError,
-        ],
-        [
-          'an unconfirmed data loss',
+      describe('with a saved table that another user removed after the modal opened', () => {
+        const reloadButton = () => screen.getByRole('button', { name: messages.common.errors.tryAgain })
+
+        it.each([
+          ['deleted', [table('table-1', 'roads')]],
+          ['scheduled for deletion', [table('table-1', 'roads'), table('table-2', 'lakes', 'SCHEDULED_FOR_DELETION')]],
+        ])('saves nothing while the table is %s and reloads the storage on request', async (_case, latestTables) => {
+          const latest = configuredStorage()
+          latest.configuration.tables = latestTables
+          latestDataSinks.current = [latest]
+          renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
+          await userEvent.click(saveButton())
+
+          expect(await screen.findByText(texts.modal.changedMeanwhile)).toBeInTheDocument()
+          expect(mockUpdateAsync).not.toHaveBeenCalled()
+          expect(saveButton()).toBeDisabled()
+
+          await userEvent.click(reloadButton())
+          await waitFor(() => expect(tableNameFields()).toHaveLength(1))
+          expect(screen.queryByText(texts.modal.changedMeanwhile)).not.toBeInTheDocument()
+          await userEvent.click(saveButton())
+
+          await waitFor(() => expect(mockUpdateAsync).toHaveBeenCalled())
+          expect(mockUpdateAsync.mock.calls[0][0].data.configuration.tables).toEqual([
+            { id: 'table-1', name: 'roads', element: 'urn:test:element:roads' },
+          ])
+        })
+
+        it('offers the reload when the backend refuses a change to a table that changed meanwhile', async () => {
+          mockUpdateAsync.mockRejectedValue(
+            mockApiError(
+              409,
+              'The table is provisioned; its name and Data structure version can no longer change. Add a new table instead',
+              'urn:civitas:error:RESOURCE_IN_USE',
+            ),
+          )
+          renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
+          await userEvent.click(saveButton())
+
+          expect(await screen.findByText(texts.modal.changedMeanwhile)).toBeInTheDocument()
+          expect(reloadButton()).toBeInTheDocument()
+          expect(toast.error).not.toHaveBeenCalled()
+          expect(onClose).not.toHaveBeenCalled()
+        })
+      })
+
+      it('reports the refusal of an unconfirmed data loss as a message', async () => {
+        mockUpdateAsync.mockRejectedValue(
           mockApiError(
             409,
             'This request deletes the stored data of the tables roads; set confirmDataLoss=true to proceed',
             'urn:civitas:error:REMOVAL_NOT_CONFIRMED',
           ),
-          texts.messages.updateError,
-        ],
-      ])('reports the refusal of %s as a message', async (_case, error, message) => {
-        mockUpdateAsync.mockRejectedValue(error)
+        )
         renderModal(DATASINK_TYPES.POSTGIS, undefined, { dataSink: configuredStorage() })
         await userEvent.click(saveButton())
 
-        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message))
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(texts.messages.updateError))
         expect(onClose).not.toHaveBeenCalled()
       })
 
