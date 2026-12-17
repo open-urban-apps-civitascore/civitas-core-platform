@@ -152,7 +152,8 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
             getProperty("trino.catalog", "geodata"),
             getProperty("trino.schema", "information_schema"),
             getProperty("trino.http-scheme", "https"),
-            Boolean.parseBoolean(getProperty("trino.tls-verify", "true")));
+            Boolean.parseBoolean(getProperty("trino.tls-verify", "true")),
+            getProperty("trino.server-cert"));
     connectionCatalog = trinoDatabaseConfig.catalog();
     supersetClient =
         ClientBuilder.newBuilder()

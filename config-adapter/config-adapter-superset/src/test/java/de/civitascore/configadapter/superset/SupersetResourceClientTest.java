@@ -1033,4 +1033,65 @@ class SupersetResourceClientTest {
     assertFalse(
         new ObjectMapper().readTree((String) payload.get("extra")).has("allow_multi_catalog"));
   }
+
+  private static SupersetResourceClient.TrinoDatabaseConfig trinoConfigWithServerCert(
+      String serverCert) {
+    return new SupersetResourceClient.TrinoDatabaseConfig(
+        "CORE",
+        URI.create("https://trino:8443"),
+        "superset_trino",
+        "secret",
+        "geodata",
+        "information_schema",
+        "https",
+        true,
+        serverCert);
+  }
+
+  @Test
+  void toSupersetPayload_withServerCert_sendsServerCert() {
+    Map<String, Object> payload =
+        trinoConfigWithServerCert("-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n")
+            .toSupersetPayload();
+
+    // Superset verifies Trino against this CA certificate.
+    assertEquals(
+        "-----BEGIN CERTIFICATE-----\nCA\n-----END CERTIFICATE-----\n", payload.get("server_cert"));
+  }
+
+  @Test
+  void toSupersetPayload_withoutServerCert_sendsNoServerCert() {
+    assertFalse(trinoConfig("secret").toSupersetPayload().containsKey("server_cert"));
+    assertFalse(trinoConfigWithServerCert(" ").toSupersetPayload().containsKey("server_cert"));
+  }
+
+  @Test
+  void trinoConfigFingerprint_detectsChangedServerCert() throws Exception {
+    String extra = (String) trinoConfigWithServerCert("old-ca").toSupersetPayload().get("extra");
+    var stored =
+        new ObjectMapper()
+            .readTree(extra)
+            .path(SupersetResourceClient.TrinoDatabaseConfig.FINGERPRINT_KEY);
+
+    assertTrue(trinoConfigWithServerCert("old-ca").matches(stored));
+    assertFalse(trinoConfigWithServerCert("new-ca").matches(stored));
+    assertFalse(trinoConfig("secret").matches(stored));
+  }
+
+  @Test
+  void trinoConfig_withServerCertAndHttp_isRejected() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new SupersetResourceClient.TrinoDatabaseConfig(
+                "CORE",
+                URI.create("http://trino:8080"),
+                "superset_trino",
+                "secret",
+                "geodata",
+                "information_schema",
+                "http",
+                true,
+                "ca"));
+  }
 }
