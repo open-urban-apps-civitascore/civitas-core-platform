@@ -435,9 +435,26 @@ final class SupersetResourceClient {
       String catalog,
       String schema,
       String httpScheme,
-      boolean verifyTls) {
+      boolean verifyTls,
+      String serverCert) {
+
+    /** A connection that trusts the default CA certificates of Superset. */
+    TrinoDatabaseConfig(
+        String databaseName,
+        URI url,
+        String username,
+        String password,
+        String catalog,
+        String schema,
+        String httpScheme,
+        boolean verifyTls) {
+      this(databaseName, url, username, password, catalog, schema, httpScheme, verifyTls, null);
+    }
 
     TrinoDatabaseConfig {
+      if (serverCert != null && serverCert.isBlank()) {
+        serverCert = null;
+      }
       if (databaseName == null
           || databaseName.isBlank()
           || url == null
@@ -465,6 +482,10 @@ final class SupersetResourceClient {
           || !httpScheme.equals(url.getScheme())) {
         throw new IllegalArgumentException("Superset Trino URL scheme does not match http-scheme");
       }
+      if (serverCert != null && (!httpScheme.equals("https") || !verifyTls)) {
+        throw new IllegalArgumentException(
+            "Superset Trino server certificate needs http-scheme https and tls-verify true");
+      }
     }
 
     /** Key in the connection's {@code extra} holding the adapter's configuration fingerprint. */
@@ -476,7 +497,7 @@ final class SupersetResourceClient {
      * Version of the fixed settings in {@link #toSupersetPayload()}. It is part of the fingerprint.
      * Raise it when these settings change, so that the adapter rewrites existing connections.
      */
-    private static final String PAYLOAD_VERSION = "3";
+    private static final String PAYLOAD_VERSION = "4";
 
     @Override
     public String toString() {
@@ -514,7 +535,8 @@ final class SupersetResourceClient {
               catalog,
               schema,
               httpScheme,
-              String.valueOf(verifyTls));
+              String.valueOf(verifyTls),
+              serverCert == null ? "" : serverCert);
       try {
         SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
         byte[] derived =
@@ -556,14 +578,9 @@ final class SupersetResourceClient {
               + encodeUriPart(catalog)
               + "/"
               + encodeUriPart(schema);
-      Map<String, Object> connectArgs = new LinkedHashMap<>();
-      connectArgs.put("http_scheme", httpScheme);
-      connectArgs.put("verify", verifyTls);
-      if ("http".equals(httpScheme)) {
-        // From trino 0.340.0 on, the client sends no password over plain HTTP unless this option
-        // is set. With http, the deployment encrypts the connection below HTTP (Linkerd mTLS).
-        connectArgs.put("allow_insecure_auth", true);
-      }
+      // No allow_insecure_auth: Trino accepts a password only over HTTPS, and trino clients
+      // before 0.340.0 refuse the unknown argument.
+      Map<String, Object> connectArgs = Map.of("http_scheme", httpScheme, "verify", verifyTls);
       String extra;
       try {
         extra =
@@ -601,6 +618,10 @@ final class SupersetResourceClient {
       payload.put("allow_dml", false);
       payload.put("force_ctas_schema", null);
       payload.put("impersonate_user", true);
+      if (serverCert != null) {
+        // Superset then connects with https and verifies Trino against this CA certificate.
+        payload.put("server_cert", serverCert);
+      }
       return payload;
     }
 
