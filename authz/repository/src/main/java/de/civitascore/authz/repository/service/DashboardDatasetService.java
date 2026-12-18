@@ -36,7 +36,7 @@ public class DashboardDatasetService {
         .findByExternalDashboardId(externalDashboardId)
         .map(dashboard ->
             DashboardDatasetResponse.builder()
-                .civitasDatasetId(dashboard.getDataSet().getId())
+                .coreDatasetId(dashboard.getDataSet().getId())
                 .released(dashboard.isReleased())
                 .build());
   }

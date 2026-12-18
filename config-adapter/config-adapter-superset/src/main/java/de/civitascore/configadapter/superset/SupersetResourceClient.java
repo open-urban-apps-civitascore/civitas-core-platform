@@ -66,7 +66,7 @@ final class SupersetResourceClient {
   private static final String CSRF_HEADER = "X-CSRFToken";
   private static final String DATASET_CREATOR_ROLE = "CORE Dashboard Dataset Creator";
   // Package-visible: SupersetSagaHandler builds the extraFields map these key names go into.
-  static final String CIVITAS_DATASET_ID_KEY = "civitasDatasetId";
+  static final String CORE_DATASET_ID_KEY = "coreDatasetId";
   static final String FROST_VIEW_KEY = "frostView";
 
   private final Client client;
@@ -639,11 +639,11 @@ final class SupersetResourceClient {
    * keeps the state of an adopted dashboard. Superset lets only this service account change {@code
    * published}.
    *
-   * <p>Does not stamp {@code civitasDatasetId} anywhere on the Superset side: authorization
-   * resolves which Civitas dataset a dashboard belongs to via the platform's own {@code
-   * Dashboard.dataSet} relationship (authz-repository's {@code DashboardDatasetService}, keyed on
-   * this dashboard's Superset id), not by reading anything back from Superset. A Superset-side copy
-   * would only ever be as reliable as this write path and Superset's own schema validation.
+   * <p>Does not stamp {@code coreDatasetId} anywhere on the Superset side: authorization resolves
+   * which Civitas dataset a dashboard belongs to via the platform's own {@code Dashboard.dataSet}
+   * relationship (authz-repository's {@code DashboardDatasetService}, keyed on this dashboard's
+   * Superset id), not by reading anything back from Superset. A Superset-side copy would only ever
+   * be as reliable as this write path and Superset's own schema validation.
    *
    * <p>When CORE editor groups are supplied, they are resolved to Superset Subject ids and sent in
    * {@code editors}. Superset's create schema expects Subject ids, not user or group ids.
@@ -1400,7 +1400,7 @@ final class SupersetResourceClient {
       int id = item.path("id").asInt(-1);
       if (!tableName.isEmpty()
           && id != -1
-          && civitasDatasetId.equals(extractExtraField(item, CIVITAS_DATASET_ID_KEY))
+          && civitasDatasetId.equals(extractExtraField(item, CORE_DATASET_ID_KEY))
           && extractExtraField(item, FROST_VIEW_KEY) == null) {
         datasets.put(tableName, id);
       }
@@ -1410,14 +1410,14 @@ final class SupersetResourceClient {
 
   /**
    * Map of FROST view name (e.g. {@code observations_scoped}) to Superset dataset ID, for datasets
-   * in the Trino database stamped with {@code extra.civitasDatasetId == civitasDatasetId} and an
+   * in the Trino database stamped with {@code extra.coreDatasetId == civitasDatasetId} and an
    * {@code extra.frostView}. The label contains the dataset name, which can change, so the stable
    * key is the {@code frostView} marker together with the CORE dataset stamp.
    */
   Map<String, Integer> findFrostDatasetsByCivitasId(String civitasDatasetId) {
     Map<String, Integer> byView = new LinkedHashMap<>();
     for (JsonNode item : listDatasets(databaseOnlyQuery())) {
-      if (!civitasDatasetId.equals(extractExtraField(item, CIVITAS_DATASET_ID_KEY))) {
+      if (!civitasDatasetId.equals(extractExtraField(item, CORE_DATASET_ID_KEY))) {
         continue;
       }
       String view = extractExtraField(item, FROST_VIEW_KEY);

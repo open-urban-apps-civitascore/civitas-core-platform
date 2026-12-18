@@ -364,7 +364,7 @@ class SupersetResourceClientTest {
                               "table_name",
                               "table_" + page,
                               "extra",
-                              mapper.writeValueAsString(Map.of("civitasDatasetId", datasetId))))));
+                              mapper.writeValueAsString(Map.of("coreDatasetId", datasetId))))));
           exchange.getResponseHeaders().set("Content-Type", "application/json");
           exchange.sendResponseHeaders(200, body.length);
           try (var responseBody = exchange.getResponseBody()) {

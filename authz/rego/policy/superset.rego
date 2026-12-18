@@ -54,13 +54,13 @@ has_tenant_permission(permission) if {
 
 # Parameterized by an explicit dataset_id, so callers that resolve the dataset id some other way
 # (e.g. the dashboard rules, via dashboard_dataset_fetcher) reuse the same permission logic.
-# has_permission(permission) below is the input.civitasDatasetId-reading convenience wrapper.
+# has_permission(permission) below is the input.coreDatasetId-reading convenience wrapper.
 has_permission_for(permission, dataset_id) if {
 	dataset_permission.has_permission(user_context, permission, dataset_id)
 }
 
 has_permission(permission) if {
-	has_permission_for(permission, input.civitasDatasetId)
+	has_permission_for(permission, input.coreDatasetId)
 }
 
 # =============================================================================
@@ -145,7 +145,7 @@ dashboard_users if {
 
 # The platform's own Dashboard.dataSet relationship is the system of record for which dataset a
 # Superset dashboard belongs to — never a copy stored in Superset metadata.
-resolved_dashboard_dataset_id := dashboard_dataset_fetcher.civitas_dataset_id_of(_external_dashboard_id)
+resolved_dashboard_dataset_id := dashboard_dataset_fetcher.core_dataset_id_of(_external_dashboard_id)
 
 _external_dashboard_id := sprintf("%v", [input.externalDashboardId]) if {
 	not is_null(input.externalDashboardId)
@@ -200,10 +200,10 @@ can_access_schema if {
 
 # Open-data bypass: keyed only on the dataset's own flag, not on caller identity, so this
 # uniformly covers an authenticated user with no explicit grant AND a genuinely anonymous caller
-# (civitas_security.py's can_access_schema/can_access_datasource pass civitasDatasetId either way).
+# (civitas_security.py's can_access_schema/can_access_datasource pass coreDatasetId either way).
 can_access_schema if {
-	input.civitasDatasetId
-	dataset_pool_fetcher.is_open_and_available(input.civitasDatasetId)
+	input.coreDatasetId
+	dataset_pool_fetcher.is_open_and_available(input.coreDatasetId)
 }
 
 default can_access_datasource := false
@@ -218,6 +218,6 @@ can_access_datasource if {
 
 # Open-data bypass — see the matching comment on can_access_schema above.
 can_access_datasource if {
-	input.civitasDatasetId
-	dataset_pool_fetcher.is_open_and_available(input.civitasDatasetId)
+	input.coreDatasetId
+	dataset_pool_fetcher.is_open_and_available(input.coreDatasetId)
 }

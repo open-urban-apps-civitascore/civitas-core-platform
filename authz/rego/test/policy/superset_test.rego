@@ -14,7 +14,7 @@ _allow_all_data := {"data_permissions": null}
 
 _enforced_data := {"data_permissions": ["DATASET_PAYLOAD_READ"]}
 
-mock_public_dashboard(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_public_dashboard(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -22,7 +22,7 @@ mock_public_dashboard(req) := {"status_code": 200, "body": {"openDataAccess": tr
 	contains(req.url, "dataset-pool")
 }
 
-mock_private_dashboard(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_private_dashboard(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -30,7 +30,7 @@ mock_private_dashboard(req) := {"status_code": 200, "body": {"openDataAccess": f
 	contains(req.url, "dataset-pool")
 }
 
-mock_unreleased_dashboard(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_unreleased_dashboard(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -42,7 +42,7 @@ mock_core_dashboard_editor(req) := {"status_code": 200, "body": mock_http.user_w
 	contains(req.url, "user-context")
 }
 
-mock_core_dashboard_editor(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_core_dashboard_editor(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -50,7 +50,7 @@ mock_core_dashboard_reader(req) := {"status_code": 200, "body": mock_http.user_w
 	contains(req.url, "user-context")
 }
 
-mock_core_dashboard_reader(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_core_dashboard_reader(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -117,7 +117,7 @@ mock_dataset_editor_only(req) := {"status_code": 200, "body": mock_http.user_wit
 	contains(req.url, "user-context")
 }
 
-mock_dataset_editor_only(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_dataset_editor_only(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -138,7 +138,7 @@ mock_record_user_context(req) := {"status_code": 200, "body": mock_http.user_wit
 	endswith(req.url, "/user-context/u1")
 }
 
-mock_record_user_context(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_record_user_context(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -242,7 +242,7 @@ mock_send_dashboard_write(req) := {"status_code": 200, "body": mock_http.user_wi
 	contains(req.url, "user-context")
 }
 
-mock_send_dashboard_write(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_send_dashboard_write(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	req.method == "GET"
 	contains(req.url, "dashboard-dataset")
 }
@@ -253,7 +253,7 @@ mock_send_dashboard_write_wrong_dataset(req) := {"status_code": 200, "body": moc
 	contains(req.url, "user-context")
 }
 
-mock_send_dashboard_write_wrong_dataset(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-2"}} if {
+mock_send_dashboard_write_wrong_dataset(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-2"}} if {
 	req.method == "GET"
 	contains(req.url, "dashboard-dataset")
 }
@@ -262,7 +262,7 @@ mock_send_dashboard_read(req) := {"status_code": 200, "body": mock_http.user_wit
 	contains(req.url, "user-context")
 }
 
-mock_send_dashboard_read(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+mock_send_dashboard_read(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": true}} if {
 	req.method == "GET"
 	contains(req.url, "dashboard-dataset")
 }
@@ -273,7 +273,7 @@ mock_send_dashboard_read_wrong_dataset(req) := {"status_code": 200, "body": mock
 	contains(req.url, "user-context")
 }
 
-mock_send_dashboard_read_wrong_dataset(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-2"}} if {
+mock_send_dashboard_read_wrong_dataset(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-2"}} if {
 	req.method == "GET"
 	contains(req.url, "dashboard-dataset")
 }
@@ -316,8 +316,8 @@ mock_send_tenant_read_dashboard_write(req) := {"status_code": 200, "body": mock_
 
 # Tenant-wide grants cover every dataset, so which dataset the dashboard actually resolves to
 # doesn't matter for these tests — any value works, mirroring the old direct
-# "civitasDatasetId": "ds-anything" input.
-mock_send_tenant_read_dashboard_write(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-anything"}} if {
+# "coreDatasetId": "ds-anything" input.
+mock_send_tenant_read_dashboard_write(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-anything"}} if {
 	req.method == "GET"
 	contains(req.url, "dashboard-dataset")
 }
@@ -330,7 +330,7 @@ mock_send_datapool_dashboard_write(req) := {"status_code": 200, "body": {"poolId
 	contains(req.url, "dataset-pool")
 }
 
-mock_send_datapool_dashboard_write(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-99"}} if {
+mock_send_datapool_dashboard_write(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-99"}} if {
 	req.method == "GET"
 	contains(req.url, "dashboard-dataset")
 }
@@ -339,21 +339,21 @@ test_can_access_schema_granted_via_matching_dataset if {
 	superset.can_access_schema with data.backends.superset as _enforced_data
 		with http.send as mock_send_dataset_read
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-1"}
+		with input as {"user": "u1", "coreDatasetId": "ds-1"}
 }
 
 test_can_access_schema_denied_wrong_dataset if {
 	not superset.can_access_schema with data.backends.superset as _enforced_data
 		with http.send as mock_send_dataset_read
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-2"}
+		with input as {"user": "u1", "coreDatasetId": "ds-2"}
 }
 
 test_can_access_datasource_granted_via_tenant_cascade if {
 	superset.can_access_datasource with data.backends.superset as _enforced_data
 		with http.send as mock_send_tenant_read
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-anything"}
+		with input as {"user": "u1", "coreDatasetId": "ds-anything"}
 }
 
 # An unscoped (scopeType=null) assignment is a SYSTEM role, e.g. Tenant Admin — distinct from a
@@ -365,49 +365,49 @@ test_can_access_datasource_denied_via_unscoped_system_role if {
 	not superset.can_access_datasource with data.backends.superset as _enforced_data
 		with http.send as mock_send_unscoped_read
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-anything"}
+		with input as {"user": "u1", "coreDatasetId": "ds-anything"}
 }
 
 test_can_access_datasource_granted_via_datapool_union if {
 	superset.can_access_datasource with data.backends.superset as _enforced_data
 		with http.send as mock_send_datapool_in_pool
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-99"}
+		with input as {"user": "u1", "coreDatasetId": "ds-99"}
 }
 
 test_can_access_datasource_denied_different_pool if {
 	not superset.can_access_datasource with data.backends.superset as _enforced_data
 		with http.send as mock_send_datapool_other_pool
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-99"}
+		with input as {"user": "u1", "coreDatasetId": "ds-99"}
 }
 
 test_can_access_schema_granted_for_open_data_anonymous if {
 	superset.can_access_schema with data.backends.superset as _enforced_data
 		with http.send as mock_send_open_dataset
 		with data.config as mock_http.mock_config
-		with input as {"civitasDatasetId": "ds-open"}
+		with input as {"coreDatasetId": "ds-open"}
 }
 
 test_can_access_schema_denied_for_open_draft_anonymous if {
 	not superset.can_access_schema with data.backends.superset as _enforced_data
 		with http.send as mock_send_open_draft_dataset
 		with data.config as mock_http.mock_config
-		with input as {"civitasDatasetId": "ds-open"}
+		with input as {"coreDatasetId": "ds-open"}
 }
 
 test_can_access_datasource_granted_for_open_data_authenticated_without_grant if {
 	superset.can_access_datasource with data.backends.superset as _enforced_data
 		with http.send as mock_send_open_data_no_permissions
 		with data.config as mock_http.mock_config
-		with input as {"user": "u1", "civitasDatasetId": "ds-open"}
+		with input as {"user": "u1", "coreDatasetId": "ds-open"}
 }
 
 test_can_access_datasource_denied_for_closed_data_anonymous if {
 	not superset.can_access_datasource with data.backends.superset as _enforced_data
 		with http.send as mock_send_closed_dataset
 		with data.config as mock_http.mock_config
-		with input as {"civitasDatasetId": "ds-closed"}
+		with input as {"coreDatasetId": "ds-closed"}
 }
 
 test_can_edit_core_dashboard_granted_via_matching_dataset if {
@@ -554,7 +554,7 @@ test_schema_access_empty_when_reverse_lookup_fails if {
 
 # CORE owns publication. While the sync of a withdrawal is pending or failed, Superset still reports
 # published=true; readers and anonymous viewers must then be denied. Editors keep access.
-mock_withdrawn_in_core(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": false}} if {
+mock_withdrawn_in_core(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": false}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -566,7 +566,7 @@ mock_withdrawn_in_core(req) := {"status_code": 200, "body": mock_http.user_with_
 	contains(req.url, "user-context")
 }
 
-mock_withdrawn_in_core_editor(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": false}} if {
+mock_withdrawn_in_core_editor(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1", "released": false}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -587,7 +587,7 @@ test_dashboard_withdrawn_in_core_is_not_public_or_readable if {
 }
 
 # A response without released denies (fail-secure).
-mock_no_core_release_state(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1"}} if {
+mock_no_core_release_state(req) := {"status_code": 200, "body": {"coreDatasetId": "ds-1"}} if {
 	contains(req.url, "dashboard-dataset")
 }
 
@@ -703,3 +703,53 @@ test_user_groups_undefined_for_unknown_user if {
 }
 
 mock_send_unresolvable(_) := {"status_code": 404, "body": {}}
+
+# The old key civitasDatasetId (before #2999) is not part of the contract. A Superset image or an
+# authz repository that still sends it gives no access (fail closed), also with a valid grant.
+test_can_access_schema_denied_for_old_key_with_grant if {
+	not superset.can_access_schema with data.backends.superset as _enforced_data
+		with http.send as mock_send_dataset_read
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1", "civitasDatasetId": "ds-1"}
+}
+
+test_can_access_datasource_denied_for_old_key_with_grant if {
+	not superset.can_access_datasource with data.backends.superset as _enforced_data
+		with http.send as mock_send_dataset_read
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1", "civitasDatasetId": "ds-1"}
+}
+
+test_can_access_schema_denied_for_old_key_open_data_anonymous if {
+	not superset.can_access_schema with data.backends.superset as _enforced_data
+		with http.send as mock_send_open_dataset
+		with data.config as mock_http.mock_config
+		with input as {"civitasDatasetId": "ds-open"}
+}
+
+test_can_access_datasource_denied_for_old_key_open_data_authenticated if {
+	not superset.can_access_datasource with data.backends.superset as _enforced_data
+		with http.send as mock_send_open_data_no_permissions
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1", "civitasDatasetId": "ds-open"}
+}
+
+mock_send_dashboard_old_key(req) := {"status_code": 200, "body": mock_http.user_with_scoped_permissions(["DATASET_DASHBOARD_UPDATE"], "DATASET", "ds-1")} if {
+	contains(req.url, "user-context")
+}
+
+mock_send_dashboard_old_key(req) := {"status_code": 200, "body": {"civitasDatasetId": "ds-1", "released": true}} if {
+	req.method == "GET"
+	contains(req.url, "dashboard-dataset")
+}
+
+test_core_dashboard_denied_when_repository_sends_old_key if {
+	not superset.can_edit_core_dashboard with data.backends.superset as _enforced_data
+		with http.send as mock_send_dashboard_old_key
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1", "externalDashboardId": "6"}
+	not superset.can_read_core_dashboard with data.backends.superset as _enforced_data
+		with http.send as mock_send_dashboard_old_key
+		with data.config as mock_http.mock_config
+		with input as {"user": "u1", "externalDashboardId": "6", "published": true}
+}

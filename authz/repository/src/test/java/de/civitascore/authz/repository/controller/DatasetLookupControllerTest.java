@@ -85,7 +85,7 @@ class DatasetLookupControllerTest {
     mockMvc
         .perform(get("/api/v1/dashboard-dataset/42"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.civitasDatasetId").value(DATASET_ID.toString()))
+        .andExpect(jsonPath("$.coreDatasetId").value(DATASET_ID.toString()))
         .andExpect(jsonPath("$.released").value(true));
   }
 
