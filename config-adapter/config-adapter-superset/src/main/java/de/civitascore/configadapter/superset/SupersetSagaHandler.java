@@ -281,7 +281,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
                 "Could not update Superset dataset id=" + existingDatasetId, 404);
           }
           resourceClient.updateDatasetExtra(
-              existingDatasetId, Map.of(SupersetResourceClient.CIVITAS_DATASET_ID_KEY, datasetId));
+              existingDatasetId, Map.of(SupersetResourceClient.CORE_DATASET_ID_KEY, datasetId));
           supersetDatasetId = existingDatasetId;
         } else {
           supersetDatasetId =
@@ -290,7 +290,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
                   schemaName,
                   table,
                   null,
-                  Map.of(SupersetResourceClient.CIVITAS_DATASET_ID_KEY, datasetId),
+                  Map.of(SupersetResourceClient.CORE_DATASET_ID_KEY, datasetId),
                   editorGroupIds);
           if (supersetDatasetId > 0) {
             createdDatasetIds.add(supersetDatasetId);
@@ -350,7 +350,7 @@ public class SupersetSagaHandler extends AbstractSagaCommandHandler {
                   label,
                   sql,
                   Map.of(
-                      SupersetResourceClient.CIVITAS_DATASET_ID_KEY,
+                      SupersetResourceClient.CORE_DATASET_ID_KEY,
                       datasetId,
                       SupersetResourceClient.FROST_VIEW_KEY,
                       view.schemaName()),

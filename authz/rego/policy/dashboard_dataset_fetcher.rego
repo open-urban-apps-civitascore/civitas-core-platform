@@ -6,7 +6,7 @@
 # own metadata (e.g. the engine's dashboard metadata, which is only as reliable as that engine's own
 # write path and schema validation).
 #
-#   civitas_dataset_id_of(id) → GET {url}/{id} → {"civitasDatasetId": "<uuid>"|absent}
+#   core_dataset_id_of(id) → GET {url}/{id} → {"coreDatasetId": "<uuid>"|absent}
 #
 # Design notes (mirrors dataset_pool_fetcher.rego):
 #   - raise_error=false: a fetch outage must NOT abort the decision — the lookup simply yields
@@ -72,10 +72,10 @@ attributes(external_dashboard_id) := body if {
 	body := response.body
 }
 
-# civitas_dataset_id_of(external_dashboard_id) → the dataset id the dashboard belongs to.
+# core_dataset_id_of(external_dashboard_id) → the dataset id the dashboard belongs to.
 # Undefined when the lookup failed or the dashboard is unknown.
-civitas_dataset_id_of(external_dashboard_id) := dataset_id if {
-	dataset_id := attributes(external_dashboard_id).civitasDatasetId
+core_dataset_id_of(external_dashboard_id) := dataset_id if {
+	dataset_id := attributes(external_dashboard_id).coreDatasetId
 	dataset_id != null
 }
 

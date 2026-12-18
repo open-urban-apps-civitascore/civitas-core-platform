@@ -62,7 +62,7 @@ class DashboardDatasetServiceTest {
           dashboardDatasetService.getDashboardDataset(EXTERNAL_DASHBOARD_ID);
 
       assertThat(result).isPresent();
-      assertThat(result.get().getCivitasDatasetId()).isEqualTo(DATASET_ID);
+      assertThat(result.get().getCoreDatasetId()).isEqualTo(DATASET_ID);
       assertThat(result.get().isReleased()).isFalse();
     }
 
