@@ -184,6 +184,14 @@ variables:
   DS_ENFORCE_NEW_ANALYZER: 'true'
   DS_INCLUDE_DEV_DEPENDENCIES: 'false'
   DS_MAX_DEPTH: 3
+  # Runner of the heavy jobs (gitlab-advanced-sast, api-test-backend), which need about
+  # 4 cores and 16 GB. The default fits forks: GitLab's medium SaaS runner. This project
+  # overrides it with a CI/CD variable (group civitas-core) to run them on its own runners.
+  HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
+  # Resolve Maven Central through a mirror. All jobs on the self-hosted runners share one IP,
+  # and Maven Central answers with 429 Too Many Requests. Maven >= 3.9 appends MAVEN_ARGS to
+  # every mvn call; -gs is merged with the -s ci_settings.xml of the jobs (GitLab registry).
+  MAVEN_ARGS: "-gs $CI_PROJECT_DIR/.gitlab/ci/maven-global-settings.xml"
 
 # ============================================
 # Security & QA Jobs
@@ -199,6 +207,7 @@ secret_detection:
 # The analyzer uses all cores it finds (multi-core since analyzer 1.1.10), so it runs on the
 # runner for heavy jobs (HEAVY_JOB_RUNNER_TAG).
 gitlab-advanced-sast:
+  tags: [$HEAVY_JOB_RUNNER_TAG]
   stage: qa
   needs: []
   timeout: 1h
