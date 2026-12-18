@@ -45,7 +45,7 @@
         <!-- Same CVE also affects Spring Boot 4.1.1's default Jackson 3 line
              (jackson-bom, pinned to 3.1.5). Override until a Spring Boot patch
              ships a fixed jackson-bom. -->
-        <jackson-bom.version>3.2.3</jackson-bom.version>
+        <jackson-bom.version>3.2.4</jackson-bom.version>
         <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
         <commons-io.version>2.22.0</commons-io.version>
         <testcontainers.version>2.0.4</testcontainers.version>
