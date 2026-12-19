@@ -49,7 +49,7 @@ export-openapi-spec:
 
 lint-openapi-spec:
   extends: .only-backend-changes
-  image: node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+  image: node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
   stage: test
   needs:
     - job: export-openapi-spec
@@ -97,7 +97,7 @@ lint-openapi-spec:
 # when the variable is not set, also when the spec has not changed, so a missing token shows up
 # on the first develop pipeline and not only on the next API change.
 update-openapi-spec:
-  image: node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+  image: node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
   stage: report
   interruptible: false
   # Two develop pipelines must not force-push the bot branch at the same time
