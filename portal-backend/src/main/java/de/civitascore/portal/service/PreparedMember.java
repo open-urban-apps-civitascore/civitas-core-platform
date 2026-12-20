@@ -81,8 +81,9 @@ record PreparedMember(
       List.of(SCHEMA, TITLE, ModelRegistryGateway.X_UI_STYLES);
 
   /**
-   * The keywords that give a model a shape of its own. Model Forge replaces a stored Data structure
-   * version only with a model without them, a {@code $defs} library, and it uses the same list.
+   * The keywords that give a model a shape of its own. Model Forge uses the same list to tell a
+   * model with a shape from a {@code $defs} library. For the top-level keys of a library, it has a
+   * second, shorter list.
    */
   private static final List<String> SHAPE_KEYWORDS =
       List.of(
@@ -147,8 +148,7 @@ record PreparedMember(
    * Returns the input for the first version of a Data structure copy, without the root {@code $id}.
    * The root {@code $id} is the identity of the member in the package, and the record keeps it as
    * the origin. The platform refuses a root {@code $id} that names another Data structure. The
-   * backend replaces the {@code $id} of each {@code $defs} member itself, so the other keys stay as
-   * they are.
+   * backend replaces the {@code $id} of each {@code $defs} member itself, so these stay.
    */
   DataStructureVersionInputDTO dataStructureVersionInput() {
     DataStructureVersionInputDTO input = new DataStructureVersionInputDTO();
@@ -161,12 +161,15 @@ record PreparedMember(
   /**
    * Returns the model as a {@code $defs} library, because only a library replaces the empty version
    * 1.0.0 of the copy. The shape of the model becomes a member of {@code $defs}, beside the members
-   * that the model has, and the top-level {@code $ref} points at it. A model that is a library
-   * already stays as it is.
+   * that the model has, and the top-level {@code $ref} points at it.
+   *
+   * <p>A model that is a library already loses only its top-level {@code description}. Model Forge
+   * refuses a library with this key, and the copy has a description of its own. All other keys
+   * stay. Model Forge refuses a key that it cannot store, so no content gets lost silently.
    */
   static Map<String, Object> asDefsLibrary(Map<String, Object> model, String name) {
     if (!hasOwnShape(model)) {
-      return model;
+      return withoutKeys(model, DESCRIPTION);
     }
     Map<String, Object> shape = new LinkedHashMap<>(model);
     Map<String, Object> library = new LinkedHashMap<>();
@@ -184,6 +187,11 @@ record PreparedMember(
     library.put(DEFS, members);
     library.put(REF, LOCAL_DEFS + rootKey);
     return library;
+  }
+
+  /** Whether the document has a model: a shape, a {@code $ref} to one, or {@code $defs} members. */
+  static boolean hasModel(Map<String, Object> document) {
+    return document.containsKey(DEFS) || SHAPE_KEYWORDS.stream().anyMatch(document::containsKey);
   }
 
   /**

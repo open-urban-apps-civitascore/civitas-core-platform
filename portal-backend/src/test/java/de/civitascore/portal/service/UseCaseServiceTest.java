@@ -312,6 +312,35 @@ class UseCaseServiceTest {
   }
 
   @Test
+  void install_whenLibraryHasADescription_storesItOnTheDataStructureAndNotInTheModel() {
+    stubCreate();
+    Map<String, Object> library = new LinkedHashMap<>(model());
+    library.put("description", "The trees of the city");
+
+    useCaseService.install(request(member(FOREIGN_URN, "Tree", null, library)));
+
+    verify(dataStructureService).create(structureCaptor.capture());
+    assertThat(structureCaptor.getValue().getDescription()).isEqualTo("The trees of the city");
+    verify(dataStructureVersionService).update(eq(VERSION_ID), versionCaptor.capture());
+    assertThat(versionCaptor.getValue().getDescription()).isEqualTo("The trees of the city");
+    assertThat(versionCaptor.getValue().getModel()).containsOnlyKeys("$schema", TITLE, "$defs");
+  }
+
+  @Test
+  void install_whenLibraryHasAnUnknownKey_leavesItForTheRegistryToRefuse() {
+    stubCreate();
+    Map<String, Object> library = new LinkedHashMap<>(model());
+    library.put("$comment", "Checked by the parks department");
+
+    useCaseService.install(request(member(FOREIGN_URN, "Tree", "Trees", library)));
+
+    // The registry is a mock here. If the install removed the key, its content would get lost
+    // without a message.
+    verify(dataStructureVersionService).update(eq(VERSION_ID), versionCaptor.capture());
+    assertThat(versionCaptor.getValue().getModel()).containsKey("$comment");
+  }
+
+  @Test
   @SuppressWarnings("unchecked")
   void install_whenModelHasAShape_storesItAsADefsLibrary() {
     stubCreate();
@@ -914,6 +943,20 @@ class UseCaseServiceTest {
   void install_whenDataStructureHasOnlyItsId_changesNothingAndNamesTheField() {
     PackageMemberInputDTO withoutModel =
         member(FOREIGN_URN, "Tree", "Trees of the city", Map.of("$id", FOREIGN_URN));
+
+    assertThatThrownBy(() -> useCaseService.install(request(withoutModel)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(FOREIGN_URN)
+        .hasMessageContaining("needs a model in 'content'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenDataStructureHasOnlyATitleAndADescription_changesNothingAndNamesTheField() {
+    PackageMemberInputDTO withoutModel =
+        member(
+            FOREIGN_URN, null, null, Map.of(TITLE, "Tree", "description", "The trees of the city"));
 
     assertThatThrownBy(() -> useCaseService.install(request(withoutModel)))
         .isInstanceOf(InvalidInputException.class)

@@ -2,6 +2,7 @@ package de.civitascore.portal.service;
 
 import static de.civitascore.portal.service.PreparedMember.ALTERNATIVE_STYLE_REFS;
 import static de.civitascore.portal.service.PreparedMember.DEFAULT_STYLE_REF;
+import static de.civitascore.portal.service.PreparedMember.DEFS;
 import static de.civitascore.portal.service.PreparedMember.DESCRIPTION;
 import static de.civitascore.portal.service.PreparedMember.ELEMENT;
 import static de.civitascore.portal.service.PreparedMember.ID;
@@ -16,6 +17,7 @@ import static de.civitascore.portal.service.PreparedMember.TARGET;
 import static de.civitascore.portal.service.PreparedMember.TITLE;
 import static de.civitascore.portal.service.PreparedMember.dataSetInput;
 import static de.civitascore.portal.service.PreparedMember.dataSinkType;
+import static de.civitascore.portal.service.PreparedMember.hasModel;
 import static de.civitascore.portal.service.PreparedMember.layerInput;
 import static de.civitascore.portal.service.PreparedMember.mappingInput;
 import static de.civitascore.portal.service.PreparedMember.namedApiInput;
@@ -391,16 +393,16 @@ public class PackagePreparer {
   }
 
   /**
-   * A Data structure member brings its model in {@code content}. The install removes the root
-   * {@code $id}, so a document with nothing else would give a Data structure without a model.
+   * A Data structure member brings its model in {@code content}. A document that has only an {@code
+   * $id}, a title or a description would give a Data structure without a model.
    */
   private static void requireModel(PackageMemberInputDTO member) {
-    if (member.getContent().keySet().stream().allMatch(ID::equals)) {
+    if (!hasModel(member.getContent())) {
       throw new InvalidInputException(
           CONTENT,
           member.getUrn(),
-          "Member '%s' needs a model in '%s', not only '%s'."
-              .formatted(member.getUrn(), CONTENT, ID));
+          "Member '%s' needs a model in '%s': a schema with a shape or with '%s'."
+              .formatted(member.getUrn(), CONTENT, DEFS));
     }
   }
 

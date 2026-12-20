@@ -189,6 +189,27 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("POST installs a $defs library and keeps its description on the Data structure")
+  void install_whenLibraryHasADescription_storesItOnTheDataStructure() {
+    ResponseEntity<String> installed =
+        post(
+            request(
+                PACKAGE_ID,
+                member("datastructure", FOREIGN_URN, "Tree cadastre", null, treeLibrary())));
+
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    JsonNode line = onlyLine(json(installed.getBody()));
+    JsonNode structure = json(get("/datastructures/" + line.get("shellId").asString()).getBody());
+    assertThat(structure.get("description").asString()).isEqualTo("The trees of the city");
+    Map<String, Object> stored =
+        registry.fetchStoredModel(line.get("urn").asString()).orElseThrow().content();
+    assertThat(stored).doesNotContainKey("description");
+    assertThat(shapeOf(stored)).containsKey("properties");
+  }
+
+  @Test
   @DisplayName("POST refuses a second install of the same package")
   void install_whenPackageIsInstalled_returnsConflict() {
     assertThat(post(request(PACKAGE_ID, member("Tree cadastre", treeModel()))).getStatusCode())
@@ -839,6 +860,28 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
                 Map.of("location", Map.of("$ref", "#/$defs/Location"))),
             "Location",
             Map.of("type", "object", "properties", Map.of("district", Map.of("type", "string")))));
+  }
+
+  /**
+   * A Data structure that is a {@code $defs} library already, with a description in its document.
+   * Most packages carry their Data structures in this form.
+   */
+  private static Map<String, Object> treeLibrary() {
+    return Map.of(
+        "$schema",
+        SCHEMA,
+        "$id",
+        FOREIGN_URN,
+        "title",
+        "Tree cadastre",
+        "description",
+        "The trees of the city",
+        "$ref",
+        "#/$defs/Tree",
+        "$defs",
+        Map.of(
+            "Tree",
+            Map.of("type", "object", "properties", Map.of("species", Map.of("type", "string")))));
   }
 
   private static Map<String, Object> parkModel() {
