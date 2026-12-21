@@ -53,7 +53,7 @@
 		<keycloak.version>26.0.13</keycloak.version>
 		<cloudevents.version>5.1.0</cloudevents.version>
 		<slf4j.version>2.0.20</slf4j.version>
-		<jackson.version>2.23.0</jackson.version>
+		<jackson.version>2.23.1</jackson.version>
 		<okhttp.version>5.5.1</okhttp.version>
 		<jersey.version>3.1.12</jersey.version>
 		<commons.configuration2.version>2.15.1</commons.configuration2.version>
