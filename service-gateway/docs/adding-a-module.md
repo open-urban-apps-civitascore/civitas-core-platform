@@ -196,7 +196,8 @@ class ExampleController {
   Map<String, Object> items(
       @RequestParam(required = false) String filter,
       @RequestParam(required = false) Integer pageSize) {
-    // The scopes from OPA limit the result. The filter of the caller can only make it smaller.
+    // The scopes from OPA and the open entries limit the result. The filter of the caller can
+    // only make it smaller.
     AllowedScopes.Scopes allowed = scopes.get();
     List<Item> result =
         repository.find(allowed, filter, pageLimits.pageSize(pageSize));
@@ -210,14 +211,14 @@ The services of the core:
 | Service | What it gives |
 |---|---|
 | `RequestContext` | `caller()` (id and claims, or `anonymous`) and `correlationId()`. |
-| `AllowedScopes` | `get()`: the scopes of the current caller from the headers of APISIX. `all()` for `*` (the whole Tenant), else `scopeIds()` and `poolIds()`; `allows(scopeId, poolId)` checks one entry. An empty value is valid: show nothing. |
+| `AllowedScopes` | `get()`: the scopes of the current caller from the headers of APISIX. `all()` for `*` (the whole Tenant), else `scopeIds()` and `poolIds()`; `allows(scopeId, poolId)` checks one entry. An empty value is valid: the caller sees no entry through a scope, but still sees the open entries (see the rules below). |
 | `PageLimits` | `pageSize(requested)`: the page size, at most `gateway.limits.max-page-size`. |
 | `SecureXml` | `parse(input)`: an XML parser without DTD and external entities. A rejected document gives 400. |
 
 Rules for the controller:
 
 - **Synchronous only.** An async return type (`Callable`, `DeferredResult`, `CompletionStage`, `StreamingResponseBody`, …) stops the start. Other ways (`startAsync()`, return type `Object` with an async value) give 500 at run time.
-- **Filter with the allowed scopes, outside the filters of the caller.** Put them into the query as their own condition (for example `scope_id IN (:scopes) OR pool_id IN (:pools)`, nothing when `all()`), never into a filter that comes from the request. An empty list is a valid result: give an empty answer.
+- **Filter with the allowed scopes, outside the filters of the caller.** Put them into the query as their own condition, together with the condition for open entries that your spec defines, for example `(scope_id IN (:scopes) OR pool_id IN (:pools) OR open_data_access) AND (<filter of the caller>)`. When `all()`, leave out the scope condition. Never put the scopes into a filter that comes from the request. Empty scopes are valid: the answer then has only the open entries, or nothing when the module has no open entries.
 - **Do not catch `ScopesMissingException`.** The core answers 403. Never serve data without valid scopes. Never read the scope headers yourself.
 - **An anonymous caller reads the scopes too.** OPA decides whether `anonymous` may call the route; it usually gives `anonymous` no scopes (empty scopes, also when the header is missing). An anonymous caller sees the entries of its scopes (usually none) and the entries that are open by a fact of the entry (for metadata: `openDataAccess`), as your spec defines. A caller with a token sees its scopes and the open entries.
 - **Mapping conditions** (`params`, `consumes`, `headers`) are allowed. When Spring MVC would fall back to the handler of another declared route, the core answers 404.

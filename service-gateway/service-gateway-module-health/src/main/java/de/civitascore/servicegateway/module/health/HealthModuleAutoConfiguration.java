@@ -8,8 +8,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 /**
- * Module {@code health}: the internal status endpoint {@code GET /health}. Public in the route
- * table; the network policy and the missing APISIX route protect it (spec 2649, section 6).
+ * Module {@code health}: the internal status endpoint {@code GET /health}. Access mode {@code
+ * optional} in the route table: a request without {@code X-Userinfo} gets the status, an invalid
+ * {@code X-Userinfo} gets 401. The network policy and the missing APISIX route protect it (spec
+ * 2649, section 6).
  */
 @AutoConfiguration
 @Import(HealthController.class)

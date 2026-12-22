@@ -323,7 +323,7 @@ Feature: Service gateway with modules
 - **Write request to a route that a module declares as read-only:** 405, and the module code is not called.
 - **Write request with a decision that depends on the request content** (for example a move of a Dataset to another Data pool): APISIX gives the facts from the body to OPA (draft ADR civitas-connect/civitas-core/documentation#199). The module gives no facts to OPA.
 - **A module reads XML with an external entity or a DTD:** the hardened parser of the core rejects it with 400. Unit test in SG-1, because SG-1 has no XML route.
-- **Audit entry cannot be written** (for example the log output is blocked): the write request fails with 503 and the module code is not called. A write without an audit entry must not happen.
+- **Audit entry cannot be written** (stdout fails): the write request fails with 503 and the module code is not called. A write without an audit entry must not happen. When stdout blocks, the write of the entry waits and the request waits with it; there is no 503 (limit A-2, contract 6).
 - **Invalid or expired token on any module route:** APISIX answers 401. An invalid token never becomes anonymous access (AC-19).
 - **Anonymous request without a scope header** (OPA allowed the route for `anonymous` and, as for the open-data payload today, set no scope header): the module gets empty allowed scopes. With a caller, the same is true on a route with the access mode `optional`; on a route with the access mode `authenticated`, a missing scope header stays 403 (AC-7, AC-18).
 - **Empty header from OPA:** APISIX does not forward a header that OPA returns with an empty value. The gateway sees a missing header (#2806).
@@ -753,7 +753,7 @@ flowchart LR
 | AC-8 | Integration | Body above the default limit: 413 as RFC 9457, no stack trace. |
 | AC-9 | Integration | POST, PUT, PATCH, DELETE on `/health`: 405; a counter in the module shows that its code was not called. |
 | AC-10 | Integration | POST route of the test module with a caller: two entries (`started`, result) with Operation `write` and without the body; stdout that fails gives 503 and no module call; an anonymous write on an `optional` write route has the two entries with `anonymous`; body above the route limit gives 413 and no module call. Allowed and blocked test. |
-| AC-11 | Integration | Undeclared route: no `X-Userinfo` gives 401 and no module call; with `X-Userinfo` the module gets the caller. Public route without `X-Userinfo` gives 200; a sent `X-Userinfo` is ignored there. |
+| AC-11 | Integration | Undeclared route: no `X-Userinfo` gives 401 and no module call; with `X-Userinfo` the module gets the caller. Optional route without `X-Userinfo` gives 200 with `anonymous`; with `X-Userinfo` the module gets the caller (C11-1). |
 | AC-12 | Integration | Three requests (scopes read, scope header missing, missing caller) and a rejected method and origin: one entry each with the fields; a check that no entry contains a token, the `Authorization` header or a body. |
 | AC-13 | Integration | The origin comes from the settings of the test module: preflight from the allowed origin, from another origin, and on another route. |
 | AC-14 | E2E (deployment) | `helmfile template` without changed values: no gateway resources, no APISIX entry for the gateway. |
@@ -936,7 +936,7 @@ Open for `/refine-spec`:
 
 The budget test now holds the budget with an open chunked request (64 KB budget), because a budget below a route limit stops the start.
 
-Notes for SG-2 from the accepted risk: run at least two replicas (or an HPA) when the gateway is on; give the gateway routes a limit of parallel connections in APISIX (`limit-conn`); keep `-XX:+ExitOnOutOfMemoryError` in `JAVA_OPTS` (the image sets it), so that a pod whose heap is full stops and is restarted.
+Notes for SG-2 from the accepted risk: run at least two replicas (or an HPA) when the gateway is on; give the gateway routes a limit of parallel connections in APISIX (`limit-conn`); keep `-XX:+ExitOnOutOfMemoryError` in `JDK_JAVA_OPTIONS` (the image sets it), so that a pod whose heap is full stops and is restarted.
 
 **Fixes after the sixth verification (2026-11-10)**
 
@@ -945,7 +945,7 @@ Only the findings above Low were fixed (decision of the developer: when a round 
 | Finding (section 13) | Fix | Test |
 |---|---|---|
 | C6-2 a charset (for example IBM037) got around the form limit | The core counts the pairs in the text of the charset of the request, not the byte `0x26` | `#putForm_whenCharsetEncodesTheAmpersandOtherwise_shouldStillCountThePairs` |
-| C6-3 liveness stayed UP after an `OutOfMemoryError` | `-XX:+ExitOnOutOfMemoryError` in the `JAVA_OPTS` of the image and of the dev environment: the process stops, Kubernetes restarts the pod. Decision log of X5-1 corrected | JVM flag checked; no automated test (an OOM in a test would stop the test JVM) |
+| C6-3 liveness stayed UP after an `OutOfMemoryError` | `-XX:+ExitOnOutOfMemoryError` in the `JDK_JAVA_OPTIONS` of the image and of the dev environment: the process stops, Kubernetes restarts the pod. Decision log of X5-1 corrected | JVM flag checked; no automated test (an OOM in a test would stop the test JVM) |
 
 Open Low findings (section 13): X6-1, C6-1, C6-4, C6-5, C6-6, C6-7 (and C7-2 from round 7). Proposal: one follow-up work item "service gateway: start checks and edge cases".
 
@@ -957,7 +957,7 @@ Open Low findings (section 13): X6-1, C6-1, C6-4, C6-5, C6-6, C6-7 (and C7-2 fro
 
 Open Low findings after round 7 (section 13): X6-1, C6-1, C6-4, C6-5, C6-6, C6-7, C7-2 (see round 8 for the full list).
 
-Note for SG-2 (from round 7): a Helm value that sets `JAVA_OPTS` replaces the flags of the image; keep `-XX:+ExitOnOutOfMemoryError` in it.
+Note for SG-2 (from round 7): a Helm value that sets `JDK_JAVA_OPTIONS` replaces the flags of the image; keep `-XX:+ExitOnOutOfMemoryError` in it. The image does not read `JAVA_OPTS`.
 
 **Fixes after the eighth verification (2026-11-10)**
 
@@ -994,6 +994,7 @@ Open Low findings after round 8 (section 13): X6-1, C6-1, C6-4, C6-5, C6-6, C6-7
 - **Empty header from OPA** (#2806, 2026-11-23): `HeaderAllowedScopes.parse` takes the access mode of the route. On an `optional` route, a caller without scope header gets empty scopes with the pools of its pool header; on an `authenticated` route it stays 403. Tests: `HeaderAllowedScopesTest` (caller on an optional route: without header, with pool header only, invalid values), `GatewayRoutesTest#optionalRoute_…` (caller without header 200 and no entry, caller with pool header only sees `B`).
 - **Not in SG-1:** the permission map entries and the Rego that allow the gateway routes (also for `anonymous`) and set the scope headers (first module); the one plugin configuration with `unauth_action: pass`, `opa` and `send_headers_upstream` on every module route and the removal of the headers from outside (SG-2, AC-16, AC-19).
 - **Verification:** section 13 describes the state before this change. #2649 needs a new `/verify`.
+- **Review of !1205** (2026-12-22, CodeRabbit and human review): `DefaultGatewayStatus` keeps `DOWN` when two dependency checks share a name; a `gateway.limits.max-page-size` below 1 stops the start; the start check for async handlers resolves the return type against the bean class (a handler that is async through the type variable of a generic base stops the start); the body budget test waits until the budget is full (`BodyBudgetProbe` reads `BodyBudget#used`) instead of a fixed time. `update-portal-dev.sh -g` waits for the readiness of the gateway. In the dev environment the management port of the gateway moves to host port 8096, because the Model Forge Admin UI from `develop` uses 8094. Texts: the guide shows the open entries together with the scope filter, edge case "blocked stdout" (no 503, A-2), test approach of AC-11, `JDK_JAVA_OPTIONS` instead of `JAVA_OPTS`, Javadoc of the module `health`. Tests: `DefaultGatewayStatusTest#check_whenTwoChecksShareANameAndOneIsDown_…`, `GatewayStartTest#start_whenAModuleHandlerIsAsyncThroughAGenericBase_…`, `#start_whenMaxPageSizeIsBelowOne_…`, `#start_whenMaxPageSizeIsPositive_…`.
 
 ### civitas-core-deployment#413
 
@@ -1870,17 +1871,17 @@ _Written by `/deliver`, one sub-section for each work item._
 
 > AI:AMBER. Written by `/deliver` on 2026-11-10.
 
-- **MR:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/merge_requests/1111 (draft, `feat/2649-service-gateway-core` → `feat/service-gateway`), labels `AI::AMBER`, `cop it-sec`, `cop backend`. The Product Owner approves the refined acceptance criteria (AC-18 to AC-24, changed AC-3, AC-10, AC-12, AC-13) in it; the security team reviews the core.
+- **MR:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/merge_requests/1111 (`feat/2649-service-gateway-core` → `feat/service-gateway`, reviewed and merged). The feature branch goes to `develop` with https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/merge_requests/1205, before SG-2 (no APISIX route, so no request from outside reaches the gateway). Labels `AI::AMBER`, `cop it-sec`, `cop backend`. The Product Owner approves the refined acceptance criteria (AC-18 to AC-24, the changes of 2026-11-10 and 2026-11-11) in !1205; the security team reviews the core.
 - **Work item:** https://gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/-/issues/2649. It closes only when the feature branch reaches the default branch (after Q-8).
 - **Follow-up work items (proposals, not filed):**
   - "Service gateway: start checks and edge cases" for the twelve open Low findings of section 13 (X6-1, C6-1, C6-4 to C6-7, C7-2, C8-1, C8-2, C8-4, C10-1, C10-2). C6-1 is the reason why AC-23 is not passed.
-  - SG-2 (civitas-core-deployment#413) takes over: the API test routes for AC-19 and AC-24, at least two replicas or an HPA, `limit-conn` in APISIX, and `-XX:+ExitOnOutOfMemoryError` in `JAVA_OPTS` (accepted risk X5-1).
+  - SG-2 (civitas-core-deployment#413) takes over: the API test routes for AC-19 and AC-24, at least two replicas or an HPA, `limit-conn` in APISIX, and `-XX:+ExitOnOutOfMemoryError` in `JDK_JAVA_OPTIONS` (accepted risk X5-1).
 
 **Operator notes**
 
 - New image `service-gateway`. The Helm component comes with SG-2 and is off by default; this MR changes nothing in a cluster.
-- Configuration with secure defaults (changed on 2026-11-11: no OPA settings any more): `GATEWAY_LIMITS_BODY_SIZE` (64KB), `GATEWAY_LIMITS_MAX_PAGE_SIZE` (500), `GATEWAY_LIMITS_BUFFERED_BODIES` (a quarter of the heap), `GATEWAY_MODULES_DISABLED` (empty), `gateway.modules.<name>.*` (settings and CORS origins per module; empty, so CORS off).
-- The log format must stay structured (`LOGGING_STRUCTURED_FORMAT_CONSOLE`, default `ecs`), else the gateway does not start. Liveness is down while stdout fails. The image sets `-XX:+ExitOnOutOfMemoryError`; a Helm value that sets `JAVA_OPTS` must keep it.
+- Configuration with secure defaults (changed on 2026-11-11: no OPA settings any more): `SERVER_MAX_HTTP_REQUEST_HEADER_SIZE` (256KB; above it 400), `GATEWAY_LIMITS_BODY_SIZE` (64KB), `GATEWAY_LIMITS_MAX_PAGE_SIZE` (500; below 1 the gateway does not start), `GATEWAY_LIMITS_BUFFERED_BODIES` (a quarter of the heap), `GATEWAY_MODULES_DISABLED` (empty), `gateway.modules.<name>.*` (settings and CORS origins per module; empty, so CORS off).
+- The log format must stay structured (`LOGGING_STRUCTURED_FORMAT_CONSOLE`, default `ecs`), else the gateway does not start. Liveness is down while stdout fails. The image sets `-XX:+ExitOnOutOfMemoryError` in `JDK_JAVA_OPTIONS`; a Helm value that sets `JDK_JAVA_OPTIONS` must keep it. The image does not read `JAVA_OPTS`.
 - Ports: 8080 (module routes, `/health`), 8081 (liveness, readiness, Prometheus; no APISIX route).
 - Upgrade: the component is new. No migration, no data.
 - Dev environment: `start-portal-dev.sh` always starts the gateway (ports 8093, 8096); `update-portal-dev.sh -g` rebuilds it.
@@ -1891,7 +1892,7 @@ _Written by `/deliver`, one sub-section for each work item._
 - Operators: the configuration and the ports above need a page in the operator documentation when SG-2 makes the component available. Proposal: a work item in the documentation repository together with SG-2.
 - Users: none. SG-1 has no route that a user can call.
 
-**For the tester:** the scenarios marked SG-1 (`#2649`) in section 4 are the UAT test case: AC-1, AC-2, AC-4 to AC-13, AC-17, AC-18, AC-20, AC-21, AC-23. AC-3 moved to SG-2.
+**For the tester:** the scenarios marked SG-1 (`#2649`) in section 4 are the UAT test case: AC-1, AC-2, AC-4, AC-6 to AC-13, AC-17, AC-18, AC-20, AC-21, AC-23 (AC-5 was removed on 2026-11-11). AC-3 moved to SG-2.
 
 ### civitas-core-deployment#413
 
