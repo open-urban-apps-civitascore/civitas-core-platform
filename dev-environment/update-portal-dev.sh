@@ -190,6 +190,19 @@ wait_healthy() {
     done
 }
 
+# Poll an HTTP endpoint until it answers 2xx, for at most <seconds>. Returns 1 on timeout.
+wait_http_ready() {
+    local name="$1" url="$2" seconds="$3" i=0
+    printf "  waiting for %s readiness" "$name"
+    until curl -s -f -o /dev/null "$url"; do
+        i=$((i + 1))
+        if [ "$i" -gt "$seconds" ]; then echo " ... TIMEOUT ($url) ✗"; return 1; fi
+        printf "."
+        sleep 1
+    done
+    echo " ... ready ✓"
+}
+
 echo "======================================================"
 echo "CIVITAS/CORE Platform - Update dev containers"
 echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG  service-gateway=$DO_GATEWAY  nifi=$DO_NIFI"
@@ -245,6 +258,9 @@ if [ "$DO_GATEWAY" = "true" ]; then
     echo "  Building service-gateway jar (containerized Maven)..."
     mvn_in_container "$PROJECT_ROOT/service-gateway" $MVN_CLEAN package -DskipTests -DskipITs -q
     rebuild_image_and_recreate service-gateway civitas-service-gateway
+    # The image has no HEALTHCHECK (no curl in the image), so wait_healthy only sees "started".
+    # Check readiness on the management port; fail when the gateway does not become ready.
+    wait_http_ready "service-gateway" "http://localhost:8096/actuator/health/readiness" 60
     echo
 fi
 
