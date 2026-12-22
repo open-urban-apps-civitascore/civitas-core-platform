@@ -21,7 +21,7 @@ import de.civitascore.configadapter.nifi.flow.stage.Processor;
 import de.civitascore.configadapter.nifi.flow.stage.sink.FrostSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.sink.NgsiLdSinkStage;
 import de.civitascore.configadapter.nifi.flow.stage.source.MqttSourceStage;
-import de.civitascore.configadapter.nifi.flow.stage.transform.RecordMappingStage;
+import de.civitascore.configadapter.nifi.flow.stage.transform.JsltMappingGroup;
 
 /** Architecture constraints for the NiFi adapter. */
 @AnalyzeClasses(
@@ -107,7 +107,7 @@ class ArchitectureTest {
           .doNotBelongToAnyOf(
               BuildContext.class,
               FrostSinkStage.class,
-              RecordMappingStage.class,
+              JsltMappingGroup.class,
               NgsiLdSinkStage.class)
           .should()
           .callMethod(

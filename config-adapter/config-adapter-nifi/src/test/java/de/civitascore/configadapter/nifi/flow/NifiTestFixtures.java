@@ -13,6 +13,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.civitascore.configadapter.crypto.CredentialEncryptor;
 import de.civitascore.configadapter.crypto.CryptoKeyLoader;
+import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.dataset.Datasource;
 import de.civitascore.configadapter.nifi.credentials.CredentialResolver;
 import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder.FlowBuildSpec;
@@ -30,16 +31,14 @@ import de.civitascore.configadapter.nifi.flow.stage.source.MqttTruststoreConfig;
 import de.civitascore.configadapter.nifi.flow.stage.source.SqlSourceStage;
 import de.civitascore.configadapter.nifi.flow.stage.transform.MappingNodeType;
 import de.civitascore.configadapter.nifi.graph.GraphParser;
-import de.civitascore.configadapter.nifi.mapping.CompiledMapping;
 import de.civitascore.configadapter.nifi.mapping.CompiledTransform;
 import de.civitascore.configadapter.nifi.mapping.ConversionOp;
-import de.civitascore.configadapter.nifi.mapping.ForkPlan;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.FrostMappingCompiler.StaProperties;
+import de.civitascore.configadapter.nifi.mapping.GeometryEncoding;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.MappingConfig;
 import de.civitascore.configadapter.nifi.mapping.MappingConfigParser;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.UpdateRecordProperty;
 import de.civitascore.configadapter.nifi.mapping.SinkPort;
 import de.civitascore.configadapter.nifi.mapping.ValueNode;
 import java.util.Collections;
@@ -202,7 +201,7 @@ public final class NifiTestFixtures {
             new PostgisSinkStage(platformSink),
             new FrostSinkStage(frostBaseUrl, FrostSinkAuth.basicAuth("frost", "secret")),
             new NgsiLdSinkStage(ngsiLd)),
-        List.of(new MappingNodeType(new MappingConfigParser(), new RecordPathCompiler())));
+        List.of(new MappingNodeType(new MappingConfigParser())));
   }
 
   /** A builder over stages whose bind halves are never exercised (build-level tests). */
@@ -595,36 +594,34 @@ public final class NifiTestFixtures {
     return new PostgisSinkSpec("sensor_observations", List.of("id"));
   }
 
-  /** Wraps one node's compiled properties as the spec's mapping-unit list (empty stays empty). */
-  static List<CompiledTransform> compiled(List<UpdateRecordProperty> properties) {
-    return properties.isEmpty()
-        ? List.of()
-        : List.of(new CompiledMapping(properties, ForkPlan.NONE));
-  }
-
-  /**
-   * Wraps a FROST compilation, keeping its fan-out. Taking the compilation rather than its
-   * properties is what keeps a fixture from silently losing the fork and asserting on a flow that
-   * does not fan out.
-   */
-  static List<CompiledTransform> compiled(FrostMappingCompiler.FrostCompilation compilation) {
-    return List.of(compilation.mapping());
-  }
-
-  static List<UpdateRecordProperty> mapping() {
+  /** Compiles the flat mapping of a FROST compilation as its node's unit. */
+  static List<CompiledTransform> compiled(FrostMappingCompiler.FrostCompilation compilation)
+      throws Exception {
     return List.of(
-        new UpdateRecordProperty(
-            "/title", "/name", RecordPathCompiler.ReplacementStrategy.RECORD_PATH_VALUE));
+        new JsltMappingCompiler(null)
+            .compile(compilation.flatMapping(), GeometryEncoding.GEOJSON, false));
   }
 
-  static FlowBuildSpec mqttToPostgis(List<UpdateRecordProperty> mapping) {
+  /** One mapping node that writes the source field {@code name} into {@code title}. */
+  static List<CompiledTransform> mapping() {
+    MappingConfig titleFromName =
+        new MappingConfig(null, null, Map.of("$.title", new ValueNode.CopyNode("$.name")));
+    try {
+      return List.of(
+          new JsltMappingCompiler(null).compile(titleFromName, GeometryEncoding.WKT, true));
+    } catch (FatalAdapterException e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  static FlowBuildSpec mqttToPostgis(List<CompiledTransform> mapping) {
     return new FlowBuildSpec(
         "pipeline-abc",
         SourceType.MQTT,
         Map.of("Broker URI", "tcp://mosquitto:1883", "Topic Filter", "sensors/+/temp"),
         SinkType.POSTGIS,
         Map.of("Table Name", "sensor_observations"),
-        compiled(mapping),
+        mapping,
         Map.of(
             "PostGISConnectionPool",
             Map.of("Database Connection URL", "jdbc:postgresql://db:5432/x", "Database User", "u")),
@@ -648,7 +645,7 @@ public final class NifiTestFixtures {
         Map.of("Table Name", "events", "Columns to Return", "*"),
         SinkType.POSTGIS,
         Map.of("Table Name", "sensor_observations"),
-        compiled(mapping()),
+        mapping(),
         Map.of(
             "SourceConnectionPool",
             Map.of(
@@ -695,7 +692,7 @@ public final class NifiTestFixtures {
     fields.put("$.name", new ValueNode.CopyNode("$.station"));
     fields.put("$.description", new ValueNode.ConstNode("registered station", null));
     FrostMappingCompiler.FrostCompilation compilation =
-        new FrostMappingCompiler(new RecordPathCompiler())
+        new FrostMappingCompiler()
             .compile(new MappingConfig(null, null, fields), STA_KEYS, SinkPort.THING_TREE);
     return new FlowBuildSpec(
         "pipeline-frost-thing-only",
@@ -732,7 +729,7 @@ public final class NifiTestFixtures {
     fields.put("$.Datastreams[].Observations[].phenomenonTime", new ValueNode.CopyNode("$.ts"));
     fields.put("$.Datastreams[].properties.reference", new ValueNode.CopyNode("$.ref"));
     FrostMappingCompiler.FrostCompilation compilation =
-        new FrostMappingCompiler(new RecordPathCompiler())
+        new FrostMappingCompiler()
             .compile(new MappingConfig(null, null, fields), STA_KEYS, SinkPort.THING_TREE);
     return new FlowBuildSpec(
         "pipeline-frost-mapping",
@@ -772,7 +769,7 @@ public final class NifiTestFixtures {
         "$.Datastreams[].Observations[].phenomenonTime",
         new ValueNode.CopyNode("$.measurements[].measuredValues[].ts"));
     FrostMappingCompiler.FrostCompilation compilation =
-        new FrostMappingCompiler(new RecordPathCompiler())
+        new FrostMappingCompiler()
             .compile(new MappingConfig(null, null, fields), STA_KEYS, SinkPort.THING_TREE);
     return new FlowBuildSpec(
         "pipeline-frost-fanout",
@@ -827,7 +824,7 @@ public final class NifiTestFixtures {
         new ValueNode.ConstNode("temperature", null));
     fields.put("$.Datastreams[].properties.reference", new ValueNode.CopyNode("$.ref"));
     FrostMappingCompiler.FrostCompilation compilation =
-        new FrostMappingCompiler(new RecordPathCompiler())
+        new FrostMappingCompiler()
             .compile(new MappingConfig(null, null, fields), STA_KEYS, SinkPort.THING_TREE);
     return new FlowBuildSpec(
         "pipeline-frost-related-updates",

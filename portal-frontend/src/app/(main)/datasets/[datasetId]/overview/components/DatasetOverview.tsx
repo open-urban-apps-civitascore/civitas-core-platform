@@ -1,9 +1,10 @@
 'use client'
 
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -17,6 +18,8 @@ import {
   useUpdateReadyDatasetMeta,
   useUpdateReleasedDatasetMeta,
 } from '@/app/services/api/datasets/clientRequests'
+import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
+import { useGetVisualizations } from '@/app/services/api/visualizations/clientRequests'
 import { ContentCard } from '@/components/content-card/ContentCard'
 import { FooterElement } from '@/components/form/FooterElement'
 import { ExitWarningModal } from '@/components/modals/exit-warning-modal/ExitWarningModal'
@@ -34,6 +37,7 @@ import { useError } from '@/hooks/use-error'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useRegisterUnsavedChanges } from '@/hooks/use-register-unsaved-changes'
 import { cn } from '@/lib/utils'
+import { ASSIGNMENT_SCOPE_TYPES } from '@/types/assignments'
 import { SelectOption } from '@/types/common'
 import { PERMISSION_NAMES } from '@/types/currentUser'
 import {
@@ -47,13 +51,14 @@ import {
   DatasetUpdateApiData,
   DatasetUpdateApiSchema,
 } from '@/types/datasets'
-import { API_STANDARDS } from '@/types/namedApis'
+import { toVisualization } from '@/types/visualizations'
+import { isActiveDataSink } from '@/utils/dataStorages'
 import {
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
   isNotFoundError,
   isPermissionsError,
-  isPipelineClosureInvalidError,
+  isReleaseBlockedError,
   isSagaInFlightError,
 } from '@/utils/errors'
 import { pickDirtyValues } from '@/utils/form'
@@ -61,8 +66,9 @@ import { pickDirtyValues } from '@/utils/form'
 import { mapDatasetToFormData } from '../../../utils/mappers'
 import { BaseInfoForm } from '../../components/BaseInfoForm'
 import { CompletionStep } from '../../components/CompletionStep'
-import { ApiList } from './ApiList'
+import { DataStorageList } from './DataStorageList'
 import { PipelineList } from './PipelineList'
+import { VisualizationList } from './VisualizationList'
 
 interface DatasetOverviewProps {
   dataset: Dataset
@@ -70,9 +76,16 @@ interface DatasetOverviewProps {
   roleCount: number
   testId?: string
   datapoolOptions: SelectOption[]
+  dashboardPublicUrl?: string
 }
+
+// While a saga runs or a dashboard is set up, the page reads the dashboards again at this interval.
+const DASHBOARD_SYNC_POLL_INTERVAL_MS = 5000
+// After this time (5 minutes) the page stops to poll, so that a page that stays open does not poll for ever.
+const DASHBOARD_SYNC_MAX_POLL_MS = 300_000
+
 export const DatasetOverview = (props: DatasetOverviewProps) => {
-  const { dataset, groupCount, roleCount, testId, datapoolOptions } = props
+  const { dataset, groupCount, roleCount, testId, datapoolOptions, dashboardPublicUrl = '' } = props
   const t = useTranslations('datasets')
   const tCommon = useTranslations('common')
 
@@ -87,8 +100,22 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const isServerReadyState = serverStatus === DATASET_STATUS_TYPES.READY
   const hasStatusChanged = dataSetStatus !== serverStatus
 
-  const { canEditMetadata, canRelease, canViewApis, canEditApis, canCreatePipeline, canDeletePipeline } =
-    useDatasetPermissions(dataset)
+  const {
+    canEditMetadata,
+    canRelease,
+    canViewApis,
+    canEditApis,
+    canCreatePipeline,
+    canDeletePipeline,
+    canEditDataStorages,
+  } = useDatasetPermissions(dataset)
+  // The same right the dashboard service checks for dashboard changes.
+  const canManageVisualizations = hasScopedPermission(
+    PERMISSION_NAMES.DATASET_DASHBOARD_UPDATE,
+    ASSIGNMENT_SCOPE_TYPES.DATASET,
+    dataset.id,
+    dataset.datapool?.id,
+  )
 
   const searchParams = useSearchParams()
   const mode = searchParams.get('mode')
@@ -96,6 +123,32 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   const { pipelines, namedApis } = dataset
   const pipelineList = pipelines ?? []
   const namedApiList = namedApis ?? []
+  const {
+    data: dataSinksData,
+    isError: isDataSinkListLoadError,
+    refetch: refetchDataSinks,
+  } = useGetDataSinks(dataset.id)
+  const isDataSinkListLoaded = dataSinksData !== undefined
+  const dataSinkList = useMemo(() => dataSinksData?.data ?? [], [dataSinksData])
+  // Reading dashboards needs a dashboard right; the update right includes viewing.
+  const canViewVisualizations =
+    canManageVisualizations ||
+    hasScopedPermission(
+      PERMISSION_NAMES.DATASET_DASHBOARD_READ,
+      ASSIGNMENT_SCOPE_TYPES.DATASET,
+      dataset.id,
+      dataset.datapool?.id,
+    )
+  const {
+    data: visualizationsData,
+    isError: isVisualizationsLoadError,
+    refetch: refetchVisualizations,
+  } = useGetVisualizations(dataset.id, canViewVisualizations)
+  const queryClient = useQueryClient()
+  const visualizationList = useMemo(
+    () => (visualizationsData?.data ?? []).map(toVisualization),
+    [visualizationsData?.data],
+  )
 
   const [isEditing, setIsEditing] = useState(mode === 'edit')
   const isFormReadOnly = !isEditing || !canEditMetadata
@@ -136,22 +189,52 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   }, [dataset])
 
   const hasUnsavedChanges = form.formState.isDirty || hasStatusChanged
+
+  const isAvailable =
+    serverStatus === DATASET_STATUS_TYPES.AVAILABLE || dataSetStatus === DATASET_STATUS_TYPES.AVAILABLE
+  const hasProvisioningDashboard = visualizationList.some(
+    visualization => !visualization.externalDashboardId && !visualization.syncFailed,
+  )
+  const isDashboardSyncPolling = isAvailable && (!!dataset.pendingSagaType || hasProvisioningDashboard)
+  const dashboardSyncPollStartedAt = useRef<number | null>(null)
+
+  // Reads the dashboards again, and the Dataset while its saga runs, so that the saga state, the
+  // badges and the access hint do not stay old. Stops when the saga ends or after the maximum time.
+  useEffect(() => {
+    if (!isDashboardSyncPolling) {
+      dashboardSyncPollStartedAt.current = null
+      return
+    }
+    dashboardSyncPollStartedAt.current ??= Date.now()
+    const startedAt = dashboardSyncPollStartedAt.current
+    const timer = window.setInterval(() => {
+      if (Date.now() - startedAt >= DASHBOARD_SYNC_MAX_POLL_MS) {
+        window.clearInterval(timer)
+        return
+      }
+      queryClient.invalidateQueries({ queryKey: [`datasets/${dataset.id}/visualizations`] })
+      // A refresh resets the form, so it waits while the form has changes.
+      if (dataset.pendingSagaType && !hasUnsavedChanges) router.refresh()
+    }, DASHBOARD_SYNC_POLL_INTERVAL_MS)
+    return () => window.clearInterval(timer)
+  }, [dataset.id, dataset.pendingSagaType, hasUnsavedChanges, isDashboardSyncPolling, queryClient, router])
   const hasOnlyStatusChanges = !form.formState.isDirty && hasStatusChanged
 
   const formValues = useWatch({ control: form.control })
 
-  const canStage = useMemo(() => {
-    // Clients write into an NGSI-LD storage through its API, so an NGSI-LD API needs no pipeline.
-    const hasDistribution =
-      !!dataset.pipelines?.length || !!dataset.namedApis?.some(api => api.standard === API_STANDARDS.NGSI_LD)
-    return DatasetFormAvailableSchema.safeParse(formValues).success && hasDistribution
-  }, [formValues, dataset.pipelines, dataset.namedApis])
+  const isFormStageable = useMemo(() => DatasetFormAvailableSchema.safeParse(formValues).success, [formValues])
+  // A Dataset is distributable through a Pipeline, any Data storage (even one scheduled for
+  // deletion, as the release runs that deletion), or a named API.
+  const hasDistribution = !!dataset.pipelines?.length || dataSinkList.length > 0 || !!dataset.namedApis?.length
+  const canStage = isFormStageable && hasDistribution
+  // Until the Data storages are loaded, only an invalid form reverts the status.
+  const shouldRevertToDraft = !isFormStageable || (isDataSinkListLoaded && !hasDistribution)
 
   // Auto-revert status to draft when required fields become invalid
   const revalidateDraftMode = () => {
     const isReadyOrAvailable =
       dataSetStatus === DATASET_STATUS_TYPES.READY || dataSetStatus === DATASET_STATUS_TYPES.AVAILABLE
-    if (isReadyOrAvailable && !canStage) {
+    if (isReadyOrAvailable && shouldRevertToDraft) {
       setDataSetStatus(DATASET_STATUS_TYPES.DRAFT)
       toast.info(tCommon('info.switchMode'))
     }
@@ -169,7 +252,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
   useEffect(() => {
     revalidateDraftMode()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canStage, dataSetStatus])
+  }, [shouldRevertToDraft, dataSetStatus])
 
   const getTransitionSteps = (
     oldStatus: DatasetStatusTypes,
@@ -283,7 +366,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
         try {
           await saveFields()
         } catch (saveError) {
-          if (!hasMoved || isPipelineClosureInvalidError(saveError)) throw saveError
+          if (!hasMoved || isReleaseBlockedError(saveError)) throw saveError
           reloadAfterMove(movedDataset)
           toast.error(
             isPermissionsError(saveError)
@@ -323,13 +406,13 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
       }
       return true
     } catch (error) {
-      const isClosureInvalid = isPipelineClosureInvalidError(error)
+      const isReleaseBlocked = isReleaseBlockedError(error)
       if (hasMoved) {
         reloadAfterMove(movedDataset)
-      } else if (isClosureInvalid) {
+      } else if (isReleaseBlocked) {
         router.refresh()
       }
-      if (isClosureInvalid) {
+      if (isReleaseBlocked) {
         setDataSetStatus(serverStatus)
         setIsReleaseBlockedModalOpen(true)
       } else if (isDatapoolScopeViolationError(error)) {
@@ -419,7 +502,7 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
     {
       title: t('overview.completion.dataFlow.title'),
       description: t('overview.completion.dataFlow.description'),
-      isCompleted: pipelineList.length > 0 || namedApiList.length > 0,
+      isCompleted: pipelineList.length > 0 || dataSinkList.some(isActiveDataSink) || namedApiList.length > 0,
       buttons: [],
       content: (
         <>
@@ -430,16 +513,47 @@ export const DatasetOverview = (props: DatasetOverviewProps) => {
             canDeletePipeline={canDeletePipeline && isSelectedDraftState}
           />
           <div className="border-t" />
-          <ApiList
+          <DataStorageList
             datasetId={dataset.id}
+            dataSinks={dataSinkList}
+            isLoaded={isDataSinkListLoaded}
+            isLoadError={isDataSinkListLoadError}
+            onRetry={() => void refetchDataSinks()}
             apis={namedApiList}
-            canEdit={canEditApis && isSelectedDraftState}
-            canView={canViewApis}
+            canEditApis={canEditApis && isSelectedDraftState}
+            canViewApis={canViewApis}
+            canCreateStorage={canEditDataStorages && isSelectedDraftState && isDataSinkListLoaded}
+            canEditStorages={canEditDataStorages && isSelectedDraftState}
+            pipelines={pipelineList}
             isOpenDataAccess={dataset.openDataAccess}
           />
         </>
       ),
     },
+    ...(canViewVisualizations
+      ? [
+          {
+            title: t('overview.completion.visualizations.title'),
+            showSeparator: true,
+            isCompleted: visualizationList.length > 0,
+            buttons: [],
+            content: (
+              <VisualizationList
+                dashboardPublicUrl={dashboardPublicUrl}
+                datasetId={dataset.id}
+                visualizations={visualizationList}
+                canEdit={canManageVisualizations}
+                canCreate={canManageVisualizations && isServerDraftState && isSelectedDraftState}
+                isDatasetAvailable={serverStatus === DATASET_STATUS_TYPES.AVAILABLE}
+                isAccessPending={dataset.dashboardAccessStale ?? false}
+                isOpenDataAccess={dataset.openDataAccess}
+                isLoadError={isVisualizationsLoadError}
+                onRetry={() => void refetchVisualizations()}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       title: t('overview.completion.accessManagement.title'),
       buttons: [

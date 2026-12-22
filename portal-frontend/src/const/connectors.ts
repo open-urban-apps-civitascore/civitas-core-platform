@@ -2,6 +2,7 @@ import type { ConnectorType, ConnectorTypeKey, HttpMethod } from '@/types/connec
 import type {
   HttpCursorPaginationForm,
   HttpLimitOffsetPaginationForm,
+  HttpNextLinkPaginationForm,
   HttpPaginationForm,
   HttpPaginationType,
 } from '@/types/httpApiCalls'
@@ -57,6 +58,7 @@ export const HTTP_PAGINATION_TYPES = {
   PAGE_NUMBER: 'PAGE_NUMBER',
   LIMIT_OFFSET: 'LIMIT_OFFSET',
   CURSOR: 'CURSOR',
+  NEXT_LINK: 'NEXT_LINK',
 } as const
 
 export const HTTP_PARAMETER_LOCATIONS = {
@@ -69,6 +71,8 @@ export const DEFAULT_START_PAGE = '0'
 export const DEFAULT_OFFSET = '0'
 
 export const MAX_PAGE_NUMBER = 2147483647
+
+export const MAX_JSON_PATH_LENGTH = 255
 
 export const SECRET_PLACEHOLDER = '********'
 
@@ -102,14 +106,29 @@ export const EMPTY_CURSOR_PAGINATION: HttpCursorPaginationForm = {
   limit: '',
 }
 
+export const EMPTY_NEXT_LINK_PAGINATION: HttpNextLinkPaginationForm = {
+  isEnabled: false,
+  type: HTTP_PAGINATION_TYPES.NEXT_LINK,
+  nextLinkPath: '',
+  maxLinks: '',
+}
+
 export const EMPTY_PAGINATIONS: Record<HttpPaginationType, HttpPaginationForm> = {
   [HTTP_PAGINATION_TYPES.PAGE_NUMBER]: EMPTY_PAGINATION,
   [HTTP_PAGINATION_TYPES.LIMIT_OFFSET]: EMPTY_LIMIT_OFFSET_PAGINATION,
   [HTTP_PAGINATION_TYPES.CURSOR]: EMPTY_CURSOR_PAGINATION,
+  [HTTP_PAGINATION_TYPES.NEXT_LINK]: EMPTY_NEXT_LINK_PAGINATION,
 }
 
-export const API_CALL_SECTIONS = ['request', 'dataStructure', 'pagination', 'response'] as const
+export const API_CALL_SECTIONS = ['request', 'entries', 'dataStructure', 'pagination', 'response'] as const
 
 export const CONNECTOR_TYPE_KEYS: Record<ConnectorType, ConnectorTypeKey> = Object.fromEntries(
   Object.entries(CONNECTOR_TYPES).map(([k, v]) => [v, k]),
 ) as Record<ConnectorType, ConnectorTypeKey>
+
+export const NEXT_LINK_OPTIONS = [
+  { label: 'links.next', value: '$.links.next' },
+  { label: '_links.next.href', value: '$._links.next.href' },
+  { label: '@odata.nextLink', value: "$['@odata.nextLink']" },
+  { label: '@iot.nextLink', value: "$['@iot.nextLink']" },
+]

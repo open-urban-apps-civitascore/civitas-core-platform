@@ -25,6 +25,7 @@ import {
 
 import { FROST_PORT_LOGIC, type FrostSinkPort, isFrostSinkPort, portsOfLogic } from '../../../_constants/frostPorts'
 import type { FrostNodeData } from '../../../_types/nodes'
+import { ConfigurationStatusBadge } from '../components/ConfigurationStatusBadge'
 import { EntityMetadata } from '../components/EntityMetadata'
 import { PortStructureTree } from '../components/PortStructureTree'
 
@@ -52,10 +53,13 @@ export const FrostPanel: React.FC<FrostPanelProps> = ({ data, onUpdate, isLocked
   return (
     <div className="space-y-4 p-4">
       <div className="space-y-2">
-        <Label htmlFor="frost-port">
-          {t('frostPanel.port')}
-          <span className="text-red-500 ml-1">*</span>
-        </Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="frost-port">
+            {t('frostPanel.port')}
+            <span className="text-red-500 ml-1">*</span>
+          </Label>
+          <ConfigurationStatusBadge isConfigured={!!data.configured} />
+        </div>
         <Select value={data.port ?? ''} onValueChange={handlePortChange} disabled={isLocked} required>
           <SelectTrigger id="frost-port" aria-invalid={!data.port} aria-required>
             <SelectValue placeholder={t('frostPanel.portPlaceholder')} />

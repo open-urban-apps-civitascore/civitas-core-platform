@@ -1,29 +1,33 @@
 package de.civitascore.portal.model.output.assembler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataSinkMapper;
+import de.civitascore.portal.mapper.DataSinkTableMapper;
 import de.civitascore.portal.mapper.DataStructureVersionMapper;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
-import de.civitascore.portal.model.entity.DataStructure;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
+import de.civitascore.portal.model.output.DataSinkEntityTypeOutputDTO;
 import de.civitascore.portal.model.output.DataSinkOutputDTO;
-import de.civitascore.portal.model.output.FrostConfigurationOutput;
-import de.civitascore.portal.model.output.NgsiLdConfigurationOutput;
-import de.civitascore.portal.model.output.PostgisConfigurationOutput;
+import de.civitascore.portal.model.output.DataSinkStatus;
+import de.civitascore.portal.model.output.DataSinkTableOutputDTO;
 import de.civitascore.portal.model.output.summary.DataStructureVersionSummaryDTO;
-import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.LayerRepository;
+import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.GoverningVersionLookup;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -35,305 +39,313 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class DataSinkAssemblerTest {
 
+  private static final String ELEMENT =
+      "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
+
   @Mock private DataSinkMapper dataSinkMapper;
-  @Mock private ModelRegistryGateway modelRegistryGateway;
+  @Mock private DataSinkTableMapper dataSinkTableMapper;
+  @Mock private DataSinkDefinitions dataSinkDefinitions;
   @Mock private GoverningVersionLookup governingVersions;
   @Mock private DataStructureVersionMapper dataStructureVersionMapper;
   @Mock private LayerRepository layerRepository;
 
   @InjectMocks private DataSinkAssembler assembler;
 
-  /**
-   * Pins a registry-stored configuration on the sink and stubs the gateway read for it. A null or
-   * empty configuration means nothing was ever stored (FROST): the pin stays null.
-   */
-  private void applyConfiguration(DataSink entity, Map<String, Object> configuration) {
-    if (configuration == null || configuration.isEmpty()) {
-      return;
-    }
-    String urn = "urn:core:platform:civitas:datasink:common:" + UUID.randomUUID() + ":1.0.0";
-    entity.setConfigurationUrn(urn);
+  private DataSet dataSet;
+
+  @BeforeEach
+  void setUp() {
+    dataSet = new DataSet();
+    dataSet.setId(UUID.randomUUID());
+    dataSet.setName("ds");
+    // The mapper copies the plain fields; the assembler adds everything else.
     lenient()
-        .when(modelRegistryGateway.fetchPayload(urn))
-        .thenReturn(Optional.of(new ModelRegistryGateway.RegistryDocument(configuration, null)));
+        .when(dataSinkTableMapper.toOutput(any(DataSinkTable.class)))
+        .thenAnswer(inv -> {
+          DataSinkTableOutputDTO dto = new DataSinkTableOutputDTO();
+          dto.setName(inv.<DataSinkTable>getArgument(0).getName());
+          return dto;
+        });
   }
 
-  private DataSink sinkWithPipeline(DataSinkType type, Map<String, Object> configuration) {
-    DataSet dataSet = new DataSet();
-    dataSet.setId(UUID.randomUUID());
-    dataSet.setName("ds");
-
-    Pipeline pipeline = new Pipeline();
-    pipeline.setId(UUID.randomUUID());
-    pipeline.setName("pl");
-    pipeline.setDataSet(dataSet);
-
-    DataSink entity = new DataSink();
-    entity.setDataSet(dataSet);
-    entity.getPipelines().add(pipeline);
-    entity.setDataSinkType(type);
-    applyConfiguration(entity, configuration);
-    return entity;
+  private DataSink storage(DataSinkType type) {
+    DataSink sink = new DataSink();
+    sink.setId(UUID.randomUUID());
+    sink.setDataSet(dataSet);
+    sink.setDataSinkType(type);
+    return sink;
   }
 
-  private DataSink sinkWithoutPipeline(DataSinkType type, Map<String, Object> configuration) {
-    DataSet dataSet = new DataSet();
-    dataSet.setId(UUID.randomUUID());
-    dataSet.setName("ds");
-
-    DataSink entity = new DataSink();
-    entity.setDataSet(dataSet);
-    entity.setDataSinkType(type);
-    applyConfiguration(entity, configuration);
-    return entity;
+  private DataSinkTable table(DataSink sink, String name) {
+    DataSinkTable table = new DataSinkTable();
+    table.setId(UUID.randomUUID());
+    table.setDataSet(dataSet);
+    table.setDataSink(sink);
+    table.setName(name);
+    sink.getTables().add(table);
+    return table;
   }
 
-  @Nested
-  @DisplayName("enrichDto() — FROST")
-  class FrostEnrichment {
+  private DataSinkEntityType entityType(DataSink sink, String name) {
+    DataSinkEntityType type = new DataSinkEntityType();
+    type.setId(UUID.randomUUID());
+    type.setDataSet(dataSet);
+    type.setDataSink(sink);
+    type.setEntityType(name);
+    sink.getEntityTypes().add(type);
+    return type;
+  }
 
-    @Test
-    @DisplayName("Should set an empty FrostConfiguration")
-    void shouldSetEmptyFrostConfiguration() {
-      DataSink entity = sinkWithPipeline(DataSinkType.FROST, Map.of());
-
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      assertThat(result.getConfiguration()).isInstanceOf(FrostConfigurationOutput.class);
-    }
-
-    @Test
-    @DisplayName("Should set FrostConfiguration even when entity configuration is null")
-    void shouldHandleNullConfigurationForFrost() {
-      DataSink entity = sinkWithPipeline(DataSinkType.FROST, null);
-
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      assertThat(result.getConfiguration()).isInstanceOf(FrostConfigurationOutput.class);
-    }
-
-    @Test
-    @DisplayName("Should echo the referenced element URN back onto the output")
-    void shouldEchoElement() {
-      String elementUrn =
-          "urn:core:platform:civitas:element:common:04bf31b8-bbf7-8d98-8912-f0bfa0e8585a:1.0.0";
-      DataSink entity = sinkWithPipeline(DataSinkType.FROST, Map.of("element", elementUrn));
-
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      assertThat(result.getConfiguration()).isInstanceOf(FrostConfigurationOutput.class);
-      FrostConfigurationOutput config = (FrostConfigurationOutput) result.getConfiguration();
-      assertThat(config.getElement()).isEqualTo(elementUrn);
-    }
+  private DataStructureVersionSummaryDTO stubResolvedVersion(String element) {
+    DataStructureVersion version = new DataStructureVersion();
+    version.setId(UUID.randomUUID());
+    DataStructureVersionSummaryDTO summary = new DataStructureVersionSummaryDTO();
+    summary.setId(version.getId());
+    when(governingVersions.governing(element)).thenReturn(Optional.of(version));
+    when(dataStructureVersionMapper.toSummary(version)).thenReturn(summary);
+    return summary;
   }
 
   @Nested
-  @DisplayName("enrichDto() — POSTGIS")
-  class PostgisEnrichment {
+  @DisplayName("enrichDto() — status")
+  class Status {
 
     @Test
-    @DisplayName("Should build PostgisConfigurationOutput with tableName and element URN")
-    void shouldBuildPostgisConfigurationWithElement() {
-      String elementUrn =
-          "urn:core:platform:civitas:element:common:5cf6e9e7-fa0d-877a-bda7-df0cc339e439:1.0.0";
-      DataSink entity =
-          sinkWithPipeline(
-              DataSinkType.POSTGIS, Map.of("tableName", "traffic_data", "element", elementUrn));
+    @DisplayName("An active storage not yet provisioned is CONFIGURED")
+    void configured() {
+      DataSink sink = storage(DataSinkType.FROST);
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      assertThat(result.getConfiguration()).isInstanceOf(PostgisConfigurationOutput.class);
-      PostgisConfigurationOutput config = (PostgisConfigurationOutput) result.getConfiguration();
-      assertThat(config.getTableName()).isEqualTo("traffic_data");
-      assertThat(config.getElement()).isEqualTo(elementUrn);
-    }
-
-    /** Stubs the URN-to-version lookup and its summary mapping for the given element URN. */
-    private DataStructureVersionSummaryDTO stubResolvedVersion(String elementUrn) {
-      DataStructure dataStructure = new DataStructure();
-      dataStructure.setId(UUID.randomUUID());
-
-      DataStructureVersion version = new DataStructureVersion();
-      version.setId(UUID.randomUUID());
-      version.setModelUrn(elementUrn);
-      version.setDataStructure(dataStructure);
-
-      DataStructureVersionSummaryDTO summary = new DataStructureVersionSummaryDTO();
-      summary.setId(version.getId());
-      summary.setDataStructureId(dataStructure.getId());
-
-      lenient().when(governingVersions.governing(elementUrn)).thenReturn(Optional.of(version));
-      lenient().when(dataStructureVersionMapper.toSummary(version)).thenReturn(summary);
-      return summary;
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getStatus())
+          .isEqualTo(DataSinkStatus.CONFIGURED);
     }
 
     @Test
-    @DisplayName("Should resolve the element URN to the DataStructureVersion it pins")
-    void shouldResolveElementUrnToDataStructureVersion() {
-      String elementUrn =
-          "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
-      DataStructureVersionSummaryDTO expected = stubResolvedVersion(elementUrn);
-      DataSink entity =
-          sinkWithPipeline(
-              DataSinkType.POSTGIS,
-              Map.of("tableName", "sld_test_features", "element", elementUrn));
+    @DisplayName("An active provisioned storage is PROVISIONED")
+    void provisioned() {
+      DataSink sink = storage(DataSinkType.FROST);
+      sink.setProvisioned(true);
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      PostgisConfigurationOutput config = (PostgisConfigurationOutput) result.getConfiguration();
-      assertThat(config.getElement()).isEqualTo(elementUrn);
-      assertThat(config.getDataStructureVersion()).isSameAs(expected);
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getStatus())
+          .isEqualTo(DataSinkStatus.PROVISIONED);
     }
 
     @Test
-    @DisplayName("Should leave dataStructureVersion unset when the element URN resolves to nothing")
-    void shouldLeaveVersionUnsetWhenElementResolvesToNothing() {
-      String elementUrn =
-          "urn:core:platform:civitas:element:common:02fbbf15-184b-85c7-ac0b-e24c7eb3f80f:1.0.0";
-      lenient().when(governingVersions.governing(elementUrn)).thenReturn(Optional.empty());
-      DataSink entity =
-          sinkWithPipeline(
-              DataSinkType.POSTGIS, Map.of("tableName", "traffic_data", "element", elementUrn));
+    @DisplayName("A storage that waits for deletion is SCHEDULED_FOR_DELETION")
+    void scheduledForDeletion() {
+      DataSink sink = storage(DataSinkType.FROST);
+      sink.setProvisioned(true);
+      sink.markPendingUnprovision();
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      PostgisConfigurationOutput config = (PostgisConfigurationOutput) result.getConfiguration();
-      assertThat(config.getElement()).isEqualTo(elementUrn);
-      assertThat(config.getDataStructureVersion()).isNull();
-    }
-
-    @Test
-    @DisplayName("Should return empty PostgisConfigurationOutput when entity configuration is null")
-    void shouldHandleNullConfigurationForPostgis() {
-      DataSink entity = sinkWithPipeline(DataSinkType.POSTGIS, null);
-
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      assertThat(result.getConfiguration()).isInstanceOf(PostgisConfigurationOutput.class);
-      PostgisConfigurationOutput config = (PostgisConfigurationOutput) result.getConfiguration();
-      assertThat(config.getTableName()).isNull();
-      assertThat(config.getElement()).isNull();
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getStatus())
+          .isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION);
     }
   }
 
   @Nested
-  @DisplayName("enrichDto() — null type")
-  class NullType {
+  @DisplayName("enrichDto() — usage flags")
+  class UsageFlags {
 
     @Test
-    @DisplayName("Should leave configuration null when dataSinkType is null")
-    void shouldLeaveConfigurationNullWhenTypeIsNull() {
-      DataSink entity = sinkWithPipeline(null, null);
+    @DisplayName("inUseByPipeline follows the linked Pipelines")
+    void inUseByPipeline() {
+      DataSink linked = storage(DataSinkType.FROST);
+      linked.getPipelines().add(new Pipeline());
+      DataSink unlinked = storage(DataSinkType.NGSI_LD);
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), linked).isInUseByPipeline()).isTrue();
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), unlinked).isInUseByPipeline())
+          .isFalse();
+    }
 
-      assertThat(result.getConfiguration()).isNull();
+    @Test
+    @DisplayName("inUseByLayer is true when a Layer shows a table of the storage")
+    void inUseByLayer() {
+      DataSink sink = storage(DataSinkType.POSTGIS);
+      when(layerRepository.existsByTableDataSinkId(sink.getId())).thenReturn(true);
+
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).isInUseByLayer()).isTrue();
+    }
+
+    @Test
+    @DisplayName("inUseByLayer is false when no Layer shows a table of the storage")
+    void notInUseByLayer() {
+      DataSink sink = storage(DataSinkType.POSTGIS);
+      when(layerRepository.existsByTableDataSinkId(sink.getId())).thenReturn(false);
+
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).isInUseByLayer()).isFalse();
     }
   }
 
   @Nested
-  @DisplayName("enrichDto() — inUseByPipeline")
-  class InUseByPipelineFlag {
+  @DisplayName("enrichDto() — tables")
+  class Tables {
 
     @Test
-    @DisplayName("Should set inUseByPipeline=true when the DataSink has a linked pipeline")
-    void shouldSetInUseByPipelineTrueWhenPipelineLinked() {
-      DataSink entity = sinkWithPipeline(DataSinkType.FROST, Map.of());
+    @DisplayName("Lists the tables by name with element and Data structure version")
+    void listsTablesWithElement() {
+      DataSink sink = storage(DataSinkType.POSTGIS);
+      DataSinkTable roads = table(sink, "roads");
+      DataSinkTable bridges = table(sink, "bridges");
+      when(dataSinkDefinitions.elementsById(sink))
+          .thenReturn(Map.of(roads.getId(), ELEMENT, bridges.getId(), ELEMENT));
+      DataStructureVersionSummaryDTO summary = stubResolvedVersion(ELEMENT);
+      when(layerRepository.existsByTableId(roads.getId())).thenReturn(true);
+      when(layerRepository.existsByTableId(bridges.getId())).thenReturn(false);
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+      List<DataSinkTableOutputDTO> tables =
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getTables();
 
-      assertThat(result.isInUseByPipeline()).isTrue();
+      assertThat(tables)
+          .extracting(DataSinkTableOutputDTO::getName)
+          .containsExactly("bridges", "roads");
+      assertThat(tables)
+          .allSatisfy(table -> {
+            assertThat(table.getElement()).isEqualTo(ELEMENT);
+            assertThat(table.getDataStructureVersion()).isSameAs(summary);
+            assertThat(table.getStatus()).isEqualTo(DataSinkStatus.CONFIGURED);
+          });
+      assertThat(tables)
+          .extracting(DataSinkTableOutputDTO::isInUseByLayer)
+          .containsExactly(false, true);
     }
 
     @Test
-    @DisplayName("Should set inUseByPipeline=false when the DataSink has no linked pipeline")
-    void shouldSetInUseByPipelineFalseWhenNoPipeline() {
-      DataSink entity = sinkWithoutPipeline(DataSinkType.FROST, Map.of());
+    @DisplayName("Gives a provisioned table PROVISIONED and a pending one no element")
+    void tableStatusAndPendingElement() {
+      DataSink sink = storage(DataSinkType.POSTGIS);
+      DataSinkTable roads = table(sink, "roads");
+      roads.setProvisioned(true);
+      DataSinkTable old = table(sink, "old_roads");
+      old.setProvisioned(true);
+      old.markPendingUnprovision();
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(roads.getId(), ELEMENT));
+      stubResolvedVersion(ELEMENT);
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+      List<DataSinkTableOutputDTO> tables =
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getTables();
 
-      assertThat(result.isInUseByPipeline()).isFalse();
+      assertThat(tables)
+          .extracting(DataSinkTableOutputDTO::getName)
+          .containsExactly("old_roads", "roads");
+      assertThat(tables.get(0).getStatus()).isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION);
+      assertThat(tables.get(0).getElement()).isNull();
+      assertThat(tables.get(0).getDataStructureVersion()).isNull();
+      assertThat(tables.get(1).getStatus()).isEqualTo(DataSinkStatus.PROVISIONED);
+    }
+
+    @Test
+    @DisplayName("Gives an active table of a pending storage SCHEDULED_FOR_DELETION")
+    void tableOfPendingStorage() {
+      DataSink pending = storage(DataSinkType.POSTGIS);
+      table(pending, "roads").setProvisioned(true);
+      pending.markPendingUnprovision();
+
+      List<DataSinkTableOutputDTO> tables =
+          assembler.enrichDto(new DataSinkOutputDTO(), pending).getConfiguration().getTables();
+
+      assertThat(tables)
+          .singleElement()
+          .extracting(DataSinkTableOutputDTO::getStatus)
+          .isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION);
+    }
+
+    @Test
+    @DisplayName("Keeps the element but no version when the element resolves to nothing")
+    void unresolvedElement() {
+      DataSink sink = storage(DataSinkType.POSTGIS);
+      DataSinkTable table = table(sink, "roads");
+      when(dataSinkDefinitions.elementsById(sink)).thenReturn(Map.of(table.getId(), ELEMENT));
+      when(governingVersions.governing(ELEMENT)).thenReturn(Optional.empty());
+
+      DataSinkTableOutputDTO dto =
+          assembler
+              .enrichDto(new DataSinkOutputDTO(), sink)
+              .getConfiguration()
+              .getTables()
+              .getFirst();
+
+      assertThat(dto.getElement()).isEqualTo(ELEMENT);
+      assertThat(dto.getDataStructureVersion()).isNull();
+    }
+
+    @Test
+    @DisplayName("Gives a storage without tables an empty list")
+    void noTables() {
+      DataSink sink = storage(DataSinkType.FROST);
+
+      assertThat(assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getTables())
+          .isEmpty();
     }
   }
 
   @Nested
-  @DisplayName("enrichDto() — inUseByLayer")
-  class InUseByLayerFlag {
+  @DisplayName("enrichDto() — entity types")
+  class EntityTypes {
+
+    private static final String OTHER_ELEMENT =
+        "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.1.0";
 
     @Test
-    @DisplayName("Should set inUseByLayer=true when a Layer references this DataSink")
-    void shouldSetInUseByLayerTrueWhenLayerReferences() {
-      DataSink entity = sinkWithoutPipeline(DataSinkType.FROST, Map.of());
-      entity.setId(UUID.randomUUID());
-      when(layerRepository.existsByDataSinkId(entity.getId())).thenReturn(true);
+    @DisplayName("Lists the entity types by name with element, version and status")
+    void listsEntityTypesWithElement() {
+      DataSink sink = storage(DataSinkType.NGSI_LD);
+      DataSinkEntityType weather = entityType(sink, "WeatherObserved");
+      weather.setProvisioned(true);
+      DataSinkEntityType station = entityType(sink, "Station");
+      when(dataSinkDefinitions.elementsById(sink))
+          .thenReturn(Map.of(weather.getId(), ELEMENT, station.getId(), OTHER_ELEMENT));
+      DataStructureVersionSummaryDTO summary = stubResolvedVersion(ELEMENT);
+      when(governingVersions.governing(OTHER_ELEMENT)).thenReturn(Optional.empty());
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+      List<DataSinkEntityTypeOutputDTO> types =
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getEntityTypes();
 
-      assertThat(result.isInUseByLayer()).isTrue();
+      assertThat(types)
+          .extracting(DataSinkEntityTypeOutputDTO::getEntityType)
+          .containsExactly("Station", "WeatherObserved");
+      DataSinkEntityTypeOutputDTO first = types.get(0);
+      assertThat(first.getId()).isEqualTo(station.getId());
+      assertThat(first.getDataSinkId()).isEqualTo(sink.getId());
+      assertThat(first.getElement()).isEqualTo(OTHER_ELEMENT);
+      assertThat(first.getDataStructureVersion()).isNull();
+      assertThat(first.getStatus()).isEqualTo(DataSinkStatus.CONFIGURED);
+      DataSinkEntityTypeOutputDTO second = types.get(1);
+      assertThat(second.getId()).isEqualTo(weather.getId());
+      assertThat(second.getElement()).isEqualTo(ELEMENT);
+      assertThat(second.getDataStructureVersion()).isSameAs(summary);
+      assertThat(second.getStatus()).isEqualTo(DataSinkStatus.PROVISIONED);
     }
 
     @Test
-    @DisplayName("Should set inUseByLayer=false when no Layer references this DataSink")
-    void shouldSetInUseByLayerFalseWhenNoLayerReferences() {
-      DataSink entity = sinkWithPipeline(DataSinkType.FROST, Map.of());
-      entity.setId(UUID.randomUUID());
-      when(layerRepository.existsByDataSinkId(entity.getId())).thenReturn(false);
+    @DisplayName("Gives an entity type of a pending storage SCHEDULED_FOR_DELETION")
+    void entityTypeOfPendingStorage() {
+      DataSink sink = storage(DataSinkType.NGSI_LD);
+      DataSinkEntityType weather = entityType(sink, "WeatherObserved");
+      weather.setProvisioned(true);
+      sink.markPendingUnprovision();
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
+      List<DataSinkEntityTypeOutputDTO> types =
+          assembler.enrichDto(new DataSinkOutputDTO(), sink).getConfiguration().getEntityTypes();
 
-      assertThat(result.isInUseByLayer()).isFalse();
-    }
-  }
-
-  @Nested
-  @DisplayName("enrichDto() — NGSI_LD")
-  class NgsiLdEnrichment {
-
-    private static final String ELEMENT_URN =
-        "urn:core:platform:civitas:element:common:c9280090-dc73-84a5-be15-9e6b878f1cb7:1.0.0";
-
-    @Test
-    @DisplayName(
-        "Should build the NGSI_LD configuration with element and entity type, and ignore an old"
-            + " stored allowlist (R-49)")
-    void shouldBuildNgsiLdConfiguration() {
-      DataStructureVersion version = new DataStructureVersion();
-      version.setId(UUID.randomUUID());
-      DataStructureVersionSummaryDTO summary = new DataStructureVersionSummaryDTO();
-      when(governingVersions.governing(ELEMENT_URN)).thenReturn(Optional.of(version));
-      when(dataStructureVersionMapper.toSummary(version)).thenReturn(summary);
-      DataSink entity =
-          sinkWithPipeline(
-              DataSinkType.NGSI_LD,
-              Map.of(
-                  "element",
-                  ELEMENT_URN,
-                  "entityType",
-                  "WeatherObserved",
-                  "notificationAllowlist",
-                  List.of("https://*.stadt-x.de/"),
-                  "connectionType",
-                  "ngsi_ld"));
-
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      NgsiLdConfigurationOutput config = (NgsiLdConfigurationOutput) result.getConfiguration();
-      assertThat(config.getElement()).isEqualTo(ELEMENT_URN);
-      assertThat(config.getDataStructureVersion()).isSameAs(summary);
-      assertThat(config.getEntityType()).isEqualTo("WeatherObserved");
-      assertThat(config)
-          .as("the allowlist is on the named API now")
-          .hasAllNullFieldsOrPropertiesExcept("element", "dataStructureVersion", "entityType");
+      assertThat(types)
+          .singleElement()
+          .satisfies(type -> {
+            assertThat(type.getStatus()).isEqualTo(DataSinkStatus.SCHEDULED_FOR_DELETION);
+            assertThat(type.getElement()).isNull();
+          });
     }
 
     @Test
-    @DisplayName("Should give an empty NGSI_LD configuration when none is stored")
-    void shouldHandleMissingNgsiLdConfiguration() {
-      DataSink entity = sinkWithoutPipeline(DataSinkType.NGSI_LD, null);
+    @DisplayName("Gives a storage without entity types an empty list")
+    void noEntityTypes() {
+      DataSink sink = storage(DataSinkType.NGSI_LD);
 
-      DataSinkOutputDTO result = assembler.enrichDto(new DataSinkOutputDTO(), entity);
-
-      assertThat(result.getConfiguration()).isInstanceOf(NgsiLdConfigurationOutput.class);
+      assertThat(
+              assembler
+                  .enrichDto(new DataSinkOutputDTO(), sink)
+                  .getConfiguration()
+                  .getEntityTypes())
+          .isEmpty();
     }
   }
 }

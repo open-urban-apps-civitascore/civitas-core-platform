@@ -28,7 +28,7 @@
 # even when the build job is skipped due to no changes
 generate-graph-config-adapter:
   extends: .maven-config-adapter
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
   stage: lint
   needs:
     - job: setup-version
@@ -51,7 +51,7 @@ test-config-adapter:
   extends:
     - .only-config-adapter-changes
     - .maven-config-adapter
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: build-package
   needs:
     - job: setup-version
@@ -107,7 +107,7 @@ integration-test-config-adapter:
     - .only-config-adapter-changes
     - .dind
     - .maven-config-adapter
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: build-package
   timeout: 1h
   needs:
@@ -153,7 +153,7 @@ build-config-adapter:
   extends:
     - .build-config-adapter-changes
     - .maven-config-adapter
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
   stage: build-package
   needs:
     - job: setup-version
@@ -197,7 +197,7 @@ static-analysis-config-adapter:
   extends:
     - .only-config-adapter-changes
     - .maven-config-adapter
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: build-package
   needs:
     - job: setup-version
@@ -215,7 +215,7 @@ publish-config-adapter:
   extends:
     - .rules-protected
     - .maven-config-adapter
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
   stage: deploy-package
   interruptible: false
   needs:
@@ -237,6 +237,12 @@ publish-config-adapter:
         -Dspotless.check.skip=true -Dpmd.skip=true -Dcpd.skip=true -Dspotbugs.skip=true -Djacoco.skip=true \
         -DaltDeploymentRepository=gitlab-maven::default::${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/maven \
         -s ci_settings.xml
+    # The portal-backend jobs compile against the version published here. The config-adapter.version
+    # of portal-backend/pom.xml is a SNAPSHOT that the pipelines of every branch overwrite.
+    - echo "PUBLISHED_CONFIG_ADAPTER_VERSION=$CONFIG_ADAPTER_VERSION" > ../published-config-adapter.env
+  artifacts:
+    reports:
+      dotenv: published-config-adapter.env
 
 build-config-adapter-image:
   extends:

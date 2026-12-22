@@ -7,8 +7,8 @@ import { DatastructureDiagram } from '@/components/datastructure-editor/types/di
 import { CQL_FILTER_MAX_LENGTH } from '@/const/layers'
 import { inlinedRootModel } from '@/test-support/datastructureFixtures'
 import { STATUS_TYPES } from '@/types/common'
-import { DataSink, DATASINK_TYPES } from '@/types/datasinks'
-import { DATASTRUCTURE_VERSION_SOURCE, DatastructureVersion } from '@/types/datastructures'
+import { DATASINK_STATUS, DataSinkTable } from '@/types/datasinks'
+import { DatastructureVersion } from '@/types/datastructures'
 import { LayerFormData } from '@/types/layers'
 import { API_TYPE_QUERY, OwsApiFormData, OwsApiFormSchema } from '@/types/namedApis'
 import { Style } from '@/types/styles'
@@ -27,24 +27,23 @@ const mockStyleList: Style[] = [
   },
 ]
 
-const mockDataSink: DataSink = {
+const mockTable: DataSinkTable = {
   id: '00000000-0000-0000-0000-000000000003',
-  datasetId: '00000000-0000-0000-0000-000000000002',
-  pipelineIds: ['00000000-0000-0000-0000-000000000004'],
-  dataSinkType: DATASINK_TYPES.POSTGIS,
-  configuration: {
-    tableName: 'table_1',
-    dataStructureVersion: {
-      id: '00000000-0000-0000-0000-000000000010',
-      version: '1.0.0',
-      description: null,
-      dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-      dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
-      dataStructureId: '00000000-0000-0000-0000-000000000011',
-      createdAt: '2026-01-01T00:00:00',
-      modifiedAt: '2026-01-01T00:00:00',
-    },
+  dataSetId: '00000000-0000-0000-0000-000000000002',
+  dataSinkId: '00000000-0000-0000-0000-000000000005',
+  name: 'table_1',
+  element: 'urn:test:element:table_1',
+  dataStructureVersion: {
+    id: '00000000-0000-0000-0000-000000000010',
+    version: '1.0.0',
+    description: null,
+    dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
+    dataStructureId: '00000000-0000-0000-0000-000000000011',
+    createdAt: '2026-01-01T00:00:00',
+    modifiedAt: '2026-01-01T00:00:00',
   },
+  status: DATASINK_STATUS.PROVISIONED,
+  inUseByLayer: true,
   createdAt: '2026-01-01T00:00:00',
   modifiedAt: '2026-01-01T00:00:00',
 }
@@ -54,12 +53,11 @@ const mockDatastructureVersion: DatastructureVersion = {
   version: '1.0.0',
   description: null,
   dataStructureVersionStatus: STATUS_TYPES.AVAILABLE,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   modelName: null,
   model: null,
   styles: null,
   inUse: true,
-  dataStructure: { id: '00000000-0000-0000-0000-000000000011', name: 'Structure 1' },
+  dataStructure: { id: '00000000-0000-0000-0000-000000000011', name: 'Structure 1', type: 'CUSTOM' },
   createdAt: '2026-01-01T00:00:00',
   modifiedAt: '2026-01-01T00:00:00',
 }
@@ -79,7 +77,7 @@ const makeLayer = (overrides: Partial<LayerFormData> = {}): LayerFormData => ({
   title: 'Test Layer',
   layerName: 'test_layer',
   description: '',
-  dataSinkId: '00000000-0000-0000-0000-000000000003',
+  tableId: '00000000-0000-0000-0000-000000000003',
   attribute: ['attr1'],
   cqlFilter: '',
   geometryColumnRef: 'geom',
@@ -101,7 +99,7 @@ interface WrapperProps {
   onSelectLayer?: (index: number) => void
   onAddLayer?: () => void
   onDeleteLayer?: () => Promise<void>
-  onTableChange?: (dataSinkId: string) => void
+  onTableChange?: (tableId: string) => void
 }
 
 const Wrapper = ({
@@ -127,7 +125,7 @@ const Wrapper = ({
       <LayerConfig
         form={form}
         styles={mockStyleList}
-        postgisDataSinks={[mockDataSink]}
+        postgisTables={[mockTable]}
         postGisDatastructures={datastructures}
         selectedLayerIndex={selectedLayerIndex}
         isReadOnly={isReadOnly}
@@ -169,7 +167,7 @@ const WrapperWithSchema = ({
       <LayerConfig
         form={form}
         styles={mockStyleList}
-        postgisDataSinks={[mockDataSink]}
+        postgisTables={[mockTable]}
         postGisDatastructures={[mockDatastructureVersion]}
         selectedLayerIndex={selectedLayerIndex}
         isReadOnly={false}
@@ -427,7 +425,7 @@ describe('LayerConfig', () => {
     })
 
     it('hides the add layer button in the header when a new layer is selected', () => {
-      const newLayer = makeLayer({ id: 'new-1', title: '', layerName: '', dataSinkId: '' })
+      const newLayer = makeLayer({ id: 'new-1', title: '', layerName: '', tableId: '' })
       render(<Wrapper layers={[newLayer]} selectedLayerIndex={0} />)
       expect(screen.getAllByRole('button', { name: /addLayer/i })).toHaveLength(1)
       expect(screen.getByTestId('sidebarAddLayerButton')).toBeInTheDocument()
@@ -442,7 +440,7 @@ describe('LayerConfig', () => {
   describe('Delete layer', () => {
     it('calls onDeleteLayer directly for a new empty layer without opening the confirmation modal', () => {
       const onDeleteLayer = vi.fn().mockResolvedValue(undefined)
-      const newEmptyLayer = makeLayer({ id: 'new-1', title: '', layerName: '', dataSinkId: '' })
+      const newEmptyLayer = makeLayer({ id: 'new-1', title: '', layerName: '', tableId: '' })
 
       render(<Wrapper layers={[newEmptyLayer]} selectedLayerIndex={0} onDeleteLayer={onDeleteLayer} />)
       fireEvent.click(screen.getByRole('button', { name: /deleteLayer/i }))
@@ -489,12 +487,12 @@ describe('LayerConfig', () => {
   })
 
   describe('Table selection', () => {
-    it('calls onTableChange with the data sink id when the table selection changes', () => {
+    it('calls onTableChange with the table id when the table selection changes', () => {
       const onTableChange = vi.fn()
-      render(<Wrapper layers={[makeLayer({ dataSinkId: '' })]} selectedLayerIndex={0} onTableChange={onTableChange} />)
-      fireEvent.click(screen.getByTestId('layers.0.dataSinkIdSelectTrigger'))
-      fireEvent.click(screen.getByTestId('layers.0.dataSinkIdSelectItem0'))
-      expect(onTableChange).toHaveBeenCalledWith(mockDataSink.id)
+      render(<Wrapper layers={[makeLayer({ tableId: '' })]} selectedLayerIndex={0} onTableChange={onTableChange} />)
+      fireEvent.click(screen.getByTestId('layers.0.tableIdSelectTrigger'))
+      fireEvent.click(screen.getByTestId('layers.0.tableIdSelectItem0'))
+      expect(onTableChange).toHaveBeenCalledWith(mockTable.id)
     })
   })
 

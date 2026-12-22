@@ -1,5 +1,5 @@
 meta {
-  name: 15. Cleanup - Delete Pipeline without confirmation
+  name: 15. Cleanup - Delete Pipeline
   type: http
   seq: 37
 }
@@ -16,28 +16,24 @@ params:path {
 }
 
 tests {
-  const body = res.body || {};
-
-  test("Delete refused until data loss is confirmed", function() {
-    expect(res.getStatus()).to.equal(409);
-    expect(body.type).to.equal('urn:civitas:error:REMOVAL_NOT_CONFIRMED');
-    expect(body.detail).to.include('confirmDataLoss=true');
+  test("Pipeline deleted", function() {
+    expect(res.getStatus()).to.equal(204);
   });
 }
 
 docs {
-  **Saga step 15** — Delete the Pipeline without `confirmDataLoss`.
+  **Saga step 15** — Delete the Pipeline.
 
-  The Pipeline links the FROST DataSink of step 4c, which the release in step 8 provisioned. Without the Pipeline the DataSink becomes inactive, and the next release deletes its stored data. So the backend refuses the delete with `409` and changes nothing.
+  The Pipeline links the FROST Data storage of step 4c, which the release in step 8 provisioned. The delete removes only the link: the Data storage stays active with its data and its STA API.
 
   **Precondition:** steps 4 to 12 ran; the dataset is `DRAFT` again.
 
-  **Expected Response:** 409 Conflict, type `urn:civitas:error:REMOVAL_NOT_CONFIRMED`, `detail` tells to set `confirmDataLoss=true`, `removal` lists the `dataSinks`, `layers` and `apis` that go.
+  **Expected Response:** 204 No Content.
 
   **System Impact:**
 
   | Layer | Effect |
   |---|---|
-  | Backend | — (nothing changes) |
+  | Backend | Pipeline deleted; FROST Data storage stays active and unlinked |
   | Config Adapter | — |
 }

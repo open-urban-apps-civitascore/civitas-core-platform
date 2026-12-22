@@ -2,9 +2,9 @@ package de.civitascore.portal.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import de.civitascore.modelforge.urn.UrnParser;
 import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataStructure;
@@ -98,11 +98,15 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
 
     DataSet dataSet = dataSetWithManifest();
     Pipeline pipeline = portalData.pipeline(dataSet);
-    DataSink sink = portalData.dataSink(dataSet, pipeline);
+    DataSink sink =
+        portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS));
     // The sink writes into the target's model, then is repointed at the replacement. Its first
     // configuration version keeps the original edge.
-    sink = portalData.attachSinkConfiguration(sink, Map.of("element", target.getModelUrn()));
-    portalData.attachSinkConfiguration(sink, Map.of("element", replacement.getModelUrn()));
+    sink =
+        portalData.attachSinkConfiguration(
+            sink, Map.of("tables", List.of(Map.of("name", "t", "element", target.getModelUrn()))));
+    portalData.attachSinkConfiguration(
+        sink, Map.of("tables", List.of(Map.of("name", "t", "element", replacement.getModelUrn()))));
 
     UUID structureId = target.getDataStructure().getId();
     assertThat(delete("/datastructures/" + structureId).getStatusCode())
@@ -209,29 +213,6 @@ class DeletionPolicyIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(versionInUse(source)).isTrue();
     assertThat(delete(versionPath(source)).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(registry.fetchStoredModel(source.getModelUrn())).isPresent();
-  }
-
-  @Test
-  @DisplayName("a version is refused while a sink writes into an earlier minor of it")
-  void aVersionASinkPinsAtAnEarlierMinorIsRefused() {
-    DataStructureVersion first = structureWithModel("Reading");
-    String earlierMinor = first.getModelUrn();
-    first.setDataStructure(dataStructureOf(first.getDataStructure()));
-    first.setModelUrn(
-        portalData.storeMinorModel(
-            earlierMinor, portalData.dataStructureVersionModel("Reading edited")));
-    first.setVersion(UrnParser.versionFromUrn(first.getModelUrn()));
-    DataStructureVersion edited = dataStructureVersionRepository.save(first);
-    DataSet dataSet = dataSetWithManifest();
-    DataSink sink = portalData.dataSink(dataSet, portalData.pipeline(dataSet));
-    portalData.attachSinkConfiguration(sink, Map.of("element", earlierMinor));
-
-    assertThat(versionInUse(edited)).isTrue();
-    ResponseEntity<String> refused = delete(versionPath(edited));
-
-    assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-    assertThat(refused.getBody()).contains("RESOURCE_IN_USE");
-    assertThat(registry.fetchStoredModel(earlierMinor)).isPresent();
   }
 
   @Test

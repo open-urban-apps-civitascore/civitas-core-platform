@@ -8,13 +8,18 @@
  * CORE Pipeline document (nodes keyed by `kind` with `*Ref` URNs — no React-Flow `type`/`data`) and
  * validates its own payload with the generated zod schema before sending. `styles` still carries the
  * full React-Flow graph for editor round-tripping (the LOAD path hydrates from `styles`).
+ *
+ * A sink node no longer carries its own storage: the Dataset owns one Data storage per type, and the
+ * sink references that storage (and, for PostGIS, one of its tables) by the node's type. So the
+ * payload builders resolve the storage from the Dataset's `dataSinks` list rather than from node data.
  */
 
 import type { MappingArtifactBody } from '@/app/services/api/mappings/clientRequests'
 import { CONNECTOR_TYPES } from '@/const/connectors'
-import { DataSinkDraftSchema, MappingDraftSchema, PipelineDraftSchema } from '@/generated/core'
-import { DATASINK_TYPES, type DataSinkPayload } from '@/types/datasinks'
+import { MappingDraftSchema, PipelineDraftSchema } from '@/generated/core'
+import { type DataSink, DATASINK_TYPES, type DataSinkType } from '@/types/datasinks'
 import { latestUrnOf } from '@/utils/coreUrn'
+import { dataSinkOfType } from '@/utils/dataStorages'
 
 import type {
   DataSourceNodeData,
@@ -56,6 +61,13 @@ const KIND_BY_NODE_TYPE: Record<PipelineNodeType, CorePipelineNodeKind> = {
   end: 'end',
 }
 
+/** Maps a sink node `type` to the Data storage type it writes into. */
+const DATASINK_TYPE_BY_NODE_TYPE: Partial<Record<PipelineNodeType, DataSinkType>> = {
+  frost: DATASINK_TYPES.FROST,
+  geoPersistence: DATASINK_TYPES.POSTGIS,
+  ngsiLd: DATASINK_TYPES.NGSI_LD,
+}
+
 /**
  * Thrown when the assembled CORE Pipeline document fails the generated schema. Carries the zod
  * issues (already logged to the console) so the caller can block the save and surface a toast.
@@ -81,39 +93,20 @@ export class MappingDocumentValidationError extends Error {
   }
 }
 
-/**
- * Thrown when a data sink's CORE document (for the given node) fails the generated schema. Carries
- * the zod issues (already logged to the console) so the caller can block the save and surface a toast.
- */
-export class DataSinkDocumentValidationError extends Error {
-  constructor(
-    public readonly nodeId: string,
-    public readonly issues: unknown,
-  ) {
-    super('DataSink document failed CORE schema validation')
-    this.name = 'DataSinkDocumentValidationError'
-  }
-}
-
-/** Thrown for a node whose version was selected before `dataStructureUrn` existed */
-export class MissingDataStructureUrnError extends Error {
-  constructor(public readonly nodeId: string) {
-    super('Geo persistence node has no data structure URN')
-    this.name = 'MissingDataStructureUrnError'
-  }
-}
-
 /** Whether the node data belongs to a data sink node. */
 const isDataSinkNodeData = (data: PipelineNodeData): data is FrostNodeData | GeoPersistenceNodeData | NgsiLdNodeData =>
   isFrostNodeData(data) || isGeoPersistenceNodeData(data) || isNgsiLdNodeData(data)
 
 /**
  * Builds the clean, URN-native CORE Pipeline document (the payload `model`). References are read from
- * node data (resolved from the pickers / stashed after datasink & mapping saves) and omitted when a
- * node is not yet configured — draft pipelines are valid, refs are optional in the schema.
- * `$schema`/`id` are intentionally left out (Model Forge stamps those on ingest).
+ * the Dataset's Data storages (resolved by the sink node's type) and from the per-node picks
+ * (`tableId`, `port`, `entityTypeId`); they are omitted when a node is not yet configured — draft pipelines are valid,
+ * refs are optional in the schema. `$schema`/`id` are intentionally left out (Model Forge stamps those).
+ *
+ * @param pipeline - The pipeline with nodes and edges
+ * @param dataSinks - The Dataset's Data storages, used to resolve each sink's `sinkRef`
  */
-export const buildPipelineModel = (pipeline: Pipeline): CorePipelineModel => {
+export const buildPipelineModel = (pipeline: Pipeline, dataSinks: DataSink[]): CorePipelineModel => {
   const nodes: CorePipelineNode[] = pipeline.nodes.map(node => {
     const coreNode: CorePipelineNode = {
       id: node.id,
@@ -128,7 +121,18 @@ export const buildPipelineModel = (pipeline: Pipeline): CorePipelineModel => {
         coreNode.apiCallId = node.data.apiCallId
       }
     } else if (isDataSinkNodeData(node.data)) {
-      if (node.data.configurationUrn) coreNode.sinkRef = node.data.configurationUrn
+      const sinkType = DATASINK_TYPE_BY_NODE_TYPE[node.type]
+      const storage = sinkType ? dataSinkOfType(dataSinks, sinkType) : undefined
+      if (storage?.configurationUrn) coreNode.sinkRef = latestUrnOf(storage.configurationUrn)
+      if (isGeoPersistenceNodeData(node.data)) {
+        if (node.data.tableId) coreNode.tableId = node.data.tableId
+      } else if (isFrostNodeData(node.data)) {
+        if (node.data.port) coreNode.port = node.data.port
+        const elementUrn = mappingTargetElementBefore(pipeline, node.id)
+        if (elementUrn) coreNode.element = elementUrn
+      } else if (isNgsiLdNodeData(node.data)) {
+        if (node.data.entityTypeId) coreNode.entityTypeId = node.data.entityTypeId
+      }
     } else if (isMappingNodeData(node.data)) {
       if (node.data.mappingRef) coreNode.mappingRef = node.data.mappingRef
     } else if (isCronNodeData(node.data)) {
@@ -151,11 +155,12 @@ export const buildPipelineModel = (pipeline: Pipeline): CorePipelineModel => {
  * Builds the complete PipelinePayload for backend API submission and validates the CORE `model`
  * against the generated schema before returning.
  *
- * @param pipeline - The pipeline with nodes and edges (with URNs already stashed onto node data)
+ * @param pipeline - The pipeline with nodes and edges
+ * @param dataSinks - The Dataset's Data storages, used to resolve `sinkRef` and `dataSinkIds`
  * @returns The payload ready to be sent to `POST /pipeline`
  * @throws PipelineModelValidationError when the assembled CORE document is not schema-valid
  */
-export const buildPipelinePayload = (pipeline: Pipeline): PipelinePayload => {
+export const buildPipelinePayload = (pipeline: Pipeline, dataSinks: DataSink[]): PipelinePayload => {
   // 1. styles — the full React-Flow graph for editor round-tripping (LOAD path hydrates from this).
   const styles: PipelineStylesPayload = {
     viewport: pipeline.viewport,
@@ -165,7 +170,7 @@ export const buildPipelinePayload = (pipeline: Pipeline): PipelinePayload => {
 
   // 2. model — the clean, URN-native CORE Pipeline document; validate it before sending so the
   //    frontend guarantees a schema-valid payload to the (schema-agnostic) backend.
-  const model = buildPipelineModel(pipeline)
+  const model = buildPipelineModel(pipeline, dataSinks)
   const parsed = PipelineDraftSchema.safeParse(model)
   if (!parsed.success) {
     console.error('Pipeline model failed CORE schema validation:', parsed.error.issues, model)
@@ -177,9 +182,18 @@ export const buildPipelinePayload = (pipeline: Pipeline): PipelinePayload => {
     .filter(n => isDataSourceNodeData(n.data) && n.data.entityId != null)
     .map(n => (n.data as DataSourceNodeData).entityId as string)
 
-  const dataSinkIds: string[] = pipeline.nodes
-    .filter(n => isDataSinkNodeData(n.data) && n.data.entityId != null)
-    .map(n => n.data.entityId as string)
+  // The sinks are the Dataset storages referenced by the sink nodes (one per type), deduplicated —
+  // the backend wires exactly the set of storages named here.
+  const dataSinkIds: string[] = [
+    ...new Set(
+      pipeline.nodes.flatMap(node => {
+        const sinkType = DATASINK_TYPE_BY_NODE_TYPE[node.type]
+        if (!sinkType) return []
+        const storage = dataSinkOfType(dataSinks, sinkType)
+        return storage ? [storage.id] : []
+      }),
+    ),
+  ]
 
   return {
     name: pipeline.name,
@@ -189,6 +203,37 @@ export const buildPipelinePayload = (pipeline: Pipeline): PipelinePayload => {
     dataSourceIds,
     dataSinkIds,
   }
+}
+
+/**
+ * The versioned CORE URN of the target DataStructure of the last mapping feeding the given sink
+ * node — a backward walk stopping at the first mapping it reaches. The URN comes from the mapping's
+ * saved config (`mappingConfig.target`, the version's registry pin), which is exactly the
+ * soft reference the backend sink stores (FROST `element`). The flow-shape validation only lets a
+ * single linear path deploy, so on a valid graph exactly one final mapping exists; on an invalid
+ * multi-branch canvas the pick is arbitrary but the deploy is blocked anyway.
+ */
+const mappingTargetElementBefore = (pipeline: Pipeline, sinkNodeId: string): string | null => {
+  const incoming = new Map<string, string[]>()
+  pipeline.edges.forEach(edge => {
+    incoming.set(edge.target, [...(incoming.get(edge.target) ?? []), edge.source])
+  })
+  const nodesById = new Map(pipeline.nodes.map(node => [node.id, node]))
+
+  const queue = [sinkNodeId]
+  const visited = new Set(queue)
+  while (queue.length > 0) {
+    for (const previous of incoming.get(queue.shift() as string) ?? []) {
+      if (visited.has(previous)) continue
+      visited.add(previous)
+      const node = nodesById.get(previous)
+      if (node && isMappingNodeData(node.data)) {
+        return node.data.mappingConfig?.target ?? null
+      }
+      queue.push(previous)
+    }
+  }
+  return null
 }
 
 // ============================================================================
@@ -298,206 +343,10 @@ export const getRemovedMappingUrns = (pipeline: Pipeline, snapshot: MappingSnaps
     .map(([, entry]) => entry.logicalUrn as string)
 }
 
-// ============================================================================
-// Data sink Payload Extraction & Change Detection
-// ============================================================================
-
-/**
- * Represents an extracted data sink payload tied to a specific pipeline node.
- */
-export interface DataSinkNodePayload {
-  /** The pipeline node ID this data sink belongs to */
-  nodeId: string
-  /** The existing backend data sink ID, or null for new data sinks */
-  entityId: string | null
-  /** The payload ready for POST/PUT to the data sinks API */
-  payload: DataSinkPayload
-}
-
-/**
- * Extracts data sink payloads from all data sink nodes in the pipeline.
- * Returns an array of payloads with their associated node IDs and entity IDs.
- */
-export const buildDataSinkPayloads = (pipeline: Pipeline): DataSinkNodePayload[] => {
-  return pipeline.nodes.flatMap<DataSinkNodePayload>(node => {
-    // `element` is the versioned CORE URN of the sink's target structure (a Model-Forge soft reference,
-    // not a raw version id). POSTGIS uses its own data structure, FROST the mapping's target.
-    let payload: DataSinkPayload | null = null
-    let entityId: string | null = null
-    if (isGeoPersistenceNodeData(node.data) && node.data.dataStructureVersionId != null) {
-      entityId = node.data.entityId ?? null
-      const { tableName, dataStructureUrn } = node.data
-      if (!dataStructureUrn) throw new MissingDataStructureUrnError(node.id)
-      payload = {
-        dataSinkType: DATASINK_TYPES.POSTGIS,
-        configuration: { tableName, element: dataStructureUrn },
-      }
-    } else if (isFrostNodeData(node.data)) {
-      entityId = node.data.entityId ?? null
-      const elementUrn = mappingTargetElementBefore(pipeline, node.id)
-      payload = {
-        dataSinkType: DATASINK_TYPES.FROST,
-        // The port is what the sink writes. A save without it would overwrite a stored port, and
-        // the Dataset would not publish.
-        configuration: {
-          ...(node.data.port ? { port: node.data.port } : {}),
-          ...(elementUrn ? { element: elementUrn } : {}),
-        },
-      }
-    } else if (isNgsiLdNodeData(node.data) && node.data.dataStructureVersionId != null) {
-      entityId = node.data.entityId ?? null
-      const { dataStructureUrn, ngsiLdEntityType } = node.data
-      if (!dataStructureUrn) throw new MissingDataStructureUrnError(node.id)
-      payload = {
-        dataSinkType: DATASINK_TYPES.NGSI_LD,
-        configuration: {
-          element: dataStructureUrn,
-          entityType: ngsiLdEntityType,
-        },
-      }
-    }
-
-    if (payload == null) return []
-
-    // Validate the outbound CORE DataSink document (envelope + connector fields) against the generated
-    // schema before sending — mirroring pipeline/mapping. `$schema`/`id` are stamped by Model Forge;
-    // the backend adds `connectionType` from `dataSinkType`, so validate that projection here.
-    const coreDoc = { connectionType: payload.dataSinkType.toLowerCase(), ...payload.configuration }
-    const parsed = DataSinkDraftSchema.safeParse(coreDoc)
-    if (!parsed.success) {
-      console.error('DataSink document failed CORE schema validation:', node.id, parsed.error.issues, coreDoc)
-      throw new DataSinkDocumentValidationError(node.id, parsed.error.issues)
-    }
-
-    return [{ nodeId: node.id, entityId, payload }]
-  })
-}
-
-/**
- * The versioned CORE URN of the target DataStructure of the last mapping feeding the given sink
- * node — a backward walk stopping at the first mapping it reaches. The URN comes from the mapping's
- * saved config (`mappingConfig.target`, the version's registry pin), which is exactly the
- * soft reference the backend sink stores (FrostConfiguration.element). The flow-shape validation
- * only lets a single linear path deploy, so on a valid graph exactly one final mapping exists; on
- * an invalid multi-branch canvas the pick is arbitrary but the deploy is blocked anyway.
- */
-const mappingTargetElementBefore = (pipeline: Pipeline, sinkNodeId: string): string | null => {
-  const incoming = new Map<string, string[]>()
-  pipeline.edges.forEach(edge => {
-    incoming.set(edge.target, [...(incoming.get(edge.target) ?? []), edge.source])
-  })
-  const nodesById = new Map(pipeline.nodes.map(node => [node.id, node]))
-
-  const queue = [sinkNodeId]
-  const visited = new Set(queue)
-  while (queue.length > 0) {
-    for (const previous of incoming.get(queue.shift() as string) ?? []) {
-      if (visited.has(previous)) continue
-      visited.add(previous)
-      const node = nodesById.get(previous)
-      if (node && isMappingNodeData(node.data)) {
-        return node.data.mappingConfig?.target ?? null
-      }
-      queue.push(previous)
-    }
-  }
-  return null
-}
-
-/**
- * Snapshot entry for a single data sink node: tracks both the entityId and configuration.
- */
-export interface DataSinkSnapshotEntry {
-  /** The backend data sink ID at snapshot time, or null for unsaved nodes */
-  entityId: string | null
-  /** JSON-stringified payload (dataSinkType + configuration) */
-  configJson: string
-}
-
-/**
- * Snapshot type for change detection: maps nodeId → snapshot entry.
- */
-export type DataSinkSnapshot = Record<string, DataSinkSnapshotEntry>
-
-/**
- * Creates a snapshot of the current data sink payloads for later change detection.
- * The snapshot stores the entityId and a JSON string of the payload configuration
- */
-export const createDataSinkSnapshot = (pipeline: Pipeline): DataSinkSnapshot => {
-  const payloads = buildDataSinkPayloads(pipeline)
-  const snapshot: DataSinkSnapshot = {}
-  for (const { nodeId, entityId, payload } of payloads) {
-    snapshot[nodeId] = {
-      entityId,
-      configJson: JSON.stringify(payload),
-    }
-  }
-  return snapshot
-}
-
-/**
- * Checks whether a single data sink payload has changed compared to the saved snapshot.
- * Returns true if the data sink is new (not in snapshot) or its configuration differs.
- */
-export const hasDataSinkChanged = (nodeId: string, payload: DataSinkPayload, snapshot: DataSinkSnapshot): boolean => {
-  const entry = snapshot[nodeId]
-  if (!entry) return true // new node, not in snapshot
-
-  return JSON.stringify(payload) !== entry.configJson
-}
-
-/**
- * What saving this sink does to its stored data. For a POSTGIS sink a change of `tableName` or the
- * referenced `element` rebuilds the table (PostGIS has no ALTER TABLE — a column change is
- * drop+recreate); for a FROST sink only `element` applies (there is no `tableName`). For an NGSI_LD
- * sink the next release deletes the subscriptions whose `@context` names the old type or version, and
- * for a new `entityType` also the entities of the old type. Only an UPDATE of an existing sink (present
- * in the snapshot) can lose data.
- */
-export type DataSinkChangeKind = 'none' | 'table' | 'ngsiLdEntityType' | 'ngsiLdVersion'
-
-export const dataSinkChangeKind = (
-  nodeId: string,
-  payload: DataSinkPayload,
-  snapshot: DataSinkSnapshot,
-): DataSinkChangeKind => {
-  const entry = snapshot[nodeId]
-  if (!entry || entry.entityId == null) return 'none' // new sink, no stored data to lose
-
-  const previous = JSON.parse(entry.configJson) as DataSinkPayload
-  const isElementChanged = elementOf(payload) !== elementOf(previous)
-  if (payload.dataSinkType === DATASINK_TYPES.NGSI_LD) {
-    if (
-      previous.dataSinkType !== DATASINK_TYPES.NGSI_LD ||
-      payload.configuration.entityType !== previous.configuration.entityType
-    ) {
-      return 'ngsiLdEntityType'
-    }
-    return isElementChanged ? 'ngsiLdVersion' : 'none'
-  }
-  return isElementChanged || tableNameOf(payload) !== tableNameOf(previous) ? 'table' : 'none'
-}
-
-const tableNameOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined =>
-  'tableName' in payload.configuration ? payload.configuration.tableName : undefined
-
-const elementOf = (payload: Pick<DataSinkPayload, 'configuration'>): string | undefined => payload.configuration.element
-
-export const isDataSinkSavedInSnapshots = (
-  entityId: string,
-  payload: DataSinkPayload,
-  snapshots: readonly DataSinkSnapshot[],
-): boolean => {
-  const configJson = JSON.stringify(payload)
-  return snapshots.some(snapshot =>
-    Object.values(snapshot).some(entry => entry.entityId === entityId && entry.configJson === configJson),
-  )
-}
-
 /**
  * Merges a partial data patch into a single node's data. Returns the updated pipeline. Used to stash
- * server-assigned URNs (datasink `configurationUrn`, mapping `mappingRef`/`mappingLogicalUrn`) back
- * onto the node so they are emitted in the CORE `model` and round-trip via `styles`.
+ * server-assigned URNs (mapping `mappingRef`/`mappingLogicalUrn`) back onto the node so they are
+ * emitted in the CORE `model` and round-trip via `styles`.
  */
 export const updateNodeData = (pipeline: Pipeline, nodeId: string, patch: Partial<PipelineNodeData>): Pipeline => {
   return {
@@ -506,11 +355,4 @@ export const updateNodeData = (pipeline: Pipeline, nodeId: string, patch: Partia
       node.id === nodeId ? ({ ...node, data: { ...node.data, ...patch } } as PipelineNode) : node,
     ),
   }
-}
-
-/**
- * Updates a single node's entityId in the pipeline. Returns the updated pipeline.
- */
-export const updateNodeEntityId = (pipeline: Pipeline, nodeId: string, entityId: string): Pipeline => {
-  return updateNodeData(pipeline, nodeId, { entityId } as Partial<PipelineNodeData>)
 }

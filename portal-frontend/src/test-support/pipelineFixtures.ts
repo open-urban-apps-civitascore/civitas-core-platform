@@ -14,6 +14,7 @@ import type {
   PipelineOutputDTO,
 } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_types/pipeline'
 import { PIPELINE_NODE_TYPES } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_types/pipeline'
+import type { DataSink } from '@/types/datasinks'
 
 export const DATA_SOURCE_URN = 'urn:core:platform:civitas:datasource:common:56c71886-6233-8eb0-9033-d69d254841d1:1.0.0'
 export const POSTGIS_SINK_URN = 'urn:core:platform:civitas:datasink:common:4994500e-ec45-8637-87f5-79a658893245:1.0.0'
@@ -141,6 +142,8 @@ export const frostNode = (overrides: NodeOverrides = {}): FixtureNode =>
     overrides,
   )
 
+export const GEO_TABLE_ID = '3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a99'
+
 export const geoPersistenceNode = (overrides: NodeOverrides = {}): FixtureNode =>
   node(
     PIPELINE_NODE_TYPES.GeoPersistence,
@@ -150,11 +153,7 @@ export const geoPersistenceNode = (overrides: NodeOverrides = {}): FixtureNode =
       label: 'Geospatial Data Storage',
       configured: true,
       entityType: 'persistence',
-      entityId: 'sink-guid-1',
-      configurationUrn: POSTGIS_SINK_URN,
-      dataStructureVersionId: 'dsv-1',
-      dataStructureUrn: TARGET_STRUCTURE_URN,
-      tableName: 'my_table',
+      tableId: GEO_TABLE_ID,
     },
     overrides,
   )
@@ -222,8 +221,8 @@ export const passthroughPipeline = (sink: FixtureNode): Pipeline =>
   )
 
 /** The response the backend returns for a saved pipeline, sent through JSON like a real one. */
-export const savedAs = (source: Pipeline): PipelineOutputDTO => {
-  const payload = buildPipelinePayload(source)
+export const savedAs = (source: Pipeline, dataSinks: DataSink[] = []): PipelineOutputDTO => {
+  const payload = buildPipelinePayload(source, dataSinks)
   return JSON.parse(
     JSON.stringify({
       id: 'backend-pipeline-1',

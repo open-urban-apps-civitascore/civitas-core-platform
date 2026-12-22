@@ -209,6 +209,35 @@ class FlowDeploymentPlannerReferenceInjectionTest {
     }
   }
 
+  static Stream<String> mappingPathsWithReferences() {
+    return REFERENCES.stream()
+        .flatMap(reference ->
+            Stream.of(
+                "{\"$.label\":\"$." + reference + "\"}", "{\"$." + reference + "\":\"$.a\"}"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("mappingPathsWithReferences")
+  void plan_mappingPathWithReference_isRejected(String fields) throws Exception {
+    try (CredentialResolver resolver = new CredentialResolver(stretchedKey())) {
+      FatalAdapterException ex =
+          assertThrows(
+              FatalAdapterException.class,
+              () ->
+                  planner(resolver)
+                      .plan(
+                          new PipelineDeploymentRequest(
+                              "p-ref",
+                              graphWithMapping(),
+                              mqttSource(null),
+                              postgisSink(),
+                              mappingsWith(MAP_BASIC, fields))));
+
+      assertEquals(AdapterErrorCode.NIFI_MAPPING_ERROR, ex.getErrorCode());
+      assertTrue(ex.getMessage().contains("Expression Language reference"), ex.getMessage());
+    }
+  }
+
   @Test
   void plan_literalDollarSigns_reachTheFlowUnchanged() throws Exception {
     byte[] key = stretchedKey();
@@ -230,7 +259,7 @@ class FlowDeploymentPlannerReferenceInjectionTest {
       String snapshot = plan.snapshotJson();
       assertTrue(snapshot.contains("\"price$eur\""), "table name");
       assertTrue(snapshot.contains("\"id$\""), "update keys");
-      assertTrue(snapshot.contains("\"US$5\""), "mapping const");
+      assertTrue(snapshot.contains("\\\"US$5\\\""), "mapping const");
       assertEquals(
           "pa$$word$", plan.sensitivePropsByComponent().get("ConsumeMQTT").get("Password"));
     }

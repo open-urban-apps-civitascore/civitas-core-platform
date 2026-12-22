@@ -168,8 +168,11 @@ variables:
   # overrides it with a CI/CD variable (Settings > CI/CD > Variables) to run them on its own runner.
   HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
   MAVEN_CENTRAL_MIRROR: "https://maven-central.storage-download.googleapis.com/maven2/"
+  # renovate: datasource=npm depName=@usebruno/cli
   BRUNO_CLI_VERSION: '4.3.0' # api-test-backend; was installed unpinned on every run
+  # renovate: datasource=pypi depName=check-jsonschema
   CHECK_JSONSCHEMA_VERSION: '0.38.2' # validate-schemas-model-forge
+  # renovate: datasource=npm depName=depcheck
   DEPCHECK_VERSION: '1.4.7' # lint-frontend
   # renovate: datasource=npm depName=corepack
   COREPACK_VERSION: '0.36.0' # install-frontend, lint-frontend, test-frontend, build-frontend; same version as ARG COREPACK_VERSION in portal-frontend/Dockerfile
@@ -182,6 +185,14 @@ variables:
   DS_ENFORCE_NEW_ANALYZER: 'true'
   DS_INCLUDE_DEV_DEPENDENCIES: 'false'
   DS_MAX_DEPTH: 3
+  # Runner of the heavy jobs (gitlab-advanced-sast, api-test-backend), which need about
+  # 4 cores and 16 GB. The default fits forks: GitLab's medium SaaS runner. This project
+  # overrides it with a CI/CD variable (group civitas-core) to run them on its own runners.
+  HEAVY_JOB_RUNNER_TAG: saas-linux-medium-amd64
+  # Resolve Maven Central through a mirror. All jobs on the self-hosted runners share one IP,
+  # and Maven Central answers with 429 Too Many Requests. Maven >= 3.9 appends MAVEN_ARGS to
+  # every mvn call; -gs is merged with the -s ci_settings.xml of the jobs (GitLab registry).
+  MAVEN_ARGS: "-gs $CI_PROJECT_DIR/.gitlab/ci/maven-global-settings.xml"
 
 # ============================================
 # Security & QA Jobs
@@ -197,6 +208,7 @@ secret_detection:
 # The analyzer uses all cores it finds (multi-core since analyzer 1.1.10), so it runs on the
 # runner for heavy jobs (HEAVY_JOB_RUNNER_TAG).
 gitlab-advanced-sast:
+  tags: [$HEAVY_JOB_RUNNER_TAG]
   stage: qa
   needs: []
   timeout: 1h

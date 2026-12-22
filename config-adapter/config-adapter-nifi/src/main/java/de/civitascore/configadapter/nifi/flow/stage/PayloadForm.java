@@ -25,7 +25,7 @@ public enum PayloadForm {
    * Raw JSON bytes shaped as the SensorThings envelope ({@code $.things}/{@code $.observations}).
    */
   STA_ENVELOPE,
-  /** NiFi records — the form UpdateRecord mappings and record-writing sinks operate on. */
+  /** NiFi records — the form mappings and record-writing sinks operate on. */
   RECORDS;
 
   /**

@@ -13,17 +13,8 @@ post {
 
 body:json {
   {
-    "description": "DSV for sql-release-rejects-empty-configuration",
-    "modelName": "ContractSqlReleaseEmpty",
-    "model": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "ContractSqlReleaseEmpty",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string" }
-      }
-    },
-    "styles": {}
+    "versionIncrement": "MAJOR",
+    "description": "DSV for sql-release-rejects-empty-configuration"
   }
 }
 
@@ -41,7 +32,7 @@ tests {
 
 docs {
   Sets up a fresh DataStructureVersion under the setup DataStructure so the
-  release-validation test in step 3 reaches the configuration-validation
+  release-validation test in step 5 reaches the configuration-validation
   branch of `DataSourceService.validateRelease`. Without a DSV, release
   would short-circuit with "Data structure version must be set before
   releasing" before the configuration check runs.

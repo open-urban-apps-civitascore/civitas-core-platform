@@ -33,6 +33,7 @@ export interface DatasetPermissions {
   canEditPipeline: boolean
   canCreatePipeline: boolean
   canDeletePipeline: boolean
+  canEditDataStorages: boolean
 }
 
 // Single source of truth for what may be done with a dataset and the apis and pipelines inside it.
@@ -70,6 +71,8 @@ export const useDatasetPermissions = (dataset: DatasetPermissionSubject | undefi
   const canCreatePipeline = canEditPipeline
   const canDeletePipeline = canUpdate && isDraft
 
+  const canEditDataStorages = canRead && canUpdate && isDraft
+
   return {
     isDraft,
     isReady,
@@ -83,6 +86,7 @@ export const useDatasetPermissions = (dataset: DatasetPermissionSubject | undefi
     canEditPipeline,
     canCreatePipeline,
     canDeletePipeline,
+    canEditDataStorages,
   }
 }
 

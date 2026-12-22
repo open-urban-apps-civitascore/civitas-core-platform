@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AdminUiApplicationTest {
 
     @Container
+    // renovate: datasource=docker
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:15");
 
     @DynamicPropertySource

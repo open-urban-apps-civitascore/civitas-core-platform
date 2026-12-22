@@ -127,7 +127,7 @@ docker compose version >/dev/null 2>&1 || { echo "ERROR: Docker Compose v2 is re
 [ -f "$APPS_DIR/docker-compose.yml" ] || { echo "ERROR: $APPS_DIR/docker-compose.yml not found."; exit 1; }
 
 # ---- Containerized Maven (copied from start-portal-dev.sh) -------------------
-# Builds inside maven:3.9-eclipse-temurin-25 against the shared .m2 volume, so the
+# Builds inside maven:3.10.2-eclipse-temurin-25 against the shared .m2 volume, so the
 # host needs no Java 25 and artifacts land in the same cache the dev stack uses.
 mvn_in_container() {
     local work_dir="$1"
@@ -151,7 +151,7 @@ mvn_in_container() {
         -v "$MVN_CACHE_VOLUME:${CP}var/maven/.m2" \
         -e "MAVEN_CONFIG=${CP}var/maven/.m2" \
         -w "${CP}project/$rel_path" \
-        maven:3.9-eclipse-temurin-25 \
+        maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7 \
         sh -c "
             chown -R $host_uid:$host_gid /var/maven/.m2 && \
             exec setpriv --reuid=$host_uid --regid=$host_gid --clear-groups \
@@ -167,7 +167,7 @@ rebuild_image_and_recreate() {
     local service="$1"
     local container="$2"
     echo "  Rebuilding image and recreating container ($service)..."
-    ( cd "$APPS_DIR" && docker compose build "$service" && docker compose up -d --force-recreate --no-deps "$service" )
+    ( cd "$APPS_DIR" && docker compose build "$service" && docker compose --env-file "$PROJECT_ROOT/dev-environment/trino/.env" --env-file "$PROJECT_ROOT/dev-environment/superset/.env" up -d --force-recreate --no-deps "$service" )
     wait_healthy "$container"
 }
 
@@ -224,7 +224,7 @@ if [ "$DO_BACKEND" = "true" ]; then
         # The backend build below asks for core-model-forge-*:$DEV_VERSION, and the skipped build
         # above is its only producer — no registry holds that coordinate. Fail here rather than in
         # the -q backend build, whose Maven resolution error carries no context.
-        if ! docker run --rm -v "$MVN_CACHE_VOLUME:${CP}var/maven/.m2" maven:3.9-eclipse-temurin-25 \
+        if ! docker run --rm -v "$MVN_CACHE_VOLUME:${CP}var/maven/.m2" maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7 \
             sh -c "test -d ${CP}var/maven/.m2/repository/de/civitascore/core-model-forge-spring-boot-starter/$DEV_VERSION"; then
             echo "ERROR: --skip-model-forge needs model-forge $DEV_VERSION in the Maven cache,"
             echo "       and it is not there. Run once without --skip-model-forge."

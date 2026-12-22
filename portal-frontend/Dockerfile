@@ -1,5 +1,5 @@
 # Use Node.js Alpine for small image size and security
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f AS deps
 WORKDIR /app
 # renovate: datasource=npm depName=corepack
 ARG COREPACK_VERSION=0.36.0
@@ -7,7 +7,7 @@ RUN npm install -g corepack@${COREPACK_VERSION} && corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --prod
 
-FROM node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+FROM node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000

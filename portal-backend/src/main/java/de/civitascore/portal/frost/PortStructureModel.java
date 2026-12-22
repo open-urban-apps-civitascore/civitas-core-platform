@@ -40,6 +40,14 @@ public final class PortStructureModel {
       return new Field("reference", Type.TEXT, required, true);
     }
 
+    /**
+     * A value that is a text, a number, an integer or a boolean. SensorThings leaves the type of a
+     * result open, and FROST stores the value with the JSON type it receives.
+     */
+    public static Field scalar(String name, boolean required) {
+      return new Field(name, Type.SCALAR, required, false);
+    }
+
     public static Field timestamp(String name) {
       return new Field(name, Type.TIMESTAMP, false, false);
     }
@@ -90,6 +98,11 @@ public final class PortStructureModel {
     TEXT,
     /** A text holding a point in time, which the editor offers as a date-time port. */
     TIMESTAMP,
+    /**
+     * One value that is a text, a number, an integer or a boolean: a JSON Schema {@code anyOf} of
+     * these types. The editor lets a source of each of these types fill it without a conversion.
+     */
+    SCALAR,
     /**
      * A GeoJSON point. A free JSON object has no type here: the editor offers no way to fill one,
      * and an object a user needs is modelled as a class of its own.

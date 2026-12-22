@@ -4,16 +4,12 @@
  * unit tests those components have on their own) and drives it with actual DOM clicks, so it
  * exercises the whole Validate -> selection-clear -> re-click path end to end.
  */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 
 import { useGetDataset } from '@/app/services/api/datasets/clientRequests'
-import {
-  useCreateDataSink,
-  useDeleteDataSink,
-  useGetDataSinks,
-  useUpdateDataSink,
-} from '@/app/services/api/datasets/datasinks/clientRequests'
+import { useGetDataSinks } from '@/app/services/api/datasets/datasinks/clientRequests'
 import { useCreateMapping, useDeleteMapping, useUpdateMapping } from '@/app/services/api/mappings/clientRequests'
 import {
   useCreatePipeline,
@@ -72,15 +68,8 @@ vi.mock('@/app/services/api/datasets/clientRequests', () => ({
   useGetDataset: vi.fn(),
 }))
 
-vi.mock('@/hooks/use-data-sink-removal-state', () => ({
-  useDataSinkRemovalState: () => ({ removalState: { dataSinks: [], layers: [], apis: [] }, isLoadingError: false }),
-}))
-
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
   useGetDataSinks: vi.fn(() => ({ data: undefined })),
-  useCreateDataSink: vi.fn(),
-  useDeleteDataSink: vi.fn(),
-  useUpdateDataSink: vi.fn(),
 }))
 
 vi.mock('@/app/services/api/mappings/clientRequests', () => ({
@@ -140,16 +129,20 @@ const Harness: React.FC<{ session?: PipelineSession }> = ({ session = makeSessio
   const sessionManager = usePipelineSession(session)
   sessionManagerRef.current = sessionManager
   return (
-    <React.StrictMode>
-      <PipelineEditorProviderComponent sessionManager={sessionManager}>
-        <ContextCapture />
-        <PipelineToolbar />
-        <PipelineCanvas />
-        <PipelineInspector />
-      </PipelineEditorProviderComponent>
-    </React.StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <React.StrictMode>
+        <PipelineEditorProviderComponent sessionManager={sessionManager}>
+          <ContextCapture />
+          <PipelineToolbar />
+          <PipelineCanvas />
+          <PipelineInspector />
+        </PipelineEditorProviderComponent>
+      </React.StrictMode>
+    </QueryClientProvider>
   )
 }
+
+const queryClient = new QueryClient()
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -179,21 +172,6 @@ beforeEach(() => {
     mutateAsync: vi.fn(),
     isPending: false,
   } as unknown as ReturnType<typeof useDeletePipeline>)
-  vi.mocked(useCreateDataSink).mockReturnValue({
-    mutate: vi.fn(),
-    mutateAsync: vi.fn(),
-    isPending: false,
-  } as unknown as ReturnType<typeof useCreateDataSink>)
-  vi.mocked(useDeleteDataSink).mockReturnValue({
-    mutate: vi.fn(),
-    mutateAsync: vi.fn(),
-    isPending: false,
-  } as unknown as ReturnType<typeof useDeleteDataSink>)
-  vi.mocked(useUpdateDataSink).mockReturnValue({
-    mutate: vi.fn(),
-    mutateAsync: vi.fn(),
-    isPending: false,
-  } as unknown as ReturnType<typeof useUpdateDataSink>)
   vi.mocked(useCreateMapping).mockReturnValue({
     mutate: vi.fn(),
     mutateAsync: vi.fn(),

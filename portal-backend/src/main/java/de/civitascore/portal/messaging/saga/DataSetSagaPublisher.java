@@ -1,16 +1,19 @@
 package de.civitascore.portal.messaging.saga;
 
+import de.civitascore.configadapter.model.dataset.Dashboard;
 import de.civitascore.configadapter.model.dataset.DataPipeline;
 import de.civitascore.configadapter.model.dataset.NgsiLdContextId;
 import de.civitascore.portal.configuration.PipelineClosureValidationProperties;
 import de.civitascore.portal.configuration.SagaProperties;
-import de.civitascore.portal.model.datasink.PostgisConfiguration;
 import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
+import de.civitascore.portal.model.embedded.PermissionName;
 import de.civitascore.portal.model.embedded.PipelineAction;
 import de.civitascore.portal.model.embedded.PipelineRuntimeState;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -20,12 +23,18 @@ import de.civitascore.portal.model.saga.LayerPayload;
 import de.civitascore.portal.model.saga.NamedApiPayload;
 import de.civitascore.portal.model.saga.StylePayload;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.AssignmentRepository;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.service.DashboardModelStore;
+import de.civitascore.portal.service.DataSetStaticNames;
+import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.NgsiLdContextService;
 import de.civitascore.portal.util.InvalidInputException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +45,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import org.owasp.encoder.Encode;
@@ -56,31 +66,55 @@ import tools.jackson.databind.ObjectMapper;
 public class DataSetSagaPublisher {
 
   private static final Set<String> DATA_STRUCTURE_TYPES = Set.of("element", "datastructure");
+
+  /** CORE groups holding this permission edit the dataset's dashboards in the engine. */
+  private static final String DASHBOARD_EDIT_PERMISSION =
+      PermissionName.DATASET_DASHBOARD_UPDATE.name();
+
+  /** CORE groups holding this permission view the dataset's published dashboards. */
+  private static final String DASHBOARD_VIEW_PERMISSION =
+      PermissionName.DATASET_DASHBOARD_READ.name();
+
   private static final Set<String> EXPANDED_TYPES = Set.of("datasource", "datasink", "mapping");
 
   private final KafkaTemplate<String, String> eventKafkaTemplate;
   private final ObjectMapper objectMapper;
   private final SagaProperties sagaProperties;
   private final DataSinkRepository dataSinkRepository;
+  private final DashboardRepository dashboardRepository;
+  private final AssignmentRepository assignmentRepository;
   private final ModelRegistryGateway modelRegistryGateway;
+  private final DashboardModelStore dashboardModelStore;
   private final PipelineClosureValidationProperties closureProperties;
   private final NgsiLdContextService ngsiLdContextService;
+  private final DataSetStaticNames dataSetStaticNames;
+  private final DataSinkDefinitions dataSinkDefinitions;
 
   public DataSetSagaPublisher(
       KafkaTemplate<String, String> eventKafkaTemplate,
       ObjectMapper objectMapper,
       SagaProperties sagaProperties,
       DataSinkRepository dataSinkRepository,
+      DashboardRepository dashboardRepository,
+      AssignmentRepository assignmentRepository,
       ModelRegistryGateway modelRegistryGateway,
+      DashboardModelStore dashboardModelStore,
       PipelineClosureValidationProperties closureProperties,
-      NgsiLdContextService ngsiLdContextService) {
+      NgsiLdContextService ngsiLdContextService,
+      DataSetStaticNames dataSetStaticNames,
+      DataSinkDefinitions dataSinkDefinitions) {
     this.eventKafkaTemplate = eventKafkaTemplate;
     this.objectMapper = objectMapper;
     this.sagaProperties = sagaProperties;
     this.dataSinkRepository = dataSinkRepository;
+    this.dashboardRepository = dashboardRepository;
+    this.assignmentRepository = assignmentRepository;
     this.modelRegistryGateway = modelRegistryGateway;
+    this.dashboardModelStore = dashboardModelStore;
     this.closureProperties = closureProperties;
     this.ngsiLdContextService = ngsiLdContextService;
+    this.dataSetStaticNames = dataSetStaticNames;
+    this.dataSinkDefinitions = dataSinkDefinitions;
   }
 
   /**
@@ -97,10 +131,13 @@ public class DataSetSagaPublisher {
    */
   public void publishCreateRequested(DataSet dataset) {
     verifyLayerStyleReferences(dataset);
+    List<String> editorGroupIds = groupIdsWithPermission(dataset, DASHBOARD_EDIT_PERMISSION);
+    List<Dashboard> dashboards = buildDashboards(dataset, editorGroupIds);
     var trigger =
         SagaTrigger.DatasetCreate.of(
             dataset.getId().toString(),
             dataset.getName(),
+            staticName(dataset),
             dataset.getDescription(),
             dataset.getProjectId(),
             buildDatasinks(dataset, true, DataSinkState.ACTIVE),
@@ -109,7 +146,11 @@ public class DataSetSagaPublisher {
             buildStyles(dataset),
             buildPipelines(dataset.getPipelines(), PipelineAction.ADD),
             buildNamedApis(dataset),
-            buildArtifacts(dataset.getPipelines()),
+            dashboards,
+            deletedDashboardIds(dataset),
+            editorGroupIds,
+            datasetCreatorGroupIds(),
+            buildArtifacts(dataset.getPipelines(), dashboards),
             dataset.getReleasedNgsiLdSlug());
     sendTrigger(trigger);
   }
@@ -125,10 +166,13 @@ public class DataSetSagaPublisher {
    */
   public void publishUpdateRequested(DataSet dataset, Set<Pipeline> previousPipelines) {
     verifyLayerStyleReferences(dataset);
+    List<String> editorGroupIds = groupIdsWithPermission(dataset, DASHBOARD_EDIT_PERMISSION);
+    List<Dashboard> dashboards = buildDashboards(dataset, editorGroupIds);
     var trigger =
         SagaTrigger.DatasetUpdate.of(
             dataset.getId().toString(),
             dataset.getName(),
+            staticName(dataset),
             dataset.getDescription(),
             dataset.getProjectId(),
             buildRouteIds(dataset),
@@ -139,14 +183,53 @@ public class DataSetSagaPublisher {
             buildStyles(dataset),
             buildPipelineDiff(previousPipelines, dataset.getPipelines()),
             buildNamedApis(dataset),
-            buildArtifacts(withoutStopped(dataset.getPipelines())));
+            dashboards,
+            deletedDashboardIds(dataset),
+            editorGroupIds,
+            datasetCreatorGroupIds(),
+            buildArtifacts(withoutStopped(dataset.getPipelines()), dashboards));
     sendTrigger(trigger);
+  }
+
+  /**
+   * Publishes a {@code DATASET_DASHBOARD_SYNC} saga trigger. It brings the dashboards, the deleted
+   * dashboards and the dashboard rights of an AVAILABLE dataset to the dashboard service, without
+   * an update of FROST, APISIX, GeoServer or the pipelines.
+   */
+  public void publishDashboardSyncRequested(DataSet dataset) {
+    List<String> editorGroupIds = groupIdsWithPermission(dataset, DASHBOARD_EDIT_PERMISSION);
+    List<Dashboard> dashboards = buildDashboards(dataset, editorGroupIds);
+    var trigger =
+        SagaTrigger.DatasetDashboardSync.of(
+            dataset.getId().toString(),
+            dataset.getName(),
+            staticName(dataset),
+            dataset.getProjectId(),
+            buildDatasinks(dataset, false, DataSinkState.ACTIVE),
+            dashboards,
+            deletedDashboardIds(dataset),
+            editorGroupIds,
+            datasetCreatorGroupIds(),
+            buildArtifacts(List.of(), dashboards));
+    sendTrigger(trigger);
+  }
+
+  /**
+   * Publishes a {@code DATASET_DASHBOARD_CLEANUP} saga trigger for a deleted dataset. The saga
+   * deletes the dashboard-service datasets stamped with the dataset id and the given dashboards.
+   */
+  public void publishDashboardCleanupRequested(
+      UUID sagaId, UUID datasetId, List<String> externalDashboardIds) {
+    sendTrigger(
+        SagaTrigger.DatasetDashboardCleanup.of(
+            sagaId.toString(), datasetId.toString(), externalDashboardIds));
   }
 
   /**
    * Publishes a {@code DATASET_UNRELEASE} saga trigger. Carries only the route/pipeline fields the
    * teardown needs — {@code projectId}/{@code frostBaseUrl}/{@code datasinks} are deliberately
-   * omitted because the data-holding sink is kept.
+   * omitted because the data-holding sink is kept. It also carries the external ids of the
+   * dashboards, so the saga withdraws their publication in the dashboard service.
    */
   public void publishUnreleaseRequested(DataSet dataset) {
     var trigger =
@@ -155,8 +238,27 @@ public class DataSetSagaPublisher {
             buildRouteIds(dataset),
             dataset.getServiceId(),
             dataset.getPipelineIds(),
-            buildNamedApis(dataset));
+            buildNamedApis(dataset),
+            externalDashboardIds(dataset));
     sendTrigger(trigger);
+  }
+
+  /**
+   * The static name of the dataset: the name of its readable SQL schema. CORE generates it once,
+   * when the dataset is created, and stores it on the dataset and in its Model Forge manifest. It
+   * then stays the same: a renamed dataset keeps its PostGIS views, its FROST schema and the
+   * dashboard-service datasets on them. A dataset from before the static name gets it at the start
+   * of the backend ({@code DataSetStaticNameBackfill}) or here, with its next saga.
+   */
+  String staticName(DataSet dataset) {
+    if (dataset.getStaticName() != null && !dataset.getStaticName().isBlank()) {
+      return dataset.getStaticName();
+    }
+    String stored =
+        dataSetStaticNames.assign(
+            dataset.getId(), dataset.getName(), dataset.getManifestLogicalUrn());
+    dataset.setStaticName(stored);
+    return stored;
   }
 
   /** Publishes a {@code DATASET_DELETE} saga trigger. */
@@ -164,6 +266,7 @@ public class DataSetSagaPublisher {
     var trigger =
         SagaTrigger.DatasetDelete.of(
             dataset.getId().toString(),
+            staticName(dataset),
             dataset.getProjectId(),
             dataset.getFrostBaseUrl(),
             buildRouteIds(dataset),
@@ -176,8 +279,46 @@ public class DataSetSagaPublisher {
             // No @context: the delete removes the Dataset's folder in the context backend as a
             // whole, so it needs no document.
             buildDatasinks(dataset, false, DataSinkState.ACTIVE, DataSinkState.PENDING_UNPROVISION),
-            buildNamedApis(dataset));
+            buildNamedApis(dataset),
+            externalDashboardIds(dataset));
     sendTrigger(trigger);
+  }
+
+  /**
+   * Ids of all dashboards of the dataset in the dashboard service, including the ones deleted in
+   * CORE but not yet removed there. See {@link #dashboardServiceRef(String, UUID)}.
+   */
+  public List<String> externalDashboardIds(DataSet dataset) {
+    return Stream.concat(
+            dashboardRepository.findByDataSetId(dataset.getId()).stream()
+                .map(entity -> dashboardServiceRef(entity.getExternalDashboardId(), entity.getId()))
+                .filter(Objects::nonNull),
+            deletedDashboardIds(dataset).stream())
+        .distinct()
+        .toList();
+  }
+
+  /**
+   * The id that finds a dashboard in the dashboard service: its external id, or the CORE dashboard
+   * id when CORE has no external id. The dashboard service uses the CORE dashboard id as the UUID
+   * of the dashboard, so it also finds a dashboard that a failed saga created before CORE got its
+   * external id.
+   */
+  public static String dashboardServiceRef(String externalDashboardId, UUID dashboardId) {
+    if (externalDashboardId != null && !externalDashboardId.isBlank()) {
+      return externalDashboardId;
+    }
+    return dashboardId == null ? null : dashboardId.toString();
+  }
+
+  /**
+   * Dashboard-service ids of dashboards deleted in CORE that the dashboard service still has, see
+   * {@link DataSet#getDeletedDashboardIds()}.
+   */
+  private static List<String> deletedDashboardIds(DataSet dataset) {
+    return dataset.getDeletedDashboardIds() == null
+        ? List.of()
+        : List.copyOf(dataset.getDeletedDashboardIds());
   }
 
   /**
@@ -200,56 +341,140 @@ public class DataSetSagaPublisher {
   }
 
   /**
-   * The datasinks of the dataset in the given states, regardless of pipeline attachment.
+   * The Data storages of the dataset in the given states, as the config-adapter reads them: one
+   * entry per POSTGIS table, one FROST entry, and one NGSI_LD entry per entity type of the storage,
+   * each keyed by the storage's configuration URN. With PENDING_UNPROVISION, the storages and
+   * tables that wait for their removal are listed as well, without an id.
    *
-   * @param withContext whether each {@code NGSI_LD} sink carries its JSON-LD {@code @context}
+   * @param withContext whether each {@code NGSI_LD} entry carries its JSON-LD {@code @context}
    *     document (C13): true for the triggers that provision the Dataset
    */
   private List<DataSinkPayload> buildDatasinks(
       DataSet dataset, boolean withContext, DataSinkState... states) {
     Set<DataSinkState> wanted = Set.of(states);
-    return dataSinkRepository.findByDataSetId(dataset.getId()).stream()
-        .filter(sink -> wanted.contains(sink.getState()))
-        .map(sink -> toDataSinkPayload(sink, withContext))
-        .toList();
+    List<DataSinkPayload> payloads = new ArrayList<>();
+    for (DataSink sink : dataSinkRepository.findByDataSetId(dataset.getId())) {
+      if (!wanted.contains(sink.getState())) {
+        continue;
+      }
+      if (wanted.contains(DataSinkState.PENDING_UNPROVISION)) {
+        payloads.addAll(pendingEntriesOf(sink));
+      }
+      if (!sink.isActive()) {
+        continue;
+      }
+      switch (sink.getDataSinkType()) {
+        case POSTGIS -> payloads.addAll(tablesOf(sink));
+        case FROST ->
+            payloads.add(
+                new DataSinkPayload(
+                    sink.getConfigurationUrn(),
+                    sink.getDataSinkType().name(),
+                    configurationOf(sink),
+                    null,
+                    null));
+        case NGSI_LD -> payloads.addAll(entityTypesOf(sink, withContext));
+      }
+    }
+    return payloads;
   }
 
   /** Returns {@code null} when nothing is pending, so the JSON field is omitted. */
   private List<DataSinkPayload> buildPendingUnprovisionDatasinks(DataSet dataset) {
-    List<DataSinkPayload> pending =
-        buildDatasinks(dataset, false, DataSinkState.PENDING_UNPROVISION);
+    List<DataSinkPayload> pending = new ArrayList<>();
+    for (DataSink sink : dataSinkRepository.findByDataSetId(dataset.getId())) {
+      pending.addAll(pendingEntriesOf(sink));
+    }
     return pending.isEmpty() ? null : pending;
   }
 
-  private DataSinkPayload toDataSinkPayload(DataSink sink, boolean withContext) {
-    if (!sink.isActive()) {
-      return toPendingUnprovisionPayload(sink);
-    }
-    Map<String, Object> configuration =
-        fetchConfiguration(sink.getConfigurationUrn(), "DataSink", sink.getId());
-    // Keyed by the DataSink's configuration CORE URN, the same URN the pipelines' dataSinkIds list.
-    return new DataSinkPayload(
-        sink.getConfigurationUrn(),
-        sink.getDataSinkType() != null ? sink.getDataSinkType().name() : null,
-        configuration,
-        resolveDataStructure(sink, configuration),
-        withContext ? resolveContext(sink, configuration) : null);
+  private Map<String, Object> configurationOf(DataSink sink) {
+    return fetchConfiguration(sink.getConfigurationUrn(), "DataSink", sink.getId());
+  }
+
+  private List<DataSinkPayload> tablesOf(DataSink sink) {
+    Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
+    return sink.getTables().stream()
+        .filter(DataSinkTable::isActive)
+        .sorted(Comparator.comparing(DataSinkTable::getName))
+        .map(table -> {
+          String element = elements.get(table.getId());
+          if (element == null) {
+            throw new InvalidInputException(
+                "DataSinkTable",
+                table.getId(),
+                "Table " + table.getName() + " is missing from its Data storage definition");
+          }
+          return new DataSinkPayload(
+              sink.getConfigurationUrn(),
+              DataSinkType.POSTGIS.name(),
+              Map.of("connectionType", "postgis", "tableName", table.getName(), "element", element),
+              fetchInlinedSchema(element, "DataSinkTable", "element"),
+              null);
+        })
+        .toList();
   }
 
   /**
-   * The JSON-LD {@code @context} document of an {@code NGSI_LD} sink's entity type, ID {@code
-   * <configuration.element>:<configuration.entityType>}, from the same builder that the named API
-   * links point to (D12). {@code null} for every other sink type. Throws {@link
-   * InvalidInputException} when the document cannot be built (invalid ID, Data structure version
-   * not AVAILABLE, no model), so that the publish fails and no NGSI_LD sink ships without its
-   * context.
+   * What of the storage waits for its removal: the pending tables of a POSTGIS storage, or a
+   * pending FROST or NGSI_LD storage as one entry, whose teardown removes all its data.
+   */
+  private static List<DataSinkPayload> pendingEntriesOf(DataSink sink) {
+    String type = sink.getDataSinkType().name();
+    return switch (sink.getDataSinkType()) {
+      case POSTGIS ->
+          sink.getTables().stream()
+              .filter(table -> !table.isActive() || !sink.isActive())
+              .sorted(Comparator.comparing(DataSinkTable::getName))
+              .map(table ->
+                  new DataSinkPayload(null, type, Map.of("tableName", table.getName()), null, null))
+              .toList();
+      case FROST, NGSI_LD ->
+          sink.isActive() ? List.of() : List.of(new DataSinkPayload(null, type, null, null, null));
+    };
+  }
+
+  /** One entry per entity type of the storage, with the Data structure version of that type. */
+  private List<DataSinkPayload> entityTypesOf(DataSink sink, boolean withContext) {
+    Map<UUID, String> elements = dataSinkDefinitions.elementsById(sink);
+    return sink.getEntityTypes().stream()
+        .sorted(Comparator.comparing(DataSinkEntityType::getEntityType))
+        .map(type -> {
+          String element = elements.get(type.getId());
+          if (element == null) {
+            throw new InvalidInputException(
+                "DataSinkEntityType",
+                type.getId(),
+                "Entity type "
+                    + type.getEntityType()
+                    + " is missing from its Data storage definition");
+          }
+          Map<String, Object> configuration =
+              Map.of(
+                  "connectionType",
+                  "ngsi_ld",
+                  "element",
+                  element,
+                  "entityType",
+                  type.getEntityType());
+          return new DataSinkPayload(
+              sink.getConfigurationUrn(),
+              DataSinkType.NGSI_LD.name(),
+              configuration,
+              fetchInlinedSchema(element, "DataSink", "element"),
+              withContext ? resolveContext(sink, configuration) : null);
+        })
+        .toList();
+  }
+
+  /**
+   * The JSON-LD {@code @context} document of an {@code NGSI_LD} entity type, from the builder that
+   * also serves the named API links. Throws {@link InvalidInputException} when the document cannot
+   * be built, so no entity type ships without its context.
    */
   private Map<String, Object> resolveContext(DataSink sink, Map<String, Object> sinkConfig) {
-    if (sink.getDataSinkType() != DataSinkType.NGSI_LD) {
-      return null;
-    }
-    Object element = sinkConfig != null ? sinkConfig.get("element") : null;
-    Object entityType = sinkConfig != null ? sinkConfig.get("entityType") : null;
+    Object element = sinkConfig.get("element");
+    Object entityType = sinkConfig.get("entityType");
     String contextId;
     try {
       contextId =
@@ -260,7 +485,7 @@ public class DataSetSagaPublisher {
       throw new InvalidInputException(
           "DataSink",
           sink.getId(),
-          "NGSI_LD sink has no valid element URN and entity type for its JSON-LD @context");
+          "NGSI_LD entity type has no valid element URN and name for its JSON-LD @context");
     }
     return ngsiLdContextService
         .context(contextId)
@@ -271,16 +496,6 @@ public class DataSetSagaPublisher {
                 "No JSON-LD @context for "
                     + contextId
                     + ": the Data structure version is not AVAILABLE or has no model"));
-  }
-
-  private static DataSinkPayload toPendingUnprovisionPayload(DataSink sink) {
-    String tableName = sink.getUnprovisionTableName();
-    return new DataSinkPayload(
-        null,
-        sink.getDataSinkType().name(),
-        tableName != null ? Map.of("tableName", tableName) : null,
-        null,
-        null);
   }
 
   /**
@@ -376,46 +591,9 @@ public class DataSetSagaPublisher {
     }
   }
 
-  /**
-   * Resolves the PostGIS table name for a layer attached to a POSTGIS sink. Returns {@code null}
-   * for layers on non-POSTGIS sinks; the adapter then falls back to the sole POSTGIS table on the
-   * dataset or to the layer name.
-   */
-  private String resolveNativeName(Layer layer) {
-    DataSink sink = layer.getDataSink();
-    if (sink == null || sink.getDataSinkType() != DataSinkType.POSTGIS) {
-      return null;
-    }
-    Map<String, Object> configuration =
-        fetchConfiguration(sink.getConfigurationUrn(), "DataSink", sink.getId());
-    if (configuration == null) {
-      return null;
-    }
-    return objectMapper.convertValue(configuration, PostgisConfiguration.class).getTableName();
-  }
-
-  /**
-   * Resolves the sink's referenced data-structure model (JSON Schema) from the Model Forge registry
-   * directly via the configuration's {@code element} CORE URN. The inlined view (every CORE-URN
-   * {@code $ref} inlined, {@code x-ui-styles} stripped) keeps the CloudEvent contract a pure schema
-   * document — the config-adapter keeps reading {@code x-core-primaryKey} from {@code
-   * datasinks[].dataStructure} unchanged. {@code null} when no element is referenced (e.g. FROST
-   * passthrough); throws {@link InvalidInputException} if the referenced element is missing or
-   * carries no model, failing the publish. The URN is already validated at sink save time.
-   */
-  private Map<String, Object> resolveDataStructure(DataSink sink, Map<String, Object> sinkConfig) {
-    if (sinkConfig == null) {
-      return null;
-    }
-    String element = elementOf(sinkConfig);
-    if (element == null) {
-      return null; // e.g. FROST passthrough sink — no referenced element
-    }
-    return fetchInlinedSchema(element, "DataSink", "configuration.element");
-  }
-
-  private String elementOf(Map<String, Object> sinkConfig) {
-    return objectMapper.convertValue(sinkConfig, PostgisConfiguration.class).getElement();
+  /** The table the layer shows; GeoServer publishes it under this native name. */
+  private static String resolveNativeName(Layer layer) {
+    return layer.getTable().getName();
   }
 
   private Map<String, Object> fetchInlinedSchema(
@@ -432,9 +610,10 @@ public class DataSetSagaPublisher {
 
   /**
    * The {@code artifacts} of a CREATE or UPDATE trigger: every artifact the given Pipelines
-   * reference, keyed by the URN that Model Forge's dependency graph reports for it and sorted for a
-   * deterministic payload. A Data structure is its inlined view, every other artifact its stored
-   * document.
+   * reference plus each Dataset Dashboard model, keyed by its CORE URN. Pipeline artifacts use the
+   * URNs reported by Model Forge's dependency graph; dashboard artifacts use their model pins. The
+   * map is sorted for a deterministic payload. A Data structure is its inlined view, every other
+   * artifact its stored document.
    *
    * <p>The config-adapter is callback-free, so it resolves every Pipeline node from this map. The
    * host learns the references from the dependency graph and never interprets Pipeline or Mapping
@@ -452,8 +631,21 @@ public class DataSetSagaPublisher {
    *     artifact type the payload does not carry, or more than {@code
    *     dataset.closure-validation.max-depth} hops, so that an incomplete map is never published
    */
-  private Map<String, Map<String, Object>> buildArtifacts(Collection<Pipeline> pipelines) {
+  private Map<String, Map<String, Object>> buildArtifacts(
+      Collection<Pipeline> pipelines, List<Dashboard> dashboards) {
     Map<String, Map<String, Object>> artifacts = new TreeMap<>();
+    for (Dashboard dashboard : dashboards) {
+      Map<String, Object> model =
+          modelRegistryGateway
+              .fetchPayload(dashboard.modelUrn())
+              .map(ModelRegistryGateway.RegistryDocument::content)
+              .orElseThrow(() ->
+                  new InvalidInputException(
+                      "Dashboard",
+                      UUID.fromString(dashboard.id()),
+                      "Dashboard model was not found in Model Forge"));
+      artifacts.put(dashboard.modelUrn(), model);
+    }
     for (Pipeline pipeline : pipelines) {
       if (pipeline.getModelUrn() != null) {
         collectArtifacts(pipeline, artifacts);
@@ -574,6 +766,46 @@ public class DataSetSagaPublisher {
                 api.isWritesEnabled(),
                 api.getNotificationAllowlist()))
         .toList();
+  }
+
+  /**
+   * Dashboards are provisioned with the dataset, so their dashboard-service datasets already exist.
+   * The access lists depend only on the dataset, so the editors are passed in and the viewers are
+   * read once for all dashboards.
+   */
+  private List<Dashboard> buildDashboards(DataSet dataset, List<String> editorGroupIds) {
+    var dashboards = dashboardRepository.findByDataSetId(dataset.getId());
+    if (dashboards.isEmpty()) {
+      return List.of();
+    }
+    List<String> viewerGroupIds = groupIdsWithPermission(dataset, DASHBOARD_VIEW_PERMISSION);
+    return dashboards.stream()
+        .map(d -> toDashboardModel(dataset, d, editorGroupIds, viewerGroupIds))
+        .toList();
+  }
+
+  /** Ensures each engine binding points to a model stored in the DataSet manifest. */
+  private Dashboard toDashboardModel(
+      DataSet dataset,
+      de.civitascore.portal.model.entity.Dashboard entity,
+      List<String> editorGroupIds,
+      List<String> viewerGroupIds) {
+    String manifestUrn = dataset.getManifestLogicalUrn();
+    if (manifestUrn == null || manifestUrn.isBlank()) {
+      throw new InvalidInputException(
+          "Dashboard", entity.getId(), "DataSet has no Model Forge manifest to hold dashboards");
+    }
+    if (entity.getModelUrn() == null || entity.getModelUrn().isBlank()) {
+      // A dashboard from before the Model Forge link has no model yet; it gets one on first use.
+      dashboardModelStore.store(dataset, entity);
+    }
+    return new Dashboard(
+        entity.getId().toString(),
+        entity.getModelUrn(),
+        entity.getExternalDashboardId(),
+        editorGroupIds,
+        viewerGroupIds,
+        Boolean.TRUE.equals(dataset.getOpenDataAccess()));
   }
 
   /**
@@ -761,6 +993,28 @@ public class DataSetSagaPublisher {
           e);
       throw new IllegalStateException("Failed to serialize saga trigger", e);
     }
+  }
+
+  /**
+   * Every CORE group that edits dashboards of any dataset. The engine's dataset-creator role is not
+   * scoped to one dataset, so it is reconciled against this global set: a group that no longer
+   * holds the permission anywhere loses the role at the next sync.
+   */
+  private List<String> datasetCreatorGroupIds() {
+    return assignmentRepository.findGroupIdsWithPermission(DASHBOARD_EDIT_PERMISSION).stream()
+        .map(UUID::toString)
+        .sorted()
+        .toList();
+  }
+
+  private List<String> groupIdsWithPermission(DataSet dataset, String permission) {
+    UUID poolId = dataset.getDataPool() == null ? null : dataset.getDataPool().getId();
+    return assignmentRepository
+        .findGroupIdsWithDatasetPermission(permission, dataset.getId(), poolId)
+        .stream()
+        .map(UUID::toString)
+        .sorted()
+        .toList();
   }
 
   private static boolean isCausedByRecordTooLarge(Throwable failure) {

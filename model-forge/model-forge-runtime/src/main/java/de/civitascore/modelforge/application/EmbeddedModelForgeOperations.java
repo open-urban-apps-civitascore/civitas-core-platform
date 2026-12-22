@@ -9,6 +9,7 @@ import de.civitascore.modelforge.contract.ArtifactSummary;
 import de.civitascore.modelforge.contract.ArtifactKind;
 import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
+import de.civitascore.modelforge.contract.CopyIntoDataStructureCommand;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
@@ -79,8 +80,9 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     private final XRepositoryService xRepositoryService;
     private final UrnService urns;
     private final ForeignReferenceResolver foreignReferenceResolver;
-    private final VersionLineDeletion versionLineDeletion;
+    private final VersionDeletion versionDeletion;
     private final PartReferences partReferences;
+    private final LibraryReassembly libraryReassembly;
 
     public EmbeddedModelForgeOperations(
         SchemaImportService schemaImportService,
@@ -109,8 +111,9 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         this.xRepositoryService = xRepositoryService;
         this.urns = urns;
         this.foreignReferenceResolver = new ForeignReferenceResolver(registry, urns);
-        this.versionLineDeletion = new VersionLineDeletion(registry, dependencyGraph, elementCommandService);
+        this.versionDeletion = new VersionDeletion(registry, dependencyGraph, elementCommandService);
         this.partReferences = new PartReferences(registry, dependencyGraph);
+        this.libraryReassembly = new LibraryReassembly(registry, urns);
     }
 
     @Override
@@ -120,7 +123,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             : underHostId(command.schema(), command.dataStructureId());
         var response = schemaImportService.importSchema(new SchemaImportRequest(
             schema, command.version(), command.preserveVersion(), command.bump(),
-            command.bumpFromVersion(), command.overwriteVersion()));
+            command.bumpFromVersion(), command.overwriteVersion(), command.dataStructureId() != null, false));
         return toImportResult(response, "Schema import validation failed");
     }
 
@@ -140,14 +143,22 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         String urn = SchemaImportService.isDefsLibrary(object) ? urns.dataStructure(id) : urns.element(id);
         copy.put("$id", UrnParser.logicalUrn(urn));
         if (copy.get("$defs") instanceof ObjectNode defs) {
-            dropEmbeddedCopies(defs);
-            defs.properties().forEach(member -> {
-                if (member.getValue() instanceof ObjectNode def) {
-                    def.remove("$id");
-                }
-            });
+            detachMembers(defs);
         }
         return copy;
+    }
+
+    /**
+     * Drops the {@code $id} of every member and the members that are embedded copies, so the import
+     * derives every member's URN from the document's own {@code $id}.
+     */
+    static void detachMembers(ObjectNode defs) {
+        dropEmbeddedCopies(defs);
+        defs.properties().forEach(member -> {
+            if (member.getValue() instanceof ObjectNode def) {
+                def.remove("$id");
+            }
+        });
     }
 
     /**
@@ -226,6 +237,26 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     public Optional<ArtifactView> getArtifact(ArtifactId artifactId) {
         return elementQueryService.rawJsonSchema(artifactId.value())
             .map(content -> new ArtifactView(artifactId, content));
+    }
+
+    /** Reads all contents with one registry query, see {@link ArtifactRegistry#fetchAll}. */
+    @Override
+    public Map<ArtifactId, ArtifactView> getArtifacts(Collection<ArtifactId> artifactIds) {
+        if (artifactIds == null || artifactIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, JsonNode> contents = registry.fetchAll(artifactIds.stream()
+            .filter(Objects::nonNull)
+            .map(ArtifactId::value)
+            .toList());
+        Map<ArtifactId, ArtifactView> views = new LinkedHashMap<>();
+        for (ArtifactId artifactId : artifactIds) {
+            JsonNode content = artifactId == null ? null : contents.get(artifactId.value());
+            if (content != null) {
+                views.put(artifactId, new ArtifactView(artifactId, content));
+            }
+        }
+        return views;
     }
 
     @Override
@@ -523,7 +554,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     public ArtifactWriteResult saveArtifact(SaveArtifactCommand command) {
         var bump = command.versionBump() == null ? VersionBump.PATCH : command.versionBump();
         return write(command.artifactId().value(), command.kind(), command.content(), command.dataSet(),
-            new VersionAssignment.Bump(bump, command.bumpFromVersion()));
+            new VersionAssignment.Bump(bump, command.bumpFromVersion(), command.alwaysAddsVersion()));
     }
 
     @Override
@@ -617,6 +648,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case PIPELINE -> registerWritten(registry.storePipeline(urn, content, assignment), urn);
             case DATA_SOURCE -> registerWritten(registry.storeDataSource(urn, content, assignment), urn);
             case DATA_SINK -> registerWritten(registry.storeDataSink(urn, content, assignment), urn);
+            case DASHBOARD -> registerWritten(registry.storeDashboard(urn, content, assignment), urn);
             case DATA_SET -> registerWritten(registry.storeDataSet(urn, content, assignment), urn);
         };
         // Defensive fallback (a registry double may return nothing): the honest unversioned
@@ -663,6 +695,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case "mapping" -> ArtifactKind.MAPPING;
             case "datasource" -> ArtifactKind.DATA_SOURCE;
             case "datasink" -> ArtifactKind.DATA_SINK;
+            case "dashboard" -> ArtifactKind.DASHBOARD;
             case "datastructure" -> ArtifactKind.DATA_STRUCTURE;
             default -> null;
         };
@@ -676,6 +709,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case DATA_SINK -> "dataSinkRefs";
             case MAPPING -> "mappingRefs";
             case DATA_STRUCTURE -> "datastructureRefs";
+            case DASHBOARD -> "dashboardRefs";
             case DATA_SET, ELEMENT -> null;
         };
     }
@@ -722,7 +756,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
                 }
             }
             if (!present) {
-                requireOwnMapping(dataSetUrn, entry.getValue(), memberLogical);
+                requireOwnSingleDataSetMembership(dataSetUrn, entry.getValue(), memberLogical);
                 refs.add(memberLogical);
                 changed = true;
             }
@@ -734,12 +768,13 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     }
 
     /**
-     * A Mapping belongs to one Data Set — membership is the only condition that lets a caller read
-     * one, so a second link would grant that read. A Mapping that does not exist is refused in the
-     * same words, or the difference would tell a caller which URNs are taken.
+     * A Mapping or a Dashboard belongs to one Data Set — membership is the only condition that lets
+     * a caller read one, so a second link would grant that read. One that does not exist is refused
+     * in the same words, or the difference would tell a caller which URNs are taken.
      */
-    private void requireOwnMapping(String dataSetUrn, ArtifactKind kind, String memberLogical) {
-        if (kind != ArtifactKind.MAPPING) {
+    private void requireOwnSingleDataSetMembership(
+            String dataSetUrn, ArtifactKind kind, String memberLogical) {
+        if (kind != ArtifactKind.MAPPING && kind != ArtifactKind.DASHBOARD) {
             return;
         }
         String own = UrnParser.logicalUrn(dataSetUrn);
@@ -748,7 +783,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
                 .allMatch(holder -> own.equals(UrnParser.logicalUrn(holder)));
         if (!ours) {
             throw new ValidationFailedException(
-                "Mapping " + memberLogical + " is not a Mapping of this Data Set", List.of());
+                kind + " " + memberLogical + " is not owned by this Data Set", List.of());
         }
     }
 
@@ -796,7 +831,8 @@ public class EmbeddedModelForgeOperations implements ModelForge {
         UrnParser.requireNoControlChars(urn);
         String logical = UrnParser.logicalUrn(urn);
         String requestedVersion = UrnParser.isLatest(urn) ? null : UrnParser.versionFromUrn(urn);
-        List<String> copies = registry.inTransaction(() -> copyWithGrouping(logical, requestedVersion));
+        List<String> copies = registry.inTransaction(() -> copyWithGrouping(
+            logical, requestedVersion, command.bump(), command.bumpFromVersion()));
         registry.afterCommit(() -> copies.forEach(dependencyGraph::registerFromRegistry));
         var pin = new ArtifactId(copies.getFirst());
         return new ArtifactWriteResult(pin, dependenciesOf(pin));
@@ -805,28 +841,52 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     /**
      * Copies the requested version of the artifact and, for an Element, the grouping version with
      * the same number when that version holds the Element as a member. Returns the Pin of the
-     * copied artifact first, then the Pin of the grouping copy if there is one.
+     * copied artifact first, then the Pin of the grouping copy if there is one. The pair shares one
+     * number, so it is copied only as a major.
      */
-    private List<String> copyWithGrouping(String logical, String requestedVersion) {
+    private List<String> copyWithGrouping(String logical, String requestedVersion, VersionBump bump,
+                                          String bumpFromVersion) {
         registry.lockForWrite(logical);
         String current = registry.resolveReference(logical).map(UrnParser::versionFromUrn)
             .orElseThrow(() -> new IllegalArgumentException("No version of " + logical + " to copy"));
         String sourceVersion = requestedVersion != null ? requestedVersion : current;
         String source = UrnParser.withVersion(logical, sourceVersion);
         if (!typeSegmentFor(ArtifactKind.ELEMENT).equals(UrnParser.artifactTypeFromUrn(logical))) {
-            return List.of(registry.copyVersion(source, null, Map.of()));
+            return List.of(registry.copyVersion(source, bump, bumpFromVersion, null, Map.of()));
         }
         String grouping = SchemaImportService.groupingUrnOf(urns, logical);
         // Imports write the root before the grouping, so the copy locks in the same order.
         registry.lockForWrite(grouping);
         if (!registry.ownedMemberUrns(grouping, sourceVersion).contains(source)) {
-            return List.of(registry.copyVersion(source, null, Map.of()));
+            return List.of(registry.copyVersion(source, bump, bumpFromVersion, null, Map.of()));
+        }
+        if (bump != VersionBump.MAJOR) {
+            throw new ValidationFailedException(
+                "An Element copied with its grouping is copied as a major: " + source, List.of());
         }
         String groupingCurrent = registry.resolveReference(grouping).map(UrnParser::versionFromUrn).orElseThrow();
-        String copy = registry.copyVersion(source, groupingCurrent, Map.of());
+        String copy = registry.copyVersion(source, bump, null, groupingCurrent, Map.of());
         String groupingCopy = registry.copyVersion(
-            UrnParser.withVersion(grouping, sourceVersion), current, Map.of(source, copy));
+            UrnParser.withVersion(grouping, sourceVersion), bump, null, current, Map.of(source, copy));
         return List.of(copy, groupingCopy);
+    }
+
+    @Override
+    public ImportResult copyIntoDataStructure(CopyIntoDataStructureCommand command) {
+        String source = command.artifactId().value();
+        UrnParser.requireNoControlChars(source);
+        String target = UrnParser.logicalUrn(urns.dataStructure(command.dataStructureId()));
+        return registry.inTransaction(() -> {
+            registry.lockForWrite(UrnParser.logicalUrn(source));
+            registry.lockForWrite(target);
+            if (!registry.heldUrns(List.of(target)).isEmpty()) {
+                throw new IllegalArgumentException("The registry already holds " + target);
+            }
+            return toImportResult(schemaImportService.importSchema(new SchemaImportRequest(
+                libraryReassembly.of(source, command.dataStructureId(), command.title()),
+                LibraryReassembly.FIRST_VERSION, true, VersionBump.MAJOR, null, null, true, true)),
+                "The copy of the version failed validation");
+        });
     }
 
     @Override
@@ -866,13 +926,13 @@ public class EmbeddedModelForgeOperations implements ModelForge {
     }
 
     @Override
-    public void deleteVersionLine(ArtifactId pinnedVersion) {
-        versionLineDeletion.delete(pinnedVersion.value());
+    public void deleteVersion(ArtifactId pinnedVersion) {
+        versionDeletion.delete(pinnedVersion.value());
     }
 
     @Override
-    public List<String> versionLineDeletionBlockers(ArtifactId pinnedVersion) {
-        return versionLineDeletion.blockers(pinnedVersion.value());
+    public List<String> versionDeletionBlockers(ArtifactId pinnedVersion) {
+        return versionDeletion.blockers(pinnedVersion.value());
     }
 
     /**
@@ -943,6 +1003,7 @@ public class EmbeddedModelForgeOperations implements ModelForge {
             case DATA_SINK -> "datasink";
             case DATA_STRUCTURE -> "datastructure";
             case DATA_SET -> "dataset";
+            case DASHBOARD -> "dashboard";
             case ELEMENT -> "element";
         };
     }

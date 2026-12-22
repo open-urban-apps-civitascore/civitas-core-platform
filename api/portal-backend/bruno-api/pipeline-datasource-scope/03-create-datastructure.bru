@@ -22,6 +22,10 @@ script:post-response {
   if (res.body && res.body.id) {
     bru.setVar('scopeDataStructureId', res.body.id);
   }
+  const firstVersion = res.body && res.body.dataStructureVersions && res.body.dataStructureVersions[0];
+  if (firstVersion) {
+    bru.setVar('scopeVersionId', firstVersion.id);
+  }
 }
 
 tests {
@@ -35,5 +39,6 @@ tests {
 
 docs {
   A DataStructure + released version is a precondition for releasing the DataSource (which must be
-  AVAILABLE before the scope rule is even evaluated on a pipeline write).
+  AVAILABLE before the scope rule is even evaluated on a pipeline write). Saves `scopeVersionId`
+  from the empty version 1.0.0 the create adds.
 }

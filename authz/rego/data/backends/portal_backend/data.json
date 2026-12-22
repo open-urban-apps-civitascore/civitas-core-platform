@@ -109,7 +109,6 @@
     "/v1/datasets/{id}/datasinks/{id}": {
       "GET": "DATASET_READ",
       "PUT": "DATASET_UPDATE",
-      "PATCH": "DATASET_UPDATE",
       "DELETE": "DATASET_UPDATE"
     },
     "/v1/datasets/{id}/layers": {
@@ -129,6 +128,15 @@
       "GET": "DATASET_READ",
       "PUT": "DATASET_UPDATE",
       "DELETE": "DATASET_UPDATE"
+    },
+    "/v1/datasets/{id}/visualizations": {
+      "GET": "DATASET_DASHBOARD_READ",
+      "POST": "DATASET_DASHBOARD_UPDATE"
+    },
+    "/v1/datasets/{id}/visualizations/{id}": {
+      "GET": "DATASET_DASHBOARD_READ",
+      "PUT": "DATASET_DASHBOARD_UPDATE",
+      "DELETE": "DATASET_DASHBOARD_UPDATE"
     },
     "/v1/datasets/{id}/pipelines": {
       "GET": "DATASET_READ",
@@ -213,6 +221,10 @@
     },
     "/v1/datastructures/{id}/versions/{id}/duplicate": {
       "POST": "DATASTRUCTURE_UPDATE"
+    },
+    "/v1/datastructures/{id}/versions/{id}/duplicate-as-datastructure": {
+      "POST": "DATASTRUCTURE_READ",
+      "_facts_rules": {"POST": "datastructure_create_from_version"}
     },
     "/v1/datastructures/{id}/versions/{id}/released/meta": {
       "PATCH": ["DATASTRUCTURE_UPDATE", "DATASTRUCTURE_RELEASE"]

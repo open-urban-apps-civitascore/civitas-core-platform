@@ -10,6 +10,7 @@
 package de.civitascore.configadapter.postgis.ddl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.civitascore.configadapter.model.postgis.ColumnConfig;
 import de.civitascore.configadapter.model.postgis.ColumnType;
+import de.civitascore.configadapter.model.postgis.GeometryColumnConfig;
 import de.civitascore.configadapter.model.postgis.GeometryType;
 import de.civitascore.configadapter.postgis.ddl.DataStructureTableMapper.TableColumns;
 import java.util.List;
@@ -136,6 +138,175 @@ class DataStructureTableMapperTest {
     assertEquals(ColumnType.BOOLEAN, named.get("active").type());
     assertEquals(ColumnType.JSONB, named.get("extra").type());
     assertTrue(named.get("id").isNullable());
+  }
+
+  @Test
+  void anyOfTakesTheSharedTypeOfItsBranches() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "mixed":    { "anyOf": [ { "type": "string" }, { "type": "number" },
+                                         { "type": "boolean" } ] },
+                "numeric":  { "anyOf": [ { "type": "integer" }, { "type": "number" } ] },
+                "same":     { "anyOf": [ { "type": "integer" }, { "type": "integer" } ] },
+                "dates":    { "anyOf": [ { "type": "string", "format": "date" },
+                                         { "type": "string", "format": "date-time" } ] },
+                "times":    { "anyOf": [ { "type": "string", "format": "date-time" } ] },
+                "empty":    { "anyOf": [] } },
+              "required": ["mixed"] }
+            """);
+
+    Map<String, ColumnConfig> named =
+        byName(DataStructureTableMapper.deriveColumns(schema, Set.of()));
+
+    assertEquals(ColumnType.TEXT, named.get("mixed").type());
+    assertEquals(Boolean.FALSE, named.get("mixed").nullable());
+    assertEquals(ColumnType.TEXT, named.get("numeric").type());
+    assertEquals(ColumnType.BIGINT, named.get("same").type());
+    assertEquals(ColumnType.TEXT, named.get("dates").type());
+    assertEquals(ColumnType.TIMESTAMPTZ, named.get("times").type());
+    assertEquals(ColumnType.TEXT, named.get("empty").type());
+  }
+
+  @Test
+  void textColumnOfAnAnyOfGetsGeneratedTypedColumnsAfterTheStoredColumns() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "result":  { "anyOf": [ { "type": "string" }, { "type": "integer" },
+                                        { "type": "number" }, { "type": "boolean" } ] },
+                "flag":    { "anyOf": [ { "type": "string" }, { "type": "boolean" } ] },
+                "numeric": { "anyOf": [ { "type": "integer" }, { "type": "number" } ] },
+                "dates":   { "anyOf": [ { "type": "string", "format": "date" },
+                                        { "type": "string", "format": "date-time" },
+                                        { "type": "string", "format": "uuid" } ] },
+                "name":    { "type": "string" } } }
+            """);
+
+    List<ColumnConfig> columns = DataStructureTableMapper.deriveColumns(schema, Set.of()).columns();
+
+    assertEquals(
+        List.of(
+            "result",
+            "flag",
+            "numeric",
+            "dates",
+            "name",
+            "result_integer",
+            "result_number",
+            "result_boolean",
+            "flag_boolean",
+            "numeric_integer",
+            "numeric_number",
+            "dates_date",
+            "dates_datetime",
+            "dates_uuid"),
+        columns.stream().map(ColumnConfig::name).toList());
+    Map<String, ColumnConfig> named =
+        columns.stream().collect(Collectors.toMap(ColumnConfig::name, Function.identity()));
+    // Each typed column has the column type that the branch type has on its own.
+    assertEquals(ColumnType.BIGINT, named.get("result_integer").type());
+    assertEquals(ColumnType.DOUBLE_PRECISION, named.get("result_number").type());
+    assertEquals("result", named.get("result_number").generatedFrom());
+    assertEquals(ColumnType.BOOLEAN, named.get("result_boolean").type());
+    assertEquals("flag", named.get("flag_boolean").generatedFrom());
+    assertEquals(ColumnType.DATE, named.get("dates_date").type());
+    assertEquals(ColumnType.TIMESTAMPTZ, named.get("dates_datetime").type());
+    assertEquals(ColumnType.UUID, named.get("dates_uuid").type());
+    assertNull(named.get("result").generatedFrom());
+  }
+
+  @Test
+  void geometryBranchOfAnAnyOfGetsAGeneratedGeometryColumnWithItsCrs() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "where": { "anyOf": [ { "type": "string" },
+                                      { "$ref": "https://geojson.org/schema/Point.json",
+                                        "crs": "EPSG:25832" },
+                                      { "$ref": "https://geojson.org/schema/Polygon.json" } ] } } }
+            """);
+
+    TableColumns derived = DataStructureTableMapper.deriveColumns(schema, Set.of());
+
+    assertEquals(List.of("where"), derived.columns().stream().map(ColumnConfig::name).toList());
+    assertEquals(ColumnType.TEXT, derived.columns().get(0).type());
+    assertEquals(
+        List.of(
+            GeometryColumnConfig.generated("where_point", GeometryType.POINT, 25832, "where"),
+            GeometryColumnConfig.generated("where_polygon", GeometryType.POLYGON, 4326, "where")),
+        derived.geometryColumns());
+  }
+
+  @Test
+  void anyOfPropertyWhoseTypedColumnNameIsTooLongIsRejected() {
+    // PostgreSQL cuts "<63 bytes>_number" back to the source column name: CREATE TABLE would fail
+    // with a duplicate column. A 56-byte name still fits with "_number" (63 bytes).
+    String tooLong = "r".repeat(57);
+    String fits = "f".repeat(56);
+    Map<String, Object> schema =
+        json(
+            "{ \"properties\": { \""
+                + tooLong
+                + "\": { \"anyOf\": [ { \"type\": \"string\" }, { \"type\": \"number\" } ] } } }");
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> DataStructureTableMapper.deriveColumns(schema, Set.of()));
+    assertTrue(error.getMessage().contains("too long"), error.getMessage());
+    assertEquals(
+        List.of(fits, fits + "_number"),
+        DataStructureTableMapper.deriveColumns(
+                json(
+                    "{ \"properties\": { \""
+                        + fits
+                        + "\": { \"anyOf\": [ { \"type\": \"string\" },"
+                        + " { \"type\": \"number\" } ] } } }"),
+                Set.of())
+            .columns()
+            .stream()
+            .map(ColumnConfig::name)
+            .toList());
+  }
+
+  @Test
+  void typedColumnNameThatAnotherPropertyUsesIsRejected() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "result":        { "anyOf": [ { "type": "string" }, { "type": "number" } ] },
+                "result_number": { "type": "number" } } }
+            """);
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> DataStructureTableMapper.deriveColumns(schema, Set.of()));
+    assertTrue(error.getMessage().contains("'result_number'"), error.getMessage());
+  }
+
+  @Test
+  void typedColumnNameOfAnExplicitGeometryColumnIsRejected() {
+    Map<String, Object> schema =
+        json(
+            """
+            { "properties": {
+                "location": { "anyOf": [
+                    { "type": "string" },
+                    { "$ref": "https://geojson.org/schema/Point.json" } ] } } }
+            """);
+
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> DataStructureTableMapper.deriveColumns(schema, Set.of("location_point")));
+    assertTrue(error.getMessage().contains("'location_point'"), error.getMessage());
+    assertTrue(error.getMessage().contains("sink configuration"), error.getMessage());
   }
 
   @Test

@@ -259,6 +259,11 @@ describe('AttributeManager format', () => {
     expect(screen.queryByText('Format')).not.toBeInTheDocument()
   })
 
+  it('hides the format for "Multiple data types", also when String is the first type', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    expect(screen.queryByText('Format')).not.toBeInTheDocument()
+  })
+
   it('writes format uri when it is selected, so a ref attribute becomes a Relationship', () => {
     renderManager(elementWith({ name: 'refDevice' }))
     openFormat()
@@ -286,6 +291,20 @@ describe('AttributeManager format', () => {
 
     expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
       attributes: [expect.objectContaining({ id: 'a1', type: 'Integer', format: undefined })],
+    })
+  })
+
+  it('drops a kept anyOf when the type changes, and keeps the other kept keywords', () => {
+    renderManager(
+      elementWith({ meta: { schemaKeywords: { anyOf: [{ type: 'number', minimum: 0 }, {}], description: 'Value' } } }),
+    )
+    fireEvent.click(within(firstRow()).getAllByRole('combobox')[0])
+    fireEvent.click(screen.getByRole('option', { name: 'Integer' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({ id: 'a1', type: 'Integer', meta: { schemaKeywords: { description: 'Value' } } }),
+      ],
     })
   })
 
@@ -390,5 +409,149 @@ describe('AttributeManager reordering', () => {
 
     expect(screen.queryAllByRole('button', { name: /^Move attribute \d$/ })).toHaveLength(count)
     readOnly.isReadOnly = false
+  })
+})
+
+describe('AttributeManager multiple types', () => {
+  beforeEach(() => {
+    updateNode.mockClear()
+    readOnly.isReadOnly = false
+  })
+
+  const typeCombobox = () => within(firstRow()).getAllByRole('combobox')[0]
+  const allowedTypes = () => screen.queryByLabelText('Allowed data types')
+  const chooseType = (name: string) => {
+    fireEvent.click(typeCombobox())
+    fireEvent.click(screen.getByRole('option', { name }))
+  }
+  const openAllowedTypes = () => {
+    fireEvent.click(allowedTypes() as HTMLElement)
+    fireEvent.keyDown(allowedTypes() as HTMLElement, { key: 'ArrowDown' })
+  }
+  it('shows no allowed types for an attribute with one type', () => {
+    renderManager(elementWith({ type: 'String' }))
+
+    expect(typeCombobox()).toHaveTextContent('String')
+    expect(allowedTypes()).not.toBeInTheDocument()
+  })
+
+  it('shows "Multiple data types" with the selected types for an attribute with more than one type', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Point'] }))
+
+    expect(typeCombobox()).toHaveTextContent('Multiple data types')
+    expect(screen.getByTestId('allowed-types-a1')).toHaveTextContent(/String.*Number.*Point/)
+  })
+
+  it('offers every primitive and geometry type', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    openAllowedTypes()
+
+    for (const type of ['Integer', 'Boolean', 'Date', 'DateTime', 'Uuid', 'Point', 'GeometryCollection']) {
+      expect(screen.getByRole('option', { name: type })).toBeInTheDocument()
+    }
+  })
+
+  it('starts "Multiple data types" with String, Boolean and Number', () => {
+    renderManager(elementWith({ type: 'Integer' }))
+    chooseType('Multiple data types')
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'String', additionalTypes: ['Boolean', 'Number'] })],
+    })
+  })
+
+  it('keeps the types when "Multiple data types" is chosen again', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    chooseType('Multiple data types')
+
+    expect(updateNode).not.toHaveBeenCalled()
+  })
+
+  it('stores the selected types in the order of the type list, the first one as the type', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    openAllowedTypes()
+    fireEvent.click(screen.getByRole('option', { name: 'Integer' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'String', additionalTypes: ['Integer', 'Number'] })],
+    })
+  })
+
+  it('gives the attribute the crs of the first geometry attribute when a geometry is selected', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+    openAllowedTypes()
+    fireEvent.click(screen.getByRole('option', { name: 'Point' }))
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [
+        expect.objectContaining({
+          id: 'a1',
+          additionalTypes: ['Number', 'Point'],
+          meta: { gisInfo: { crs: 'EPSG:4326' } },
+        }),
+      ],
+    })
+  })
+
+  it('shows the crs for an attribute whose value can be a geometry', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Point'], meta: { gisInfo: { crs: 'EPSG:25832' } } }))
+
+    expect(screen.getByLabelText('CRS')).toBeInTheDocument()
+  })
+
+  it('makes the next selected type the type when the first one is removed', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Boolean', 'Number'] }))
+    fireEvent.click(within(screen.getByTestId('allowed-types-a1')).getAllByRole('button')[0])
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type: 'Boolean', additionalTypes: ['Number'] })],
+    })
+  })
+
+  it('offers no removal of a type while only two types are left', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+
+    expect(within(screen.getByTestId('allowed-types-a1')).queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('shows the rule of at least two types as a visible hint that describes the field', () => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number'] }))
+
+    const hint = screen.getByText(/Select at least two data types/)
+    expect(hint).toBeVisible()
+    expect(allowedTypes()).toHaveAttribute('aria-describedby', hint.id)
+  })
+
+  it.each([
+    ['a single primitive type', 'Number', 'Number'],
+    ['a geometry', 'Point', 'Point'],
+  ])('drops the other types when the type changes to %s', (_, option, type) => {
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Boolean'] }))
+    chooseType(option)
+
+    expect(updateNode).toHaveBeenCalledWith(NODE_ID, {
+      attributes: [expect.objectContaining({ id: 'a1', type, additionalTypes: undefined })],
+    })
+  })
+
+  it('disables the allowed types in read-only mode', () => {
+    readOnly.isReadOnly = true
+    renderManager(elementWith({ type: 'String', additionalTypes: ['Number', 'Boolean'] }))
+
+    expect(allowedTypes()).toBeDisabled()
+  })
+
+  it('marks a name that is the typed column of another attribute and explains it once', () => {
+    renderManager({
+      ...elementWith({}),
+      attributes: [
+        { id: 'a1', name: 'result', type: 'String', additionalTypes: ['Number'] },
+        { id: 'a2', name: 'result_number', type: 'Number' },
+      ],
+    })
+
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 2' })).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Name of attribute 1' })).toHaveAttribute('aria-invalid', 'false')
+    expect(screen.getAllByText(/uses this name for one of its typed columns/)).toHaveLength(1)
   })
 })

@@ -45,6 +45,7 @@ import static org.mockito.Mockito.mock;
 class PartReferencesDatabaseTest extends AbstractRegistryDatabaseTest {
 
     private ModelForge modelForge;
+    private String element;
 
     @BeforeEach
     void wireTheFacade() {
@@ -248,6 +249,86 @@ class PartReferencesDatabaseTest extends AbstractRegistryDatabaseTest {
             .extracting(Diagnostic::path).containsExactly("/nodes/0/apiCallId");
     }
 
+    @Test
+    @DisplayName("Removing a table that a sink node names is refused, and the storage keeps it")
+    void removingATableThatASinkNodeNamesIsRefused() {
+        String storage = createStorage(tables("roads", "parks"));
+        List<String> ids = tableIds(storage);
+        createSinkPipeline(storage, ids.get(0));
+
+        assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(storage),
+                ArtifactKind.DATA_SINK, postgisStorage(table(ids.get(1), "parks")), null)))
+            .isInstanceOfSatisfying(ValidationFailedException.class, error ->
+                assertThat(error.diagnostics()).extracting(Diagnostic::code).containsExactly("part-in-use"));
+        assertThat(tableIds(storage)).containsExactly(ids.get(0), ids.get(1));
+    }
+
+    @Test
+    @DisplayName("Removing an unused table and renaming a named one keep the sink node's reference")
+    void removingAnUnusedTableAndRenamingANamedOneSucceed() {
+        String storage = createStorage(tables("roads", "parks"));
+        List<String> ids = tableIds(storage);
+        String pipeline = createSinkPipeline(storage, ids.get(0));
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(storage), ArtifactKind.DATA_SINK,
+            postgisStorage(table(ids.get(0), "streets")), null));
+
+        assertThat(tableIds(storage)).containsExactly(ids.get(0));
+        JsonNode node = mapper.readTree(storedContent(UrnParser.logicalUrn(pipeline), "1.0.0")).path("nodes").path(0);
+        assertThat(node.path("tableId").asText()).isEqualTo(ids.get(0));
+    }
+
+    @Test
+    @DisplayName("A new table keeps the key its owner assigns")
+    void newTableKeepsTheKeyItsOwnerAssigns() {
+        String storage = createStorage(tables("roads"));
+        String roads = tableIds(storage).getFirst();
+        String assigned = UUID.randomUUID().toString();
+
+        modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(storage), ArtifactKind.DATA_SINK,
+            postgisStorage(table(roads, "roads") + "," + table(assigned, "parks")), null));
+
+        assertThat(tableIds(storage)).containsExactly(roads, assigned);
+    }
+
+    @Test
+    @DisplayName("A sink node that names a table its storage does not have is refused")
+    void sinkNodeNamingAnUnknownTableIsRefused() {
+        String storage = createStorage(tables("roads"));
+
+        assertThatThrownBy(() -> createSinkPipeline(storage, UUID.randomUUID().toString()))
+            .isInstanceOf(ValidationFailedException.class);
+    }
+
+    @Test
+    @DisplayName("Removing an entity type that a sink node names is refused, and a node names it by its id")
+    void removingAnEntityTypeThatASinkNodeNamesIsRefused() {
+        String storage = modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SINK, "Context",
+            ngsiLdStorage("{\"entityType\": \"WeatherObserved\", \"element\": \"" + element() + "\"}")))
+            .artifactId().value();
+        String id = mapper.readTree(storedContent(UrnParser.logicalUrn(storage), "1.0.0"))
+            .path("entityTypes").path(0).path("id").asText();
+        modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.PIPELINE, "Flow", mapper.readTree("""
+            {"nodes": [{"id": "n1", "kind": "sink", "sinkRef": "%s", "entityTypeId": "%s"}], "edges": []}
+            """.formatted(latest(storage), id))));
+
+        assertThatThrownBy(() -> modelForge.overwriteVersion(new OverwriteVersionCommand(new ArtifactId(storage),
+                ArtifactKind.DATA_SINK, ngsiLdStorage(""), null)))
+            .isInstanceOfSatisfying(ValidationFailedException.class, error ->
+                assertThat(error.diagnostics()).extracting(Diagnostic::code).containsExactly("part-in-use"));
+        assertThatThrownBy(() -> modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.PIPELINE, "Flow",
+                mapper.readTree("""
+                    {"nodes": [{"id": "n1", "kind": "sink", "sinkRef": "%s", "entityTypeId": "%s"}], "edges": []}
+                    """.formatted(latest(storage), UUID.randomUUID())))))
+            .isInstanceOf(ValidationFailedException.class);
+    }
+
+    private JsonNode ngsiLdStorage(String entityTypes) {
+        return mapper.readTree("""
+            {"connectionType": "ngsi_ld", "entityTypes": [%s]}
+            """.formatted(entityTypes));
+    }
+
     private String createSource(String calls) {
         return modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SOURCE, "Weather",
             httpSource(calls))).artifactId().value();
@@ -281,6 +362,51 @@ class PartReferencesDatabaseTest extends AbstractRegistryDatabaseTest {
         JsonNode calls = mapper.readTree(storedContent(logical, "1.0.0")).path("apiCalls");
         return java.util.stream.StreamSupport.stream(calls.spliterator(), false)
             .map(call -> call.path("id").asText(null))
+            .toList();
+    }
+
+    private String createStorage(String tables) {
+        return modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.DATA_SINK, "Geodata",
+            postgisStorage(tables))).artifactId().value();
+    }
+
+    private String createSinkPipeline(String storage, String tableId) {
+        return modelForge.createArtifact(new CreateArtifactCommand(ArtifactKind.PIPELINE, "Flow",
+            mapper.readTree("""
+                {"nodes": [{"id": "n1", "kind": "sink", "sinkRef": "%s", "tableId": "%s"}], "edges": []}
+                """.formatted(latest(storage), tableId)))).artifactId().value();
+    }
+
+    private JsonNode postgisStorage(String tables) {
+        return mapper.readTree("""
+            {"connectionType": "postgis", "tables": [%s]}
+            """.formatted(tables));
+    }
+
+    private String tables(String... names) {
+        return String.join(",", java.util.Arrays.stream(names)
+            .map(name -> "{\"name\": \"" + name + "\", \"element\": \"" + element() + "\"}")
+            .toList());
+    }
+
+    private String table(String id, String name) {
+        return "{\"id\": \"" + id + "\", \"name\": \"" + name + "\", \"element\": \"" + element() + "\"}";
+    }
+
+    /** A Data structure version the tables of a storage can name. */
+    private String element() {
+        if (element == null) {
+            element = modelForge.importSchema(new ImportSchemaCommand(mapper.readTree("""
+                {"title": "Road", "$ref": "#/$defs/Road", "$defs": {"Road": {"type": "object"}}}
+                """), VersionBump.MAJOR, null, false, null, UUID.randomUUID())).rootArtifactId().value();
+        }
+        return element;
+    }
+
+    private List<String> tableIds(String storage) {
+        JsonNode tables = mapper.readTree(storedContent(UrnParser.logicalUrn(storage), "1.0.0")).path("tables");
+        return java.util.stream.StreamSupport.stream(tables.spliterator(), false)
+            .map(table -> table.path("id").asText(null))
             .toList();
     }
 

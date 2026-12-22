@@ -13,6 +13,7 @@ import de.civitascore.configadapter.adapter.AbstractSagaCommandHandler;
 import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.configuration.AdapterConfig;
+import de.civitascore.configadapter.model.dataset.DatasetSchemaNames;
 import de.civitascore.configadapter.util.OkHttpJson;
 import java.net.HttpURLConnection;
 import java.util.HashMap;
@@ -100,8 +101,11 @@ public class FrostSagaHandler extends AbstractSagaCommandHandler {
    * makes the name unique per dataset, so the duplicate-recovery lookup only ever re-binds a
    * dataset to its OWN project (correct retry idempotency, never a foreign binding).
    */
-  private static String frostProjectName(String datasetName, String datasetId) {
-    return datasetName + " " + frostProjectNameSuffix(datasetId);
+  private static String frostProjectName(
+      String datasetName, String datasetId, SagaCommandMessage command) {
+    String staticName = DatasetSchemaNames.fromPayload(command.payload());
+    String schemaMarker = staticName == null ? "" : " [schema:" + staticName + "]";
+    return datasetName + schemaMarker + " " + frostProjectNameSuffix(datasetId);
   }
 
   /**
@@ -134,7 +138,7 @@ public class FrostSagaHandler extends AbstractSagaCommandHandler {
     String datasetId = requireString(command, KEY_DATASET_ID);
     String description = (String) command.payload().getOrDefault(KEY_DESCRIPTION, "");
 
-    String projectName = frostProjectName(datasetName, datasetId);
+    String projectName = frostProjectName(datasetName, datasetId, command);
 
     // Find-or-create: the lookup matches on the immutable datasetId suffix of the name, so a match
     // can only be this dataset's own project — a prior CREATE_PROJECT that already ran (re-release,
@@ -351,7 +355,7 @@ public class FrostSagaHandler extends AbstractSagaCommandHandler {
     Map<String, Object> body =
         Map.of(
             KEY_NAME,
-            frostProjectName(datasetName, datasetId),
+            frostProjectName(datasetName, datasetId, command),
             KEY_DESCRIPTION,
             description,
             KEY_PUBLIC,

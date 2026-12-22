@@ -50,31 +50,46 @@ script:pre-request {
   };
 
   const P = bru.getVar('ngsildP');
-  const pipeline = async (key, apiCall, sourceKey, sinkKey, mapping) => {
+  const types = { Weather: 'WeatherObserved', Parking: 'ParkingSpot', Ev: 'EVChargingStation' };
+  const body = (apiCall, sourceKey, typeKey, mapping) => {
     const nodes = [
       { id: 'start', kind: 'start', label: 'Start' },
       { id: 'cron', kind: 'cron', label: 'CRON', cronExpression: '0/10 * * * * ?' },
       { id: 'source', kind: 'source', label: 'Source', sourceRef: bru.getVar(`ngsild${sourceKey}DataSourceUrn`), apiCallId: bru.getVar(`ngsildApiCall_${sourceKey}_${apiCall.replace(/[^A-Za-z0-9]/g, "_")}`) },
     ];
     if (mapping) nodes.push({ id: 'mapping', kind: 'mapping', label: 'Mapping', mappingRef: mapping });
-    nodes.push({ id: 'sink', kind: 'sink', label: 'Sink', sinkRef: bru.getVar(`ngsild${sinkKey}SinkUrn`) });
+    const entityTypeId = bru.getVar(`ngsildType_${types[typeKey]}`);
+    nodes.push({ id: 'sink', kind: 'sink', label: 'Sink', sinkRef: bru.getVar('ngsildPSinkUrn'), entityTypeId });
     nodes.push({ id: 'end', kind: 'end', label: 'End' });
     const edges = nodes.slice(1).map((n, i) => ({ id: `e${i + 1}`, source: nodes[i].id, target: n.id }));
-    const p = must(await api('post', `/datasets/${P}/pipelines`, {
+    return {
       name: `NGSI-LD saga ${apiCall}`, description: 'NGSI-LD saga',
       dataSourceIds: [bru.getVar(`ngsild${sourceKey}DataSourceId`)],
-      dataSinkIds: [bru.getVar(`ngsild${sinkKey}SinkId`)],
+      dataSinkIds: [bru.getVar('ngsildPSinkId')],
       model: { nodes, edges },
-    }), [201], `pipeline ${apiCall}`);
+    };
+  };
+  const pipeline = async (key, apiCall, sourceKey, typeKey, mapping) => {
+    const p = must(await api('post', `/datasets/${P}/pipelines`, body(apiCall, sourceKey, typeKey, mapping)),
+      [201], `pipeline ${apiCall}`);
     bru.setVar(`ngsild${key}PipelineId`, p.id);
   };
   await pipeline('Weather', 'weather', 'Raw', 'Weather');
-  // A second Pipeline into the same Data storage (AC-46).
+  // A second Pipeline into the same entity type.
   await pipeline('Locations', 'locations', 'Raw', 'Weather');
   await pipeline('Parking', 'parking', 'Parking', 'Parking', bru.getVar('ngsildMappingUrn'));
-  await pipeline('Ready', 'ready', 'Raw', 'ParkingReady');
-  await pipeline('ReadyInvalid', 'ready-invalid', 'Raw', 'ParkingReady');
+  // The Pipeline with ready entities and the one with the Mapping write the same entities.
+  await pipeline('Ready', 'ready', 'Raw', 'Parking');
+  await pipeline('ReadyInvalid', 'ready-invalid', 'Raw', 'Parking');
   await pipeline('Ev', 'ev', 'Raw', 'Ev');
+  // A second version of an entity type of P is rejected by the storage.
+  const storage = must(await api('get', `/datasets/${P}/datasinks/${bru.getVar('ngsildPSinkId')}`), [200], 'storage P');
+  const entityTypes = storage.configuration.entityTypes.map(t => ({ id: t.id, entityType: t.entityType, element: t.element }));
+  entityTypes.push({ entityType: 'ParkingSpot', element: bru.getVar('ngsildParking11Urn') });
+  const rejected = await api('put', `/datasets/${P}/datasinks/${bru.getVar('ngsildPSinkId')}`,
+    { name: 'NGSI-LD-Speicher', dataSinkType: 'NGSI_LD', configuration: { entityTypes } });
+  bru.setVar('ngsildOtherVersionStatus', rejected.status);
+  bru.setVar('ngsildOtherVersionBody', JSON.stringify(rejected.data));
 }
 
 tests {
@@ -82,9 +97,16 @@ tests {
     expect(res.getStatus()).to.equal(200);
     expect(res.body.pipelines.length).to.equal(6);
   });
+
+  test("A second version of an entity type of the storage is rejected", function() {
+    expect(bru.getVar('ngsildOtherVersionStatus')).to.equal(409);
+    expect(bru.getVar('ngsildOtherVersionBody')).to.include('already has the entity type');
+  });
 }
 
 docs {
   Each Pipeline reads one API call every 10 s. The parking Pipeline maps the source fields onto
   ParkingSpot; the other ones send the records as they are, so the NGSI-LD Data storage decides.
+  Each sink node names an entity type of the storage by its id. A second version of an entity
+  type is a change of the storage and is rejected there.
 }

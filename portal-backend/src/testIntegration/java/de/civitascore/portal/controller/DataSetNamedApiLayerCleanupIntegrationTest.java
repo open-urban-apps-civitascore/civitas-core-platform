@@ -8,6 +8,8 @@ import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.repository.LayerRepository;
@@ -46,8 +48,8 @@ class DataSetNamedApiLayerCleanupIntegrationTest extends BaseKeycloakIntegration
     return headers;
   }
 
-  /** A DRAFT dataset with one OWS NamedApi and one persisted layer, plus the layer's sink. */
-  private record OwsFixture(DataSet dataSet, DataSink sink) {}
+  /** A DRAFT dataset with one OWS NamedApi and one persisted layer, plus the layer's table. */
+  private record OwsFixture(DataSet dataSet, DataSinkTable table) {}
 
   private OwsFixture datasetWithOwsNamedApiAndLayer() {
     DataSet ds = portalData.dataSet();
@@ -59,8 +61,13 @@ class DataSetNamedApiLayerCleanupIntegrationTest extends BaseKeycloakIntegration
     Pipeline pipeline = portalData.pipeline(ds);
     DataSink sink = portalData.dataSink(ds, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS));
     portalData.dataSink(ds, pipeline);
-    portalData.layer(ds, sink, ds.getNamedApis().iterator().next());
-    return new OwsFixture(ds, sink);
+    DataStructureVersion road =
+        portalData.attachModel(
+            portalData.dataStructureVersion(portalData.dataStructure()),
+            portalData.dataStructureVersionModel("Road"));
+    DataSinkTable table = portalData.table(sink, "roads", road.getModelUrn());
+    portalData.layer(ds, table, ds.getNamedApis().iterator().next());
+    return new OwsFixture(ds, table);
   }
 
   private long remainingLayers(UUID datasetId) {
@@ -93,7 +100,7 @@ class DataSetNamedApiLayerCleanupIntegrationTest extends BaseKeycloakIntegration
     assertThat(patch.getStatusCode()).isEqualTo(HttpStatus.OK);
 
     assertThat(remainingLayers(id)).isZero();
-    assertThat(layerRepository.existsByDataSinkId(fixture.sink().getId())).isFalse();
+    assertThat(layerRepository.existsByTableId(fixture.table().getId())).isFalse();
   }
 
   @Test

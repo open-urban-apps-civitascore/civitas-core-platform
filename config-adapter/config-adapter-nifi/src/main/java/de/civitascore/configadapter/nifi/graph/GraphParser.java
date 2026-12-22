@@ -11,6 +11,7 @@ package de.civitascore.configadapter.nifi.graph;
 
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphEdge;
 import de.civitascore.configadapter.nifi.graph.PipelineGraph.GraphNode;
+import de.civitascore.configadapter.nifi.graph.PipelineGraph.SinkSelection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +50,12 @@ public class GraphParser {
               asString(typed.get("apiCallId")),
               asString(typed.get("sinkRef")),
               asString(typed.get("mappingRef")),
-              asString(typed.get("cronExpression"))));
+              asString(typed.get("cronExpression")),
+              new SinkSelection(
+                  asString(typed.get("tableId")),
+                  asString(typed.get("port")),
+                  asString(typed.get("element")),
+                  asString(typed.get("entityTypeId")))));
     }
     return List.copyOf(nodes);
   }

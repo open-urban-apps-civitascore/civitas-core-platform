@@ -26,6 +26,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.InjectMocks;
@@ -189,7 +191,8 @@ class RoleInitializerTest {
         dataConsumer.getPermissions().stream().map(Permission::getName).toList();
 
     assertThat(permissionNames)
-        .containsExactlyInAnyOrder("DATASET_READ", "DATASET_PAYLOAD_READ", "DATAPOOL_READ");
+        .containsExactlyInAnyOrder(
+            "DATASET_READ", "DATASET_PAYLOAD_READ", "DATASET_DASHBOARD_READ", "DATAPOOL_READ");
   }
 
   @Test
@@ -235,11 +238,34 @@ class RoleInitializerTest {
             "DATASET_READ",
             "DATASET_RELEASE",
             "DATASET_PAYLOAD_READ",
+            "DATASET_DASHBOARD_READ",
             "DATASOURCE_READ",
             "DATASOURCE_RELEASE",
             "DATASTRUCTURE_READ",
             "DATASTRUCTURE_RELEASE",
             "DATAPOOL_READ");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = RoleDefault.class,
+      names = {"DATA_ARCHITECT", "DATA_STEWARD", "DATA_OWNER"})
+  @DisplayName("Should let the dataset editing roles read and change dashboards")
+  void shouldAssignDashboardPermissionsToEditingRoles(RoleDefault roleDefault) {
+    // given
+    when(permissionRepository.findAll()).thenReturn(allPermissions);
+    when(roleRepository.findAll()).thenReturn(List.of());
+
+    // when
+    roleInitializer.initialize();
+
+    // then
+    verify(roleRepository).saveAll(rolesCaptor.capture());
+    Role role = findRole(rolesCaptor.getValue(), roleDefault.getRoleName());
+
+    List<String> permissionNames = role.getPermissions().stream().map(Permission::getName).toList();
+
+    assertThat(permissionNames).contains("DATASET_DASHBOARD_READ", "DATASET_DASHBOARD_UPDATE");
   }
 
   @Test
@@ -300,7 +326,8 @@ class RoleInitializerTest {
     Set<String> permissionNames =
         existingRole.getPermissions().stream().map(Permission::getName).collect(Collectors.toSet());
     assertThat(permissionNames)
-        .containsExactlyInAnyOrder("DATASET_READ", "DATASET_PAYLOAD_READ", "DATAPOOL_READ");
+        .containsExactlyInAnyOrder(
+            "DATASET_READ", "DATASET_PAYLOAD_READ", "DATASET_DASHBOARD_READ", "DATAPOOL_READ");
   }
 
   @Test

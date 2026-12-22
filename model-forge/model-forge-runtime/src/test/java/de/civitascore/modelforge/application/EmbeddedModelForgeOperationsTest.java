@@ -327,13 +327,13 @@ class EmbeddedModelForgeOperationsTest {
     }
 
     @Test
-    void deleteVersionLine_refusesAnIdThatPinsNoVersion() {
+    void deleteVersion_refusesAnIdThatPinsNoVersion() {
         String logical = "urn:core:platform:civitas:datastructure:common:d9d0d267-d8e1-8d73-8b58-4307281607ac";
 
         for (String unpinned : List.of(logical, logical + ":latest")) {
-            assertThatThrownBy(() -> operations.deleteVersionLine(new ArtifactId(unpinned)))
+            assertThatThrownBy(() -> operations.deleteVersion(new ArtifactId(unpinned)))
                 .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> operations.versionLineDeletionBlockers(new ArtifactId(unpinned)))
+            assertThatThrownBy(() -> operations.versionDeletionBlockers(new ArtifactId(unpinned)))
                 .isInstanceOf(IllegalArgumentException.class);
         }
         verify(registry, never()).deleteVersions(anyString(), any());
@@ -341,11 +341,11 @@ class EmbeddedModelForgeOperationsTest {
     }
 
     @Test
-    void deleteVersionLine_ofALineTheRegistryDoesNotHoldDeletesNothing() {
+    void deleteVersion_ofALineTheRegistryDoesNotHoldDeletesNothing() {
         String pin = "urn:core:platform:civitas:datastructure:common:d9d0d267-d8e1-8d73-8b58-4307281607ac:3.0.0";
         when(registry.versionsOf(UrnParser.logicalUrn(pin))).thenReturn(List.of("1.0.0", "2.0.0"));
 
-        operations.deleteVersionLine(new ArtifactId(pin));
+        operations.deleteVersion(new ArtifactId(pin));
 
         verify(registry, never()).deleteVersions(anyString(), any());
         verify(registry, never()).deleteArtifact(anyString());
@@ -402,6 +402,32 @@ class EmbeddedModelForgeOperationsTest {
         verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
     }
 
+    private static final ArtifactId DASHBOARD =
+        new ArtifactId("urn:core:platform:civitas:dashboard:common:7c1d4d2e-5a3b-8c4f-9e6a-1b2c3d4e5f60");
+
+    @Test
+    void linkingADashboardADifferentDataSetHoldsIsRefused() {
+        manifestExists();
+        when(registry.fetch(DASHBOARD.value())).thenReturn(Optional.of(mapper.createObjectNode()));
+        when(registry.dataSetMemberships(DASHBOARD.value())).thenReturn(List.of(THEIRS));
+
+        assertThatThrownBy(() -> operations.linkToDataSet(MINE, DASHBOARD))
+            .isInstanceOf(ValidationFailedException.class)
+            .hasMessageNotContaining(THEIRS);
+        verify(registry, never()).storeDataSet(anyString(), any(), any(VersionAssignment.class));
+    }
+
+    @Test
+    void linkingADashboardOnlyItsOwnDataSetHoldsIsAllowed() {
+        manifestExists();
+        when(registry.fetch(DASHBOARD.value())).thenReturn(Optional.of(mapper.createObjectNode()));
+        when(registry.dataSetMemberships(DASHBOARD.value())).thenReturn(List.of(MINE.value()));
+
+        operations.linkToDataSet(MINE, DASHBOARD);
+
+        verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
+    }
+
     @Test
     void linkingADataSinkADifferentDataSetHoldsIsAllowed() {
         var sink = new ArtifactId("urn:core:platform:civitas:datasink:common:a18ebf5b-e74f-8a45-ac85-f72d87f3935f");
@@ -409,8 +435,8 @@ class EmbeddedModelForgeOperationsTest {
 
         operations.linkToDataSet(MINE, sink);
 
-        // The one-Data-Set rule is the Mapping's alone: every other kind has a record and rights of
-        // its own, so sharing one discloses nothing.
+        // The one-Data-Set rule is for Mappings and Dashboards only: every other kind has a record
+        // and rights of its own, so sharing one discloses nothing.
         verify(registry).storeDataSet(eq(MINE.value()), any(), eq(new VersionAssignment.Overwrite("1.0.0")));
     }
 
@@ -565,6 +591,27 @@ class EmbeddedModelForgeOperationsTest {
         assertThat(view.get().artifactId().value()).isEqualTo(versioned);
         assertThat(view.get().content()).isEqualTo(content);
         verify(registry).fetch(versioned);
+    }
+
+    @Test
+    void getArtifacts_manyIds_readsAllWithOneRegistryCallKeyedByTheCallersIds() {
+        String held = "urn:core:platform:civitas:dashboard:common:36b5df47-c3f5-86fd-9428-4597d8cd4d36";
+        String missing = "urn:core:platform:civitas:dashboard:common:71ed2279-6ded-8ac5-9d4f-b1c26fdf5db5";
+        JsonNode content = mapper.createObjectNode().put("title", "Traffic");
+        when(registry.fetchAll(List.of(held, missing))).thenReturn(Map.of(held, content));
+
+        var views = operations.getArtifacts(List.of(new ArtifactId(held), new ArtifactId(missing)));
+
+        assertThat(views).containsOnlyKeys(new ArtifactId(held));
+        assertThat(views.get(new ArtifactId(held)).content()).isEqualTo(content);
+        verify(registry, times(1)).fetchAll(any());
+        verify(registry, never()).fetch(anyString());
+    }
+
+    @Test
+    void getArtifacts_emptyInput_readsNothing() {
+        assertThat(operations.getArtifacts(List.of())).isEmpty();
+        verifyNoInteractions(registry);
     }
 
     // ── checkRoot ────────────────────────────────────────────────────────────────
@@ -934,7 +981,7 @@ class EmbeddedModelForgeOperationsTest {
     @Test
     void copyVersion_logicalId_copiesTheCurrentVersion() {
         when(registry.resolveReference(STRUCTURE_TO_COPY)).thenReturn(Optional.of(STRUCTURE_TO_COPY + ":2.0.0"));
-        when(registry.copyVersion(STRUCTURE_TO_COPY + ":2.0.0", null, Map.of())).thenReturn(STRUCTURE_TO_COPY + ":3.0.0");
+        when(registry.copyVersion(STRUCTURE_TO_COPY + ":2.0.0", VersionBump.MAJOR, null, null, Map.of())).thenReturn(STRUCTURE_TO_COPY + ":3.0.0");
 
         var result = operations.copyVersion(new CopyVersionCommand(new ArtifactId(STRUCTURE_TO_COPY)));
 
@@ -944,7 +991,7 @@ class EmbeddedModelForgeOperationsTest {
     @Test
     void copyVersion_latest_copiesTheCurrentVersion() {
         when(registry.resolveReference(STRUCTURE_TO_COPY)).thenReturn(Optional.of(STRUCTURE_TO_COPY + ":2.0.0"));
-        when(registry.copyVersion(STRUCTURE_TO_COPY + ":2.0.0", null, Map.of())).thenReturn(STRUCTURE_TO_COPY + ":3.0.0");
+        when(registry.copyVersion(STRUCTURE_TO_COPY + ":2.0.0", VersionBump.MAJOR, null, null, Map.of())).thenReturn(STRUCTURE_TO_COPY + ":3.0.0");
 
         var result = operations.copyVersion(new CopyVersionCommand(new ArtifactId(STRUCTURE_TO_COPY + ":latest")));
 
@@ -954,7 +1001,7 @@ class EmbeddedModelForgeOperationsTest {
     @Test
     void copyVersion_versionedUrn_copiesThatVersion() {
         when(registry.resolveReference(STRUCTURE_TO_COPY)).thenReturn(Optional.of(STRUCTURE_TO_COPY + ":2.0.0"));
-        when(registry.copyVersion(STRUCTURE_TO_COPY + ":1.0.0", null, Map.of())).thenReturn(STRUCTURE_TO_COPY + ":3.0.0");
+        when(registry.copyVersion(STRUCTURE_TO_COPY + ":1.0.0", VersionBump.MAJOR, null, null, Map.of())).thenReturn(STRUCTURE_TO_COPY + ":3.0.0");
 
         var result = operations.copyVersion(new CopyVersionCommand(new ArtifactId(STRUCTURE_TO_COPY + ":1.0.0")));
 
@@ -967,18 +1014,18 @@ class EmbeddedModelForgeOperationsTest {
 
         assertThatThrownBy(() -> operations.copyVersion(new CopyVersionCommand(new ArtifactId(STRUCTURE_TO_COPY))))
             .isInstanceOf(IllegalArgumentException.class);
-        verify(registry, never()).copyVersion(any(), any(), any());
+        verify(registry, never()).copyVersion(any(), any(), any(), any(), any());
     }
 
     @Test
     void copyVersion_elementWithoutMatchingGrouping_copiesTheElementAlone() {
         when(registry.resolveReference(ELEMENT_TO_COPY)).thenReturn(Optional.of(ELEMENT_TO_COPY + ":1.0.0"));
         when(registry.ownedMemberUrns(GROUPING_OF_ELEMENT, "1.0.0")).thenReturn(List.of());
-        when(registry.copyVersion(ELEMENT_TO_COPY + ":1.0.0", null, Map.of())).thenReturn(ELEMENT_TO_COPY + ":2.0.0");
+        when(registry.copyVersion(ELEMENT_TO_COPY + ":1.0.0", VersionBump.MAJOR, null, null, Map.of())).thenReturn(ELEMENT_TO_COPY + ":2.0.0");
 
         operations.copyVersion(new CopyVersionCommand(new ArtifactId(ELEMENT_TO_COPY)));
 
-        verify(registry, times(1)).copyVersion(any(), any(), any());
+        verify(registry, times(1)).copyVersion(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -991,9 +1038,20 @@ class EmbeddedModelForgeOperationsTest {
         var order = inOrder(registry);
         order.verify(registry).lockForWrite(ELEMENT_TO_COPY);
         order.verify(registry).lockForWrite(GROUPING_OF_ELEMENT);
-        order.verify(registry).copyVersion(ELEMENT_TO_COPY + ":1.0.0", "2.0.0", Map.of());
-        order.verify(registry).copyVersion(GROUPING_OF_ELEMENT + ":1.0.0", "1.0.0",
+        order.verify(registry).copyVersion(ELEMENT_TO_COPY + ":1.0.0", VersionBump.MAJOR, null, "2.0.0", Map.of());
+        order.verify(registry).copyVersion(GROUPING_OF_ELEMENT + ":1.0.0", VersionBump.MAJOR, null, "1.0.0",
             Map.of(ELEMENT_TO_COPY + ":1.0.0", ELEMENT_TO_COPY + ":3.0.0"));
+    }
+
+    @Test
+    void copyVersion_minorOfAnElementHeldByItsGrouping_isRefused() {
+        when(registry.resolveReference(ELEMENT_TO_COPY)).thenReturn(Optional.of(ELEMENT_TO_COPY + ":1.0.0"));
+        when(registry.ownedMemberUrns(GROUPING_OF_ELEMENT, "1.0.0")).thenReturn(List.of(ELEMENT_TO_COPY + ":1.0.0"));
+
+        assertThatThrownBy(() -> operations.copyVersion(
+                new CopyVersionCommand(new ArtifactId(ELEMENT_TO_COPY + ":1.0.0"), VersionBump.MINOR, null)))
+            .isInstanceOf(ValidationFailedException.class);
+        verify(registry, never()).copyVersion(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -1016,8 +1074,8 @@ class EmbeddedModelForgeOperationsTest {
         when(registry.resolveReference(ELEMENT_TO_COPY)).thenReturn(Optional.of(ELEMENT_TO_COPY + ":1.0.0"));
         when(registry.ownedMemberUrns(GROUPING_OF_ELEMENT, "1.0.0")).thenReturn(List.of(ELEMENT_TO_COPY + ":1.0.0"));
         when(registry.resolveReference(GROUPING_OF_ELEMENT)).thenReturn(Optional.of(GROUPING_OF_ELEMENT + ":2.0.0"));
-        when(registry.copyVersion(ELEMENT_TO_COPY + ":1.0.0", "2.0.0", Map.of())).thenReturn(ELEMENT_TO_COPY + ":3.0.0");
-        when(registry.copyVersion(GROUPING_OF_ELEMENT + ":1.0.0", "1.0.0",
+        when(registry.copyVersion(ELEMENT_TO_COPY + ":1.0.0", VersionBump.MAJOR, null, "2.0.0", Map.of())).thenReturn(ELEMENT_TO_COPY + ":3.0.0");
+        when(registry.copyVersion(GROUPING_OF_ELEMENT + ":1.0.0", VersionBump.MAJOR, null, "1.0.0",
             Map.of(ELEMENT_TO_COPY + ":1.0.0", ELEMENT_TO_COPY + ":3.0.0"))).thenReturn(GROUPING_OF_ELEMENT + ":3.0.0");
     }
 

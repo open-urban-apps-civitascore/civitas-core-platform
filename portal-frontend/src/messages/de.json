@@ -159,11 +159,6 @@
       "select": "Datei auswählen",
       "noFile": "Keine Datei ausgewählt",
       "unreadable": "Die Datei kann nicht gelesen werden. Wählen Sie sie erneut aus."
-    },
-    "removalConfirmModal": {
-      "layers": "Folgende Layer werden ebenfalls gelöscht:",
-      "apis": "Folgende APIs werden ebenfalls gelöscht:",
-      "storedData": "Die gespeicherten Daten werden ebenfalls gelöscht."
     }
   },
   "languages": {
@@ -253,7 +248,8 @@
     "datastructures": "Datenstrukturen",
     "access-management": "Zugriffsmanagement",
     "apis": "APIs",
-    "datapools": "Datenpools"
+    "datapools": "Datenpools",
+    "visualizations": "Visualisierungen"
   },
   "datasets": {
     "title": "Datensätze",
@@ -329,11 +325,11 @@
         },
         "dataFlow": {
           "title": "Datenfluss",
-          "description": "Konfiguriert, wie Daten durch Pipelines verarbeitet und über APIs bereitgestellt werden",
+          "description": "Konfiguriert, wie Daten durch Pipelines verarbeitet, gespeichert und über APIs bereitgestellt werden",
           "pipelines": {
-            "title": "Pipeline(s)",
+            "title": "Pipelines",
             "empty": "Noch keine Pipeline vorhanden",
-            "addButton": "Pipeline hinzufügen",
+            "addButton": "+ Pipeline erstellen",
             "unknownError": "Unbekannter Fehler.",
             "pipelineError": "Pipelinefehler",
             "activeLabel": "Aktiv",
@@ -352,18 +348,24 @@
             },
             "messages": {
               "deleteSuccess": "Pipeline wurde erfolgreich gelöscht.",
-              "deleteError": "Beim Löschen der Pipeline ist ein Fehler aufgetreten. Bitte versuche es erneut.",
-              "deleteUnavailable": "Es konnten nicht alle Daten dieses Datensatzes geladen werden. Pipelines können daher nicht gelöscht werden. Bitte versuchen Sie es später erneut."
+              "deleteError": "Beim Löschen der Pipeline ist ein Fehler aufgetreten. Bitte versuche es erneut."
             }
           },
+          "storages": {
+            "title": "Storages & APIs",
+            "empty": "Noch kein Datenspeicher vorhanden",
+            "emptyHint": "Datenspeicher können hier oder in einer Pipeline angelegt werden.",
+            "loadError": "Die Datenspeicher konnten nicht geladen werden.",
+            "apiOfStorage": "API dieses Speichers",
+            "noApi": {
+              "FROST": "Noch keine API · Der Sensordaten-Speicher wird über eine SensorThings API bereitgestellt.",
+              "POSTGIS": "Noch keine API · Der Geodaten-Speicher wird über eine WFS/WMS API bereitgestellt.",
+              "NGSI_LD": "Noch keine API · Der NGSI-Speicher wird über eine NGSI-LD API bereitgestellt."
+            },
+            "createApi": "+ API erstellen",
+            "apisWithoutStorage": "APIs ohne Datenspeicher"
+          },
           "apis": {
-            "title": "APIs",
-            "empty": "Noch keine API vorhanden",
-            "addButton": "API hinzufügen",
-            "sensorThings": "SensorThings API",
-            "sensorThingsSubtitle": "Zeitreihendaten",
-            "ows": "WFS/WMS API",
-            "owsSubtitle": "Geodaten",
             "standardLabels": {
               "STA": "SensorThings API",
               "OWS": "WFS/WMS",
@@ -393,9 +395,7 @@
               "subscriptionsOff": "Subscriptions: Aus",
               "writesOn": "Datenschreibzugriffe: An",
               "writesOff": "Datenschreibzugriffe: Aus"
-            },
-            "ngsiLd": "NGSI-LD API",
-            "ngsiLdSubtitle": "Kontextdaten"
+            }
           }
         },
         "apis": {
@@ -600,6 +600,113 @@
                 "internalAddress": "Das URL-Muster darf keine Loopback-, private oder andere interne Adresse enthalten."
               },
               "allowlistEmpty": "Keine Ziel-URLs. Neue Subscriptions über diese API werden abgelehnt."
+            }
+          }
+        },
+        "visualizations": {
+          "title": "Visualisierungen",
+          "accessPending": "Geänderte Berechtigungen sind noch nicht vollständig an die Dashboards übertragen. Der Zugriff auf Dashboards und Daten folgt trotzdem schon den aktuellen Berechtigungen.",
+          "empty": "Noch keine Visualisierungen vorhanden",
+          "loadError": "Die Visualisierungen konnten nicht geladen werden.",
+          "noDescription": "Keine Beschreibung vorhanden",
+          "addButton": "Visualisierung erstellen",
+          "dashboard": "Dashboard",
+          "dashboardSubtitle": "Diagramme",
+          "card": {
+            "actions": {
+              "edit": "Bearbeiten",
+              "view": "Details anzeigen",
+              "delete": "Löschen",
+              "openDashboard": "Dashboard öffnen",
+              "copyUrl": "URL kopieren"
+            },
+            "notYetProvisionedTooltip": "Das Dashboard ist noch nicht verfügbar.",
+            "draftBadge": "Nicht veröffentlicht",
+            "syncFailedBadge": "Synchronisierung fehlgeschlagen",
+            "deleteConfirm": {
+              "title": "Dashboard löschen",
+              "description": "Das Dashboard \"{name}\" wird endgültig gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+              "confirm": "Löschen"
+            },
+            "messages": {
+              "deleteSuccess": "Das Dashboard wurde gelöscht.",
+              "deleteError": "Beim Löschen des Dashboards ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte später erneut versuchen.",
+              "copySuccess": "URL wurde in die Zwischenablage kopiert.",
+              "syncError": "Das Dashboard \"{name}\" konnte nicht an den Dashboard-Dienst übertragen werden."
+            },
+            "menuLabel": "Aktionen für {name}",
+            "provisioningBadge": "Wird eingerichtet",
+            "provisioningHint": "Das Dashboard wird im Dashboard-Dienst eingerichtet. Das dauert meist nur wenige Sekunden.",
+            "syncFailedRetryScheduled": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die Plattform versucht es automatisch erneut. Nächster Versuch: {time}.",
+            "syncFailedRetryExhausted": "Die letzte Übertragung an den Dashboard-Dienst ist fehlgeschlagen. Die automatischen Versuche sind beendet. Die nächste Änderung am Datensatz, an seinen Dashboards oder an den Berechtigungen startet die Übertragung erneut.",
+            "syncErrorDetail": "Fehlermeldung: {error}"
+          },
+          "config": {
+            "title": {
+              "dashboard": "Neues Dashboard"
+            },
+            "type": {
+              "dashboard": "Dashboard"
+            },
+            "protectedBadge": "Geschützt",
+            "protectedBadgeTooltip": "Der Zugriff auf dieses Dashboard ist eingeschränkt und erfordert entsprechende Berechtigungen.",
+            "openDataBadge": "Open Data",
+            "tabs": {
+              "basicInfo": "Basisinformationen",
+              "options": "Optionen"
+            },
+            "options": {
+              "standalone": {
+                "title": "Darstellung",
+                "description": "Bestimmt, welche Elemente um das Dashboard herum erscheinen.",
+                "label": "Dashboard-Ansicht",
+                "values": {
+                  "0": "Normale Dashboard-Ansicht",
+                  "1": "Obere Navigation ausblenden",
+                  "2": "Obere Navigation und Titel ausblenden",
+                  "3": "Obere Navigation, Titel und Tabs ausblenden"
+                }
+              },
+              "publication": {
+                "title": "Veröffentlichung",
+                "description": "Bestimmt, ob User mit der Berechtigung „Datensatz-Dashboard: Lesen“ das Dashboard sehen. Die Veröffentlichung kann nur hier geändert werden.",
+                "releasedLabel": "Dashboard veröffentlichen",
+                "releasedDescription": "Ein nicht veröffentlichtes Dashboard ist nur für User mit der Berechtigung „Datensatz-Dashboard: Aktualisieren“ sichtbar. Ein veröffentlichtes Dashboard eines Open-Data-Datensatzes ist öffentlich."
+              },
+              "filters": {
+                "title": "Filter",
+                "description": "Bestimmt die Filterleiste und ihren Anfangszustand.",
+                "showLabel": "Filterleiste anzeigen",
+                "showDescription": "Wenn deaktiviert, öffnet sich das Dashboard ohne Filterleiste.",
+                "expansionLabel": "Anfangszustand der Filterleiste",
+                "expansionValues": {
+                  "DEFAULT": "Standard",
+                  "COLLAPSED": "Eingeklappt",
+                  "EXPANDED": "Ausgeklappt"
+                }
+              }
+            },
+            "form": {
+              "sectionTitle": "Basisinformationen",
+              "type": "Typ",
+              "title": "Name",
+              "titlePlaceholder": "",
+              "description": "Beschreibung",
+              "descriptionHint": "max. 150 Zeichen, optional",
+              "descriptionPlaceholder": "Optionale Beschreibung, falls später benötigt."
+            },
+            "messages": {
+              "createSuccess": "Das Dashboard wurde erstellt.",
+              "updateSuccess": "Das Dashboard wurde gespeichert.",
+              "saveError": "Beim Speichern ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+              "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte später erneut versuchen."
+            },
+            "errors": {
+              "title": {
+                "required": "Name ist erforderlich",
+                "maxLength": "Name darf maximal 255 Zeichen lang sein"
+              }
             }
           }
         }
@@ -957,6 +1064,7 @@
       }
     },
     "permissionsTab": {
+      "dashboardWithoutPayloadHint": "Berechtigungen für Datensatz-Dashboards öffnen nur das Dashboard. Damit Diagramme Daten anzeigen, ist zusätzlich die Berechtigung „Datensatz-Payload: Lesen“ erforderlich (außer bei Open Data).",
       "heading": "Berechtigungen",
       "searchPermissions": "Berechtigung suchen...",
       "selectedPersmissions": "{count} ausgewählt",
@@ -970,6 +1078,7 @@
       "dataPermissions": {
         "dataset": "Datensatz",
         "datasetPayload": "Datensatz-Payload",
+        "datasetDashboard": "Datensatz-Dashboard",
         "datasource": "Datenquelle",
         "datastructure": "Datenstruktur",
         "datapool": "Datenpool",
@@ -1090,8 +1199,10 @@
       "pageSizeMin": "Die Seitengröße muss mindestens 1 sein.",
       "endPageBeforeStartPage": "Die Endseite darf nicht kleiner als die Startseite sein.",
       "clientHeader": "Connection, Content-Length, Expect, Host, Keep-Alive, Proxy-Connection, TE, Trailer, Transfer-Encoding und Upgrade sind nicht erlaubt.",
-      "invalidCursorPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
-      "invalidCountPath": "Beginnen Sie mit $ und verwenden Sie nur Namen und Array-Positionen, z. B. $.meta.count, $.data oder $['total count'].",
+      "invalidCursorPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.next_cursor, $.data[0].id oder $['next cursor'].",
+      "invalidCountPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.meta.count, $.data oder $['total count'].",
+      "invalidEntriesPath": "Mit $ beginnen und nur Namen und Array-Positionen verwenden, z. B. $.data oder $['items'].",
+      "jsonPathTooLong": "Höchstens 255 Zeichen verwenden.",
       "paginationQueryDuplicate": "Ein Query-Parameter hat bereits diesen Namen.",
       "paginationHeaderDuplicate": "Ein Header hat bereits diesen Namen.",
       "paginationParameterDuplicate": "Ein anderer Paginierungsparameter hat bereits diesen Namen.",
@@ -1157,13 +1268,22 @@
       "testApiCall": "API-Aufruf {name} testen",
       "showResponse": "Response von {name} anzeigen",
       "response": {
-        "title": "Response",
+        "title": "Testergebnis",
         "empty": "Noch nicht getestet. „Testen“ sendet die Anfrage an die Quelle."
       },
       "moreActions": "Weitere Aktionen für {name}",
       "request": {
         "title": "Request",
         "question": "Welcher Endpunkt soll aufgerufen werden?"
+      },
+      "entries": {
+        "title": "Response",
+        "description": "Festlegen, welcher Teil der API-Response die zu verarbeitenden Daten enthält.",
+        "pathLabel": "Pfad zu den Einträgen",
+        "optional": "(optional)",
+        "pathHint": "JSON-Pfad angeben, z. B. $.data oder $.result.items. Leer lassen, wenn die Response einen einzelnen Eintrag oder eine Liste von Einträgen enthält.",
+        "summaryWithPath": "Einträge: {path}",
+        "summaryEmpty": "Gesamte Response"
       },
       "method": {
         "label": "Methode"
@@ -1210,6 +1330,7 @@
           "label": "Art der Paginierung",
           "pageNumber": "Seitennummer",
           "cursor": "Cursor",
+          "nextLink": "Next Link",
           "limitOffset": "Limit/Offset"
         },
         "pageParameter": {
@@ -1228,6 +1349,8 @@
           "label": "Endseite"
         },
         "cursorHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich Cursor.",
+        "entriesNotice": "Pagination-Pfade beziehen sich auf die gesamte Response, nicht auf die ausgewählten Einträge.",
+        "nextLinkHint": "Die Datenstruktur beschreibt die ganze Antwort, einschließlich nächstem Link.",
         "cursorPath": {
           "label": "Cursor-Pfad"
         },
@@ -1253,6 +1376,13 @@
         },
         "countPath": {
           "label": "Pfad zur Anzahl"
+        },
+        "nextLinkPath": {
+          "label": "Feld für den nächsten Link",
+          "placeholder": "Feld auswählen"
+        },
+        "maxLinks": {
+          "label": "Maximale Anzahl Links"
         }
       },
       "count": "{count, plural, one {# Aufruf} other {# Aufrufe}}"
@@ -1485,6 +1615,14 @@
       }
     }
   },
+  "dataStructurePicker": {
+    "open": "Datenstruktur öffnen",
+    "label": "Datenstruktur",
+    "select": "Datenstruktur wählen",
+    "change": "ändern",
+    "apply": "Anwenden",
+    "versionSuffix": "· Version {version}"
+  },
   "datastructures": {
     "title": "Übersicht: Datenstrukturen",
     "subtitle": "Alle Datenstrukturen, die in unserem Mandanten verfügbar sind.",
@@ -1492,10 +1630,14 @@
     "tableHeaders": {
       "name": "Name",
       "description": "Beschreibung",
-      "type": "Typ",
       "origin": "Herkunft",
       "versionNumber": "Version",
       "status": "Status"
+    },
+    "type": {
+      "STANDARD": "Standard",
+      "ADAPTED": "Adaptiert",
+      "CUSTOM": "Individuell"
     },
     "create": {
       "title": "Neue Datenstruktur",
@@ -1553,11 +1695,18 @@
     "errors": {
       "creationError": "Beim Anlegen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "duplicationError": "Beim Duplizieren der Version der Datenstruktur ist ein Fehler aufgetreten.",
+      "duplicationForbidden": "Für das Duplizieren dieser Version fehlt die Berechtigung.",
+      "duplicationReferenceUnavailable": "Die Version verweist auf eine Datenstruktur, die nicht verwendet werden darf. Die Version kann nicht dupliziert werden.",
+      "duplicationModelMissing": "Die Strukturdefinition dieser Version ist nicht mehr vorhanden. Die Version kann nicht dupliziert werden.",
+      "duplicationNumberTaken": "Die Versionsnummer wurde gerade vergeben. Bitte erneut duplizieren.",
+      "duplicationRegistryUnavailable": "Die Modellverwaltung ist nicht erreichbar. Bitte später erneut duplizieren.",
       "deletionError": "Beim Löschen der Version der Datenstruktur ist ein Fehler aufgetreten.",
       "versionNotSaved": "{version} kann nicht gespeichert werden: {reason}",
       "modelRootMissingError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil ihr gespeichertes Modell keine Wurzelklasse hat. Markieren Sie die Wurzelklasse im Diagramm, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
       "modelMemberUnreachableError": "Die Version kann nicht auf \"Verfügbar\" gesetzt werden, weil diese Klassen nicht mit der Wurzelklasse verbunden sind: {names}. Verbinden Sie sie mit der Wurzelklasse oder entfernen Sie sie, speichern Sie die Version und setzen Sie sie dann auf \"Verfügbar\".",
-      "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet."
+      "inUseError": "Diese Version wird noch von einer Datenquelle oder einem Datenspeicher verwendet.",
+      "versionNumberTaken": "Die Versionsnummer wurde gerade vergeben. Bitte erneut speichern.",
+      "registryUnavailable": "Die Modellverwaltung ist nicht erreichbar. Bitte später erneut speichern."
     },
     "infoModal": {
       "title": "Version kann nicht gelöscht werden",
@@ -1573,16 +1722,101 @@
       "confirm": "Verwerfen"
     },
     "editor": {
-      "newVersionTab": "Neue Version",
-      "newVersionTabNumbered": "Neue Version {number}"
+      "newVersionTab": "Entwurf {version}"
+    }
+  },
+  "dataStorages": {
+    "types": {
+      "FROST": "Sensordaten-Speicher",
+      "POSTGIS": "Geodaten-Speicher",
+      "NGSI_LD": "NGSI-Speicher"
     },
-    "type": {
-      "STANDARD": "Standard",
-      "ADAPTED": "Adaptiert",
-      "CUSTOM": "Individuell"
+    "status": {
+      "PROVISIONED": "Provisioniert",
+      "provisionedTables": "{count, plural, one {# Tabelle provisioniert} other {# Tabellen provisioniert}}",
+      "provisionedEntityTypes": "{count, plural, one {# Entitätstyp provisioniert} other {# Entitätstypen provisioniert}}",
+      "SCHEDULED_FOR_DELETION": "Zum Löschen vorgemerkt"
     },
-    "origin": {
-      "INDIVIDUAL": "Individuell"
+    "typeSubtitles": {
+      "FROST": "Für SensorThings API",
+      "POSTGIS": "Für WFS/WMS API",
+      "NGSI_LD": "Für NGSI-LD API"
+    },
+    "createButton": "+ Datenspeicher erstellen",
+    "selectType": "Datenspeichertyp wählen",
+    "modal": {
+      "createTitle": "{type} erstellen",
+      "name": "Name",
+      "description": "Beschreibung (optional)",
+      "descriptionPlaceholder": "Kurze Beschreibung des Datenspeichers",
+      "create": "Datenspeicher erstellen",
+      "editTitle": "{type} bearbeiten",
+      "saveChanges": "Änderungen speichern",
+      "entityTypes": "Entitätstypen",
+      "entityTypesHint": "Jeder Entitätstyp nutzt eine Datenstruktur. Gespeicherte Entitätstypen lassen sich nicht mehr ändern oder entfernen.",
+      "entityTypeName": "Entitätstyp",
+      "entityTypeNamePlaceholder": "Wird aus der Datenstruktur ausgelesen",
+      "addEntityType": "+ Weiteren Entitätstyp erstellen",
+      "entityTypesRequired": "Mindestens einen Entitätstyp anlegen.",
+      "tables": "Tabellen",
+      "mainTableName": "Name Haupttabelle",
+      "mainTableNamePlaceholder": "Name der Haupttabelle",
+      "mainTableNameHint": "Nur a–z, 0–9 und _",
+      "mainTableNameInvalid": "Nur Kleinbuchstaben a–z, Ziffern 0–9 und _. Das erste Zeichen darf keine Ziffer sein.",
+      "mainTableNameTaken": "Diesen Tabellennamen gibt es in diesem Datensatz schon.",
+      "tablesRequired": "Mindestens eine Tabelle anlegen.",
+      "addTable": "+ Weitere Tabelle erstellen",
+      "entityTypeBlockTitle": "Entitätstyp aus Datenstruktur",
+      "entityTypeActions": "Aktionen für Entitätstyp {number}",
+      "tableActions": "Aktionen für Tabelle {number}",
+      "remove": "Entfernen",
+      "tableInUseHint": "Da die Tabelle in einer Pipeline verwendet wird, kann die Datenstruktur nicht mehr geändert und die Tabelle nicht entfernt werden.",
+      "inUseByLayerHint": "Diese Tabelle wird von API-Layern verwendet. Zum Ändern der Datenstruktur müssen zuerst die Layer-Zuordnungen aufgehoben werden.",
+      "provisionedHint": "Datenstruktur und Name können nach der Freigabe nicht mehr geändert werden.",
+      "tableInUse": "Ein Pipeline-Knoten nutzt diese Tabelle. Zuerst den Knoten auf eine andere Tabelle umstellen.",
+      "changedMeanwhile": "Der Datenspeicher wurde inzwischen geändert und kann so nicht gespeichert werden. Neu laden verwirft die Änderungen in diesem Dialog.",
+      "dataLossTitle": "{count, plural, one {Provisionierte Tabelle entfernen?} other {Provisionierte Tabellen entfernen?}}",
+      "dataLossText": "{count, plural, one {Die gespeicherten Daten der Tabelle {names} werden bei der nächsten Freigabe gelöscht.} other {Die gespeicherten Daten der Tabellen {names} werden bei der nächsten Freigabe gelöscht.}}",
+      "layerLossTitle": "Tabelle mit API-Layern entfernen?",
+      "layerLossText": "{count, plural, =0 {Die API-Layer der Tabelle werden beim Speichern gelöscht.} one {Der API-Layer {names} wird beim Speichern gelöscht.} other {Die API-Layer {names} werden beim Speichern gelöscht.}}",
+      "pipelinesLoadError": "Die Pipelines konnten nicht geladen werden. Gespeicherte Tabellen lassen sich deshalb gerade nicht entfernen und keiner anderen Datenstruktur zuordnen.",
+      "newTableTitle": "Neue Tabelle",
+      "removeTable": "Tabelle {number} entfernen",
+      "removeEntityType": "Entitätstyp {number} entfernen",
+      "entityTypeDerivedHint": "Der Entitätstyp wird aus der gewählten Datenstruktur abgeleitet.",
+      "entityTypeNotDerivable": "Aus dieser Datenstruktur lässt sich kein gültiger Entitätstyp ableiten. Bitte eine andere Datenstruktur wählen.",
+      "dataStructureLoadError": "Die Datenstruktur konnte nicht geladen werden. Bitte erneut wählen oder später versuchen."
+    },
+    "messages": {
+      "createSuccess": "Datenspeicher wurde erstellt.",
+      "createError": "Beim Erstellen des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+      "createTypeExists": "Dieser Datensatz hat bereits einen {type}.",
+      "entityTypeExists": "Diesen Entitätstyp gibt es im Speicher schon.",
+      "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
+      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Bitte einen anderen Namen wählen.",
+      "updateSuccess": "Datenspeicher wurde gespeichert.",
+      "updateError": "Beim Speichern des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+      "scheduledSuccess": "Datenspeicher wurde zum Löschen vorgemerkt.",
+      "deleteSuccess": "Datenspeicher wurde gelöscht.",
+      "deleteError": "Beim Löschen des Datenspeichers ist ein Fehler aufgetreten. Bitte erneut versuchen.",
+      "deleteInUse": "Der Datenspeicher kann nicht gelöscht werden, da eine Pipeline ihn verwendet.",
+      "deleteChanged": "Der Datenspeicher wurde inzwischen geändert. Die Liste wurde neu geladen."
+    },
+    "actions": {
+      "edit": "Datenspeicher bearbeiten",
+      "menuLabel": "Aktionen für {name}",
+      "delete": "Datenspeicher löschen"
+    },
+    "deleteConfirm": {
+      "title": "Datenspeicher löschen?",
+      "provisioned": "Der Datenspeicher „{name}“ wird bei der nächsten Freigabe des Datensatzes entfernt; bis dahin bleiben seine Daten erhalten. Seine APIs und deren Layer werden sofort gelöscht.",
+      "notProvisioned": "Der Datenspeicher „{name}“ wird sofort gelöscht. Er enthält noch keine Daten. Zugehörige APIs werden mitgelöscht.",
+      "confirm": "Datenspeicher löschen"
+    },
+    "usage": {
+      "inUse": "In Verwendung",
+      "usedByPipelines": "{count, plural, one {Pipeline} other {Pipelines}}",
+      "storageHint": "{count, plural, one {Da eine Pipeline den Datenspeicher verwendet, kann er nicht gelöscht werden.} other {Da Pipelines den Datenspeicher verwenden, kann er nicht gelöscht werden.}}"
     }
   },
   "pipelineEditor": {
@@ -1608,7 +1842,7 @@
       "frostStorage": "Sensordaten-Speicher",
       "geoPersistence": "Geodaten-Speicher",
       "mapping": "Mapping",
-      "ngsiLd": "NGSI-LD-Speicher"
+      "ngsiLd": "NGSI-Speicher"
     },
     "palette": {
       "title": "Knoten"
@@ -1617,7 +1851,7 @@
       "general": "Allgemein",
       "sources": "Quellen",
       "trigger": "Trigger",
-      "storage": "Speicher",
+      "storage": "Senken",
       "transformation": "Transformation"
     },
     "paletteItems": {
@@ -1630,13 +1864,10 @@
       "cron": "Geplanter Trigger",
       "cronDesc": "Pipeline nach Zeitplan ausführen",
       "frostServer": "Sensordaten-Speicher",
-      "frostServerDesc": "Für SensorThings API",
       "geoPersistence": "Geodaten-Speicher",
-      "geoPersistenceDesc": "Für WFS/WMS API",
       "mapping": "Mapping",
       "mappingDesc": "Datenstrukturen mappen",
-      "ngsiLd": "NGSI-LD-Speicher",
-      "ngsiLdDesc": "Für NGSI-LD API"
+      "ngsiLd": "NGSI-Speicher"
     },
     "controlPanel": {
       "entryPoint": "Pipeline-Einstiegspunkt",
@@ -1683,18 +1914,6 @@
         "confirm": "Auswählen"
       }
     },
-    "sink": {
-      "locked": {
-        "provisioned": {
-          "title": "Bereitgestellt",
-          "description": "Dieser Datenspeicher wurde bereitgestellt und kann nicht mehr bearbeitet werden."
-        },
-        "inUseByLayer": {
-          "title": "In Verwendung",
-          "tooltip": "Dieser Datenspeicher wird von API-Layern verwendet. Zum Bearbeiten müssen zuerst die Layer-Zuordnungen aufgehoben werden."
-        }
-      }
-    },
     "frostPanel": {
       "details": "Details",
       "serverUrl": "Server-URL",
@@ -1739,17 +1958,15 @@
     },
     "geoPersistencePanel": {
       "title": "Geodaten-Speicher",
-      "tableName": "Tabellenname",
-      "tableNamePlaceholder": "Tabellennamen eingeben...",
-      "tableNameInvalid": "Erlaubt sind nur Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe oder ein Unterstrich sein.",
-      "dataStructureVersion": "Datenstruktur-Version",
-      "importDataStructure": "Datenstruktur importieren",
-      "changeDataStructure": "Datenstruktur ändern",
-      "details": "Details",
+      "table": "Tabelle",
+      "tablePlaceholder": "Tabelle auswählen",
+      "tableHint": "In diese Tabelle schreibt die Pipeline. Mehrere Pipelines können dieselbe Tabelle nutzen.",
+      "details": "Details zur Datenstruktur",
       "dataStructureName": "Datenstruktur",
       "versionNumber": "Version",
       "anonymousDataStructure": "Anonyme Datenstruktur",
-      "status": "Status"
+      "status": "Status",
+      "createTable": "+ Weitere Tabelle erstellen"
     },
     "mappingPanel": {
       "hint": "Definiere deine Datentransformations-Zuordnung im YAML- oder JSON-Format.",
@@ -1791,7 +2008,8 @@
         "invalidCronExpression": "{label} hat einen ungültigen CRON-Ausdruck. Muss 6-Feld NiFi-Syntax sein.",
         "orphanNode": "{label} ist mit keinem anderen Knoten verbunden",
         "minimumFunctionalNodes": "Pipeline muss mindestens einen funktionalen Knoten zwischen Start und Ende haben",
-        "duplicateTableName": "Der Tabellenname \"{tableName}\" wird bereits in der Pipeline \"{pipeline}\" verwendet",
+        "dataStorageUnavailable": "Der Datenspeicher dieses Knotens ist nicht mehr verfügbar.",
+        "tableUnavailable": "Die gewählte Tabelle ist nicht mehr verfügbar.",
         "cronMqttIncompatible": "Ein CRON-Trigger kann nicht mit einer MQTT-Datenquelle verwendet werden. Bitte eine Pull-Quelle (SQL oder HTTP) verwenden.",
         "cronSourceConnectorUnknown": "Der Quell-Konnektor konnte nicht ermittelt werden; ein CRON-Trigger funktioniert nur mit einer Pull-Quelle (SQL oder HTTP), nicht mit MQTT.",
         "sourceRequiresCron": "{label} braucht einen CRON-Trigger. Bitte einen CRON-Knoten mit dieser Datenquelle verbinden.",
@@ -1828,9 +2046,7 @@
         "cronTriggerCapacity": "{label} ist ein zusätzlicher Zeitplan-Trigger an der Datenquelle; der Trigger-Port fasst höchstens einen",
         "edgeFormIncompatible": "{label} kann {form} von {upstreamLabel} nicht verarbeiten; akzeptiert wird: {accepted}",
         "mappingChainStructureMismatch": "Die Output-Datenstruktur in Mapping-Node {upstreamLabel} und die Input-Datenstruktur in Mapping-Node {label} sind inkompatibel",
-        "ngsiLdEntityTypeInvalid": "Der Entitätstyp von {label} ist nicht gültig",
-        "ngsiLdEntityTypeCoreTerm": "Der Entitätstyp von {label} ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen",
-        "ngsiLdEntityTypeVersionConflict": "Der Entitätstyp \"{entityType}\" verwendet in der Pipeline \"{pipeline}\" eine andere Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden"
+        "entityTypeUnavailable": "Der gewählte Entitätstyp ist nicht mehr verfügbar."
       }
     },
     "toolbar": {
@@ -1850,27 +2066,6 @@
       "discardConfirmTitle": "Pipeline wirklich verwerfen?",
       "discardConfirmDescription": "Sind Sie sicher, dass Sie die Pipeline verwerfen möchten? Diese Aktion kann nicht rückgängig gemacht werden."
     },
-    "dataLoss": {
-      "title": "Gespeicherte Daten verwerfen und neu erzeugen?",
-      "description": "Die Änderung {count, plural, one {des Datenspeichers} other {der Datenspeicher}} {storages} verwirft alle gespeicherten Daten dieses Datensatzes. Die Daten werden beim nächsten Ausführen der Pipeline neu erzeugt. Alle bisher gespeicherten Daten gehen dauerhaft verloren.",
-      "confirm": "Gespeicherte Daten verwerfen",
-      "ngsiLdTitle": "Entitäten und Subscriptions des alten Typs löschen?",
-      "ngsiLdDescription": "Diese Änderung setzt einen neuen Entitätstyp für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Die Entitäten und die Subscriptions des alten Typs werden bei der nächsten Freigabe gelöscht. Die Pipeline schreibt danach Entitäten des neuen Typs. Clients müssen neue Subscriptions anlegen.",
-      "ngsiLdConfirm": "Entitäten bei Freigabe löschen",
-      "ngsiLdVersionTitle": "Subscriptions des Entitätstyps löschen?",
-      "ngsiLdVersionDescription": "Diese Änderung setzt eine neue Version der Datenstruktur für {count, plural, one {den NGSI-LD-Datenspeicher} other {die NGSI-LD-Datenspeicher}} {storages}. Der Entitätstyp erhält damit einen neuen @context. Die Subscriptions des Entitätstyps werden bei der nächsten Freigabe gelöscht, weil ihr @context nicht mehr besteht. Clients müssen neue Subscriptions anlegen. Ihre Entitäten bleiben erhalten.",
-      "ngsiLdVersionConfirm": "Subscriptions bei Freigabe löschen"
-    },
-    "dataSinkNodeRemoval": {
-      "title": "Datenspeicher entfernen?",
-      "description": "Daten, Layer oder APIs dieses Datensatzes können von diesem Datenspeicher abhängen. Sie können beim Speichern gelöscht werden.",
-      "confirm": "Entfernen"
-    },
-    "removalConfirm": {
-      "title": "Datenspeicher löschen?",
-      "description": "Die aus den Pipelines entfernten Datenspeicher werden beim Speichern gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
-      "confirm": "Speichern und löschen"
-    },
     "header": {
       "loadFailed": "Es konnten nicht alle Daten geladen werden. Das Bearbeiten der Pipelines ist daher nicht möglich. Bitte versuchen Sie es später erneut.",
       "saveAll": "Alle speichern",
@@ -1881,12 +2076,6 @@
       "saveFailed": "Speichern fehlgeschlagen: {names}",
       "saveSuccess": "Pipeline \"{name}\" erfolgreich gespeichert",
       "datasourceScopeViolation": "\"{name}\" kann nicht gespeichert werden: Eine oder mehrere Datenquellen sind für diesen Datenpool nicht erlaubt.",
-      "tableNameConflict": "{names} kann nicht gespeichert werden: Ein Geo-Persistenz-Tabellenname wird bereits von einem anderen Datenspeicher dieses Datensatzes verwendet.",
-      "ngsiLdEntityTypeVersionConflict": "{names} kann nicht gespeichert werden: Ein anderer NGSI-LD-Datenspeicher dieses Datensatzes verwendet den Entitätstyp {entityTypes} mit einer anderen Datenstruktur-Version. Alle Datenspeicher eines Entitätstyps müssen dieselbe Datenstruktur-Version verwenden.",
-      "ngsiLdEntityTypeCoreTerm": "{names} kann nicht gespeichert werden: Der Entitätstyp {entityTypes} ist ein reservierter NGSI-LD-Begriff. Wähle einen anderen Entitätstyp.",
-      "dataSinkInUseError": "{names} kann nicht gespeichert werden: Ein Datenspeicher wird noch von mindestens einem Layer verwendet.",
-      "unconfirmedDataLossError": "{names} kann nicht gespeichert werden: Die Änderung verwirft gespeicherte Daten.",
-      "missingDataStructureUrn": "{names} kann nicht gespeichert werden: Der Geo-Persistenz-Knoten ist nicht valide. Weise ihm seine Datenstruktur neu zu oder lösche ihn und lege ihn neu an.",
       "notDraftError": "Der Datensatz muss im Entwurfsstatus sein, um Änderungen vorzunehmen.",
       "sagaInFlightError": "Der Datensatz wird gerade verarbeitet. Bitte versuche es später erneut.",
       "mappingStillInUse": "Ein aus Pipeline {name} entferntes Mapping kann nicht gelöscht werden, weil es noch von einer anderen Pipeline verwendet wird.",
@@ -2016,15 +2205,9 @@
       }
     },
     "ngsiLdPanel": {
-      "title": "NGSI-LD-Speicher",
-      "dataStructureVersion": "Datenstruktur-Version",
       "entityType": "Entitätstyp",
-      "entityTypePlaceholder": "z. B. WeatherObserved",
-      "entityTypeInvalid": "Erlaubt sind 1 bis 63 Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe sein.",
-      "entityTypeCoreTerm": "Dieser Name ist ein Begriff des NGSI-LD-Core-Kontexts. Wähle einen anderen Namen.",
-      "shareStorageHint": "Die Pipeline \"{pipeline}\" schreibt diesen Entitätstyp in einen NGSI-LD-Speicher. Diese Pipeline kann in denselben Speicher schreiben. Die Entitäten erhalten dann die Attribute beider Pipelines.",
-      "shareStorage": "In diesen Speicher schreiben",
-      "sharedStorageHint": "Pipeline {pipelines} schreibt ebenfalls in diesen Speicher. Eine Änderung hier gilt für alle diese Pipelines."
+      "entityTypeSelectPlaceholder": "Entitätstyp auswählen",
+      "createEntityType": "+ Weiteren Entitätstyp erstellen"
     }
   },
   "datastructureEditor": {
@@ -2054,11 +2237,18 @@
       "menuTitle": "Exportieren",
       "menuSubtitle": "Version als Datei exportieren"
     },
+    "attributeTypes": {
+      "multipleTypes": "Mehrere Datentypen",
+      "allowedTypes": "Erlaubte Datentypen",
+      "allowedTypesHint": "Ein Wert hat einen der ausgewählten Datentypen. Es ist ein Wert, keine Liste. Mindestens zwei Datentypen auswählen. Ein Geodaten-Speicher legt für jeden Datentyp außer String eine eigene Spalte an."
+    },
     "nameValidation": {
       "required": "Geben Sie einen Namen ein.",
       "invalidCharacters": "Erlaubt sind nur Buchstaben (a–z, A–Z), Ziffern und Unterstriche. Das erste Zeichen muss ein Buchstabe oder ein Unterstrich sein.",
       "duplicateElement": "Ein anderes Element im Diagramm hat bereits diesen Namen.",
       "duplicateAttribute": "Ein anderes Attribut dieser Klasse hat bereits diesen Namen.",
+      "typedColumnName": "Ein anderes Attribut mit mehreren Datentypen verwendet diesen Namen für eine seiner typisierten Spalten in einem Geodaten-Speicher.",
+      "columnNameTooLong": "Dieser Name oder der Name einer seiner typisierten Spalten (zum Beispiel mit \"_multilinestring\") ist länger als 63 Bytes. Ein Geodaten-Speicher kann keine Spalte mit diesem Namen speichern. Einen kürzeren Namen verwenden.",
       "duplicateEnumValue": "Mehrere Werte haben denselben Namen.",
       "emptyEnumValue": "Der Wert darf nicht leer sein.",
       "invalidNames": "Mindestens ein Name eines Elements, Attributs oder Enum-Werts ist ungültig oder wird mehrfach verwendet."
@@ -2088,15 +2278,49 @@
     },
     "newVersion": {
       "title": "Neue Version",
-      "startEmpty": "Leer beginnen",
-      "startEmptySubtitle": "Beginnt mit einem leeren Canvas"
+      "startEmpty": "Leer starten",
+      "startEmptySubtitle": "Beginnt mit einem leeren Canvas",
+      "duplicate": "Duplizieren…",
+      "duplicateSubtitle": "Struktur und Beschreibung übernehmen und adaptieren"
+    },
+    "duplicate": {
+      "title": "Duplizieren",
+      "basedOn": "Basierend auf",
+      "latest": "Neueste",
+      "createAs": "Erstellen als",
+      "newVersion": "Neue Version",
+      "newVersionDescription": "Wird als nächste Version von {name} erstellt",
+      "newDatastructure": "Neue Datenstruktur",
+      "newDatastructureDescription": "Wird als eigenständige Kopie ohne Bezug zu {name} erstellt",
+      "descriptionPlaceholder": "Wofür wird diese Datenstruktur verwendet?",
+      "copyName": "{name} – Kopie",
+      "datastructureDraftHint": "Neue Datenstruktur startet als Entwurf",
+      "createDatastructure": "Datenstruktur erstellen",
+      "saveFirst": {
+        "title": "Vor dem Duplizieren speichern",
+        "description": "Es gibt ungespeicherte Änderungen. Nach dem Speichern öffnet sich direkt „Duplizieren“.",
+        "invalidHint": "Enthält eine der Strukturen ungültige Einträge, wird nicht gespeichert. Diese müssen zuerst korrigiert werden, danach kann dupliziert werden.",
+        "confirm": "Speichern und duplizieren"
+      }
+    },
+    "versionSelection": {
+      "versionJump": "Versionssprung",
+      "major": "Major",
+      "majorDescription": "Bestehendes ändert sich grundlegend. Die erste Stelle steigt.",
+      "minor": "Minor",
+      "minorDescription": "Es kommt nur etwas hinzu, alles andere bleibt gleich. Die zweite Stelle steigt.",
+      "expectedNumberHint": "Voraussichtliche Versionsnummer. Die endgültige Nummer wird beim Speichern vergeben.",
+      "draftHint": "Neue Version startet als Entwurf",
+      "createVersion": "Version erstellen"
     },
     "tabActions": "Aktionen für {name}",
     "tabMenu": {
       "deleteTitle": "Löschen",
       "deleteSubtitle": "Version dauerhaft löschen",
       "discardTitle": "Verwerfen",
-      "discardSubtitle": "Ungespeicherte Version entfernen"
+      "discardSubtitle": "Ungespeicherte Version entfernen",
+      "duplicateTitle": "Duplizieren…",
+      "duplicateSubtitle": "Version als Grundlage kopieren"
     },
     "unsavedTab": "ungespeichert",
     "versionTabs": "Versionen",

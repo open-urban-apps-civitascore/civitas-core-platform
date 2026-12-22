@@ -84,6 +84,9 @@ public enum AdapterErrorCode {
   NIFI_AUTH_ERROR(
       3605, false, "NiFi OIDC authentication error: %s", "Pipeline authentication failed"),
 
+  // 37xx: Superset (34xx belongs to GeoServer)
+  SUPERSET_AUTH_ERROR(3703, false, "Superset authentication error: %s", "Authentication failed"),
+
   // 9xxx: Unknown/unexpected errors
   UNKNOWN_ERROR(9001, false, "Unexpected error: %s", "Internal error"),
   SERIALIZATION_ERROR(9002, false, "Serialization error: %s", "Data processing error"),

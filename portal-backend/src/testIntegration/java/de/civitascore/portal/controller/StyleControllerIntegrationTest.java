@@ -3,9 +3,12 @@ package de.civitascore.portal.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.input.StyleInputDTO;
@@ -296,14 +299,22 @@ class StyleControllerIntegrationTest
   @DisplayName("Delete Protection Tests")
   class DeleteProtectionTests {
 
+    private DataSinkTable postgisTable(DataSet ds) {
+      DataSink sink = portalData.dataSink(ds, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+      DataStructureVersion version =
+          portalData.attachModel(
+              portalData.dataStructureVersion(portalData.dataStructure()),
+              portalData.dataStructureVersionModel("Road"));
+      return portalData.table(sink, "roads", version.getModelUrn());
+    }
+
     @Test
     @DisplayName("Should return 409 when deleting a Style that is a Layer's default style")
     void shouldReturn409WhenStyleReferencedByLayerAsDefault() {
       getEndpointPath(); // ensures testDataSetId is initialized
       DataSet ds = dataSetRepository.findById(testDataSetId).orElseThrow();
       Style style = portalData.style(ds);
-      DataSink dataSink = portalData.dataSink(ds, portalData.pipeline(ds));
-      Layer layer = portalData.layer(ds, dataSink);
+      Layer layer = portalData.layer(ds, postgisTable(ds));
       layer.setDefaultStyle(style);
       layerRepository.save(layer);
 
@@ -323,8 +334,7 @@ class StyleControllerIntegrationTest
       getEndpointPath(); // ensures testDataSetId is initialized
       DataSet ds = dataSetRepository.findById(testDataSetId).orElseThrow();
       Style style = portalData.style(ds);
-      DataSink dataSink = portalData.dataSink(ds, portalData.pipeline(ds));
-      Layer layer = portalData.layer(ds, dataSink);
+      Layer layer = portalData.layer(ds, postgisTable(ds));
       layer.getAlternativeStyles().add(style);
       layerRepository.save(layer);
 

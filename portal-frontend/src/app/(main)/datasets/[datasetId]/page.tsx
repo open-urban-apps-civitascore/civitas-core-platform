@@ -38,6 +38,7 @@ const DatasetPage = async (props: DatasetPageProps) => {
       groupCount={groupCount}
       roleCount={roleCount}
       datapoolOptions={datapoolOptions}
+      dashboardPublicUrl={process.env.DASHBOARD_PUBLIC_URL ?? ''}
     />
   )
 }

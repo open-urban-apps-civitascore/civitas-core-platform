@@ -1,6 +1,6 @@
 {
   "name": "LogMessage",
-  "comments": "Error sink: records that fail JSON conversion or RecordPath mapping are logged here (WARN + bulletin) instead of being dropped silently. A durable/recoverable dead-letter sink can later replace this terminal node without changing the surrounding wiring.",
+  "comments": "Error sink: records that fail JSON conversion or the Mapping are logged here (WARN + bulletin) instead of being dropped silently. A durable/recoverable dead-letter sink can later replace this terminal node without changing the surrounding wiring.",
   "position": {
     "x": 0.0,
     "y": 400.0

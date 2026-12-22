@@ -1,5 +1,5 @@
 meta {
-  name: Get DataSink by ID
+  name: Get Data storage by ID
   type: http
   seq: 3
 }
@@ -26,16 +26,11 @@ tests {
     }
   });
 
-  test("Reports its type and configuration", function() {
+  test("Reports its type, status and tables", function() {
     if (res.getStatus() === 200) {
-      expect(res.body.dataSinkType).to.be.a('string');
-      expect(res.body.configuration).to.be.an('object');
-    }
-  });
-
-  test("Reports whether it is provisioned", function() {
-    if (res.getStatus() === 200) {
-      expect(res.body.provisioned).to.be.a('boolean');
+      expect(res.body.dataSinkType).to.equal('POSTGIS');
+      expect(res.body.status).to.be.oneOf(['CONFIGURED', 'PROVISIONED', 'SCHEDULED_FOR_DELETION']);
+      expect(res.body.configuration.tables).to.be.an('array');
     }
   });
 }
@@ -43,5 +38,5 @@ tests {
 docs {
   **Precondition:** `dataSetId` and `dataSinkId` are set.
 
-  **Expected Response:** 200 OK, body contains the DataSink with matching `id`, including the `inUseByPipeline` and `inUseByLayer` flags, the `provisioned` flag and (for POSTGIS) the inline DataStructureVersion summary.
+  **Expected Response:** 200 OK, body contains the Data storage with matching `id`: `status`, the `inUseByPipeline` and `inUseByLayer` flags, and in `configuration` its `tables` or `entityTypes`, each with `id`, name, `element`, the inline DataStructureVersion summary and its own `status`.
 }

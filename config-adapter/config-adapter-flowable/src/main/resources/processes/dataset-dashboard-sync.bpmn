@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Brings the dashboards and their rights to Superset without touching FROST, APISIX, GeoServer or
+     the pipelines. The portal starts it for a dashboard change and for a change of dashboard rights
+     on an AVAILABLE dataset. No step changes infrastructure that a later step can break, so there is
+     no compensation: a failed step fails the saga, and the portal marks the dashboards. -->
+<definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:flowable="http://flowable.org/bpmn" xmlns:xs="http://www.w3.org/2001/XMLSchema" id="Definitions_DashboardSync" targetNamespace="http://civitas.de/saga">
+  <error id="stepFailedError" errorCode="STEP_FAILED" name="Step Failed"/>
+  <process id="dataset-dashboard-sync" name="Dataset Dashboard Sync Saga" isExecutable="true">
+    <startEvent id="start" name="Start">
+      <outgoing>flow-start</outgoing>
+    </startEvent>
+    <exclusiveGateway id="views-gateway" name="Has Geo Sink?" default="flow-views-skip">
+      <incoming>flow-start</incoming>
+      <outgoing>flow-views-ensure</outgoing>
+      <outgoing>flow-views-skip</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="ensure-readable-views" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Ensure PostGIS Views">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="postgis"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="ENSURE_READABLE_VIEWS"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="ensure-readable-views"/>
+      </extensionElements>
+      <incoming>flow-views-ensure</incoming>
+      <outgoing>flow-views-superset</outgoing>
+    </serviceTask>
+    <boundaryEvent id="readable-views-error" name="Step Failed" attachedToRef="ensure-readable-views">
+      <outgoing>flow-views-error</outgoing>
+      <errorEventDefinition id="ErrorEventDefinition_1" errorRef="stepFailedError"/>
+    </boundaryEvent>
+    <serviceTask id="sync-superset" flowable:class="de.civitascore.configadapter.flowable.common.delegate.SagaStepDelegate" name="Sync Superset Dashboard">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="adapterName" stringValue="superset"/>
+        <flowable:field xsi:type="xs:anyType" name="operation" stringValue="REGISTER_DATASET"/>
+        <flowable:field xsi:type="xs:anyType" name="stepId" stringValue="sync-superset"/>
+      </extensionElements>
+      <incoming>flow-views-skip</incoming>
+      <incoming>flow-views-superset</incoming>
+      <outgoing>flow-superset-success</outgoing>
+    </serviceTask>
+    <boundaryEvent id="superset-error" name="Step Failed" attachedToRef="sync-superset">
+      <outgoing>flow-superset-error</outgoing>
+      <errorEventDefinition id="ErrorEventDefinition_2" errorRef="stepFailedError"/>
+    </boundaryEvent>
+    <serviceTask id="publish-success" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Success Result">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="success"/>
+      </extensionElements>
+      <incoming>flow-superset-success</incoming>
+      <outgoing>flow-publish-success-end</outgoing>
+    </serviceTask>
+    <serviceTask id="publish-failure" flowable:async="true" flowable:class="de.civitascore.configadapter.flowable.common.delegate.ResultPublishDelegate" name="Publish Failure Result">
+      <extensionElements>
+        <flowable:field xsi:type="xs:anyType" name="resultType" stringValue="failure"/>
+        <flowable:field xsi:type="xs:anyType" name="supportsCompensation" stringValue="false"/>
+      </extensionElements>
+      <incoming>flow-views-error</incoming>
+      <incoming>flow-superset-error</incoming>
+      <outgoing>flow-publish-failure-end</outgoing>
+    </serviceTask>
+    <endEvent id="end" name="Saga Completed">
+      <incoming>flow-publish-success-end</incoming>
+    </endEvent>
+    <endEvent id="error-end" name="Saga Failed">
+      <incoming>flow-publish-failure-end</incoming>
+    </endEvent>
+    <sequenceFlow id="flow-start" sourceRef="start" targetRef="views-gateway"/>
+    <sequenceFlow id="flow-views-ensure" name="yes" sourceRef="views-gateway" targetRef="ensure-readable-views">
+      <conditionExpression xsi:type="tFormalExpression" id="FormalExpression_1">${execution.getVariable('hasGeoSink') == true}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="flow-views-skip" name="no" sourceRef="views-gateway" targetRef="sync-superset"/>
+    <sequenceFlow id="flow-views-superset" sourceRef="ensure-readable-views" targetRef="sync-superset"/>
+    <sequenceFlow id="flow-superset-success" sourceRef="sync-superset" targetRef="publish-success"/>
+    <sequenceFlow id="flow-publish-success-end" sourceRef="publish-success" targetRef="end"/>
+    <sequenceFlow id="flow-views-error" sourceRef="readable-views-error" targetRef="publish-failure"/>
+    <sequenceFlow id="flow-superset-error" sourceRef="superset-error" targetRef="publish-failure"/>
+    <sequenceFlow id="flow-publish-failure-end" sourceRef="publish-failure" targetRef="error-end"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_Process_1" bpmnElement="dataset-dashboard-sync">
+      <bpmndi:BPMNShape id="BPMNShape_StartEvent_1" bpmnElement="start">
+        <dc:Bounds height="36.0" width="36.0" x="50.0" y="182.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ExclusiveGateway_1" bpmnElement="views-gateway" isMarkerVisible="true">
+        <dc:Bounds height="50.0" width="50.0" x="130.0" y="175.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_1" bpmnElement="ensure-readable-views">
+        <dc:Bounds height="50.0" width="110.0" x="230.0" y="175.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_BoundaryEvent_1" bpmnElement="readable-views-error">
+        <dc:Bounds height="36.0" width="36.0" x="266.0" y="207.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_2" bpmnElement="sync-superset">
+        <dc:Bounds height="50.0" width="110.0" x="400.0" y="175.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_BoundaryEvent_2" bpmnElement="superset-error">
+        <dc:Bounds height="36.0" width="36.0" x="436.0" y="207.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_3" bpmnElement="publish-success">
+        <dc:Bounds height="50.0" width="110.0" x="570.0" y="175.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_ServiceTask_4" bpmnElement="publish-failure">
+        <dc:Bounds height="50.0" width="110.0" x="570.0" y="295.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_EndEvent_1" bpmnElement="end">
+        <dc:Bounds height="36.0" width="36.0" x="740.0" y="182.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_EndEvent_2" bpmnElement="error-end">
+        <dc:Bounds height="36.0" width="36.0" x="740.0" y="302.0"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_1" bpmnElement="flow-start" sourceElement="BPMNShape_StartEvent_1" targetElement="BPMNShape_ExclusiveGateway_1">
+        <di:waypoint xsi:type="dc:Point" x="86.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="130.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_2" bpmnElement="flow-views-ensure" sourceElement="BPMNShape_ExclusiveGateway_1" targetElement="BPMNShape_ServiceTask_1">
+        <di:waypoint xsi:type="dc:Point" x="180.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="230.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_3" bpmnElement="flow-views-skip" sourceElement="BPMNShape_ExclusiveGateway_1" targetElement="BPMNShape_ServiceTask_2">
+        <di:waypoint xsi:type="dc:Point" x="155.0" y="175.0"/>
+        <di:waypoint xsi:type="dc:Point" x="155.0" y="140.0"/>
+        <di:waypoint xsi:type="dc:Point" x="455.0" y="140.0"/>
+        <di:waypoint xsi:type="dc:Point" x="455.0" y="175.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_4" bpmnElement="flow-views-superset" sourceElement="BPMNShape_ServiceTask_1" targetElement="BPMNShape_ServiceTask_2">
+        <di:waypoint xsi:type="dc:Point" x="340.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="400.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_5" bpmnElement="flow-superset-success" sourceElement="BPMNShape_ServiceTask_2" targetElement="BPMNShape_ServiceTask_3">
+        <di:waypoint xsi:type="dc:Point" x="510.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="570.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_6" bpmnElement="flow-publish-success-end" sourceElement="BPMNShape_ServiceTask_3" targetElement="BPMNShape_EndEvent_1">
+        <di:waypoint xsi:type="dc:Point" x="680.0" y="200.0"/>
+        <di:waypoint xsi:type="dc:Point" x="740.0" y="200.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_7" bpmnElement="flow-views-error" sourceElement="BPMNShape_BoundaryEvent_1" targetElement="BPMNShape_ServiceTask_4">
+        <di:waypoint xsi:type="dc:Point" x="284.0" y="243.0"/>
+        <di:waypoint xsi:type="dc:Point" x="284.0" y="320.0"/>
+        <di:waypoint xsi:type="dc:Point" x="570.0" y="320.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_8" bpmnElement="flow-superset-error" sourceElement="BPMNShape_BoundaryEvent_2" targetElement="BPMNShape_ServiceTask_4">
+        <di:waypoint xsi:type="dc:Point" x="454.0" y="243.0"/>
+        <di:waypoint xsi:type="dc:Point" x="454.0" y="310.0"/>
+        <di:waypoint xsi:type="dc:Point" x="570.0" y="310.0"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_9" bpmnElement="flow-publish-failure-end" sourceElement="BPMNShape_ServiceTask_4" targetElement="BPMNShape_EndEvent_2">
+        <di:waypoint xsi:type="dc:Point" x="680.0" y="320.0"/>
+        <di:waypoint xsi:type="dc:Point" x="740.0" y="320.0"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

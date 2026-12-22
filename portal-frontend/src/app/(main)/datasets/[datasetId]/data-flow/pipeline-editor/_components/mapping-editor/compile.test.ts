@@ -535,3 +535,78 @@ describe('a copy operation written as an object with sourcePath', () => {
     expect(savedAgain(objectForm)['$.target']).toBe('$.source')
   })
 })
+
+describe('a direct copy into a target with more than one type', () => {
+  const source: SchemaTree = {
+    name: 'src',
+    fields: [
+      { path: '$.temp', name: 'temp', type: 'number', portType: 'scalar' },
+      { path: '$.count', name: 'count', type: 'int', portType: 'scalar' },
+      { path: '$.alarm', name: 'alarm', type: 'bool', portType: 'scalar' },
+      { path: '$.label', name: 'label', type: 'str', portType: 'scalar' },
+      { path: '$.mixed', name: 'mixed', type: 'str', portType: 'scalar', anyOf: ['str', 'bool', 'number'] },
+      { path: '$.textual', name: 'textual', type: 'str', portType: 'scalar', anyOf: ['str', 'date'] },
+      { path: '$.located', name: 'located', type: 'str', portType: 'scalar', anyOf: ['str', 'number', 'Point'] },
+    ],
+  }
+  const target: SchemaTree = {
+    name: 'tgt',
+    fields: [
+      {
+        path: '$.result',
+        name: 'result',
+        type: 'str',
+        portType: 'scalar',
+        anyOf: ['str', 'number', 'int', 'bool', 'date', 'Point'],
+      },
+      { path: '$.value', name: 'value', type: 'number', portType: 'scalar' },
+    ],
+  }
+
+  const savedCopy = (sourcePath: string, targetPath = '$.result') =>
+    compileCanvas(
+      [
+        { id: SOURCE_NODE_ID, type: 'mega', position: { x: 0, y: 0 }, data: { role: 'source', fields: source.fields } },
+        { id: TARGET_NODE_ID, type: 'mega', position: { x: 0, y: 0 }, data: { role: 'target', fields: target.fields } },
+      ],
+      [{ id: 'e', source: SOURCE_NODE_ID, sourceHandle: sourcePath, target: TARGET_NODE_ID, targetHandle: targetPath }],
+    ).fields[targetPath]
+
+  it.each([
+    ['$.temp', 'Number'],
+    ['$.count', 'Integer'],
+    ['$.alarm', 'Boolean'],
+  ])('names the type of the source field %s, so the sink keeps it a JSON %s', (sourcePath, valueType) => {
+    expect(savedCopy(sourcePath)).toEqual({ op: 'copy', sourcePath, valueType })
+  })
+
+  it('names the type Any for a source with more than one type that can be a number or a boolean', () => {
+    expect(savedCopy('$.mixed')).toEqual({ op: 'copy', sourcePath: '$.mixed', valueType: 'Any' })
+  })
+
+  it('stays a plain path for a text source, also with more than one text type', () => {
+    expect(savedCopy('$.label')).toBe('$.label')
+    expect(savedCopy('$.textual')).toBe('$.textual')
+  })
+
+  it('stays a plain path for a source with more than one type that can be a geometry', () => {
+    expect(savedCopy('$.located')).toBe('$.located')
+  })
+
+  it('stays a plain path for a target with one type', () => {
+    expect(savedCopy('$.temp', '$.value')).toBe('$.temp')
+  })
+
+  it('keeps the type when the Mapping is opened and saved again', () => {
+    const built = decompileConfig(
+      { ...documentOf({ '$.result': { op: 'copy', sourcePath: '$.temp', valueType: 'Number' } }), positions: {} },
+      source,
+      target,
+    )
+    expect(compileCanvas(built.nodes, built.edges).fields['$.result']).toEqual({
+      op: 'copy',
+      sourcePath: '$.temp',
+      valueType: 'Number',
+    })
+  })
+})

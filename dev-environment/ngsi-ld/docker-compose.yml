@@ -1,8 +1,9 @@
 # ============================================================
 # CIVITAS CORE - NGSI-LD stack, lean variant (Dev Mode)
 # ============================================================
-# - civitas-ngsild-db:  PostgreSQL + PostGIS, one database "ngb" (in production provided by the
-#                       Operator). Each Dataset is one Scorpio tenant: one schema in "ngb".
+# - Database:          the database "ngb" on the central PostgreSQL server postgis-dev-env
+#                       (dev-environment/postgres, created on an empty volume; in production provided
+#                       by the Operator). Each Dataset is one Scorpio tenant: one schema in "ngb".
 # - civitas-scorpio:    Scorpio NGSI-LD broker, the image of the platform (../../scorpio: All-in-One
 #                       with Kafka and the patches of the platform). One schema for each tenant
 #                       (SCORPIO_TENANT_ISOLATION=schema). History (Temporal API) through Scorpio,
@@ -22,27 +23,6 @@
 # ============================================================
 
 services:
-  ngsild-db:
-    image: imresamu/postgis:17-3.5@sha256:35fe7dceda62bfe7d2965b0ba78d915ff9f901b5e0466d633ecc58421b5b5210
-    container_name: civitas-ngsild-db
-    environment:
-      POSTGRES_DB: ngb
-      POSTGRES_USER: ngb
-      POSTGRES_PASSWORD: ngb
-    volumes:
-      - ngsild_db_volume:/var/lib/postgresql/data
-      - ./initdb:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -d ngb -U ngb"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-    # Host access for inspection only (5432-5439 are taken by the other databases).
-    ports:
-      - "127.0.0.1:5440:5432"
-    networks:
-      - civitas-network
-
   scorpio:
     build:
       # The image of the platform, with the patches (scorpio/patches), so that the dev environment
@@ -52,11 +32,11 @@ services:
     image: civitas/scorpio:6.0.1-patch11
     container_name: civitas-scorpio
     environment:
-      DBHOST: civitas-ngsild-db
-      # Owner of the database "ngb", no superuser (initdb/01-scorpio.sql).
-      DBUSER: scorpio
-      DBPASS: scorpio
-      DBNAME: ngb
+      DBHOST: postgis-dev-env
+      # Owner of the database "ngb", no superuser (postgres/initdb/02-create-shared-databases.sh).
+      DBUSER: ${NGSILD_DB_USER:-scorpio}
+      DBPASS: ${NGSILD_DB_PASSWORD:-scorpio}
+      DBNAME: ${NGSILD_DB_NAME:-ngb}
       SCORPIO_TENANT_ISOLATION: schema
       BUSHOST: kafka
       BUSPORT: "29092"
@@ -74,9 +54,6 @@ services:
     # Reachable from the host for debugging only, on the loopback.
     ports:
       - "127.0.0.1:9090:9090"
-    depends_on:
-      ngsild-db:
-        condition: service_healthy
     # No healthcheck: the image is distroless (no shell, no curl). Readiness from the host:
     # curl http://localhost:9090/q/health/ready
     networks:
@@ -125,7 +102,6 @@ services:
       - civitas-network
 
 volumes:
-  ngsild_db_volume:
   ngsild_contexts_volume:
 
 networks:

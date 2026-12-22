@@ -46,6 +46,10 @@ public final class PortStructureGenerator {
 
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
+  /** The JSON types of a {@code SCALAR} field, in a fixed order, so the rendering is stable. */
+  private static final List<String> SCALAR_TYPES =
+      List.of("string", "number", "integer", "boolean");
+
   /** The GeoJSON schema a point refers to, the one the structure editor writes for its Point. */
   private static final String GEOJSON_POINT = "https://geojson.org/schema/Point.json";
 
@@ -149,12 +153,20 @@ public final class PortStructureGenerator {
         property.put("type", "string");
         property.put("format", "date-time");
       }
+      case SCALAR ->
+          property.put("anyOf", SCALAR_TYPES.stream().map(PortStructureGenerator::typed).toList());
       case POINT -> property.put("$ref", GEOJSON_POINT);
     }
     if (field.primaryKey()) {
       property.put("x-core-primaryKey", true);
     }
     return property;
+  }
+
+  private static Map<String, Object> typed(String type) {
+    Map<String, Object> branch = new LinkedHashMap<>();
+    branch.put("type", type);
+    return branch;
   }
 
   private static Map<String, Object> ref(String className) {

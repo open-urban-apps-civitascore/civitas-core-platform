@@ -1,5 +1,5 @@
 import type { FieldNode, FieldType, GeometryType, SchemaTree } from '../_types'
-import { field, isGeometryType } from '../_types'
+import { anyOfField, field, isGeometryType } from '../_types'
 
 /**
  * Builds the mapping editor's field tree from a DataStructure version's persisted JSON-Schema
@@ -42,6 +42,7 @@ interface SchemaNode {
   readonly 'x-core-primaryKey'?: unknown
   readonly properties?: unknown
   readonly allOf?: unknown
+  readonly anyOf?: unknown
   readonly required?: unknown
   readonly type?: unknown
   readonly format?: unknown
@@ -226,6 +227,7 @@ const resolveRecordRoot = (root: SchemaNode, defs: Record<string, SchemaNode>): 
   return { className: selected, definition: mergeDefinition(defs[selected], defs) }
 }
 
+/** The name of the model's root class, or null for a flat root, an enumeration or a broken model. */
 const scalarTypeOf = (node: SchemaNode): FieldType => {
   const type = asString(node.type)
   if (type === 'integer') return 'int'
@@ -241,6 +243,26 @@ const scalarTypeOf = (node: SchemaNode): FieldType => {
   // Deliberately permissive: exotic-but-valid schema constructs (type arrays, const/oneOf, "null")
   // must not block the editor, so anything unrecognized degrades to a plain string port.
   return 'str'
+}
+
+const PRIMITIVE_JSON_TYPES: ReadonlySet<string> = new Set(['string', 'integer', 'number', 'boolean'])
+
+/** The type of an `anyOf` branch: a primitive type or a GeoJSON geometry. Null for any other branch. */
+const branchTypeOf = (branch: SchemaNode | null): FieldType | null => {
+  if (!branch) return null
+  const ref = asString(branch.$ref)
+  if (ref) return geometryTypeOf(ref)
+  return PRIMITIVE_JSON_TYPES.has(asString(branch.type) ?? '') ? scalarTypeOf(branch) : null
+}
+
+/**
+ * The types of an `anyOf` whose every branch is a primitive or a geometry type, as the structure
+ * editor writes it for an attribute that allows more than one type. Null for any other node.
+ */
+const anyOfTypesOf = (node: SchemaNode): FieldType[] | null => {
+  if (!Array.isArray(node.anyOf) || node.anyOf.length === 0) return null
+  const types = node.anyOf.map(branch => branchTypeOf(asNode(branch)))
+  return types.every(type => type !== null) ? (types as FieldType[]) : null
 }
 
 const geometryTypeOf = (ref: string): GeometryType | null => {
@@ -297,7 +319,10 @@ const fieldFor = (
     return field(path, name, 'object', required, children)
   }
 
-  const scalar = field(path, name, scalarTypeOf(node), required)
+  const anyOfTypes = anyOfTypesOf(node)
+  const scalar = anyOfTypes
+    ? anyOfField(path, name, anyOfTypes, required)
+    : field(path, name, scalarTypeOf(node), required)
   // Only a scalar can carry the conceptual primary key — mirrors the engine's isScalar rule.
   return node['x-core-primaryKey'] === true ? { ...scalar, primaryKey: true } : scalar
 }

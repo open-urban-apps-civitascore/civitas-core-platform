@@ -13,8 +13,10 @@ import static org.mockito.Mockito.when;
 
 import de.civitascore.modelforge.contract.ArtifactId;
 import de.civitascore.modelforge.contract.ArtifactKind;
+import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
+import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
 import de.civitascore.modelforge.contract.DependencyGraphView;
 import de.civitascore.modelforge.contract.DependencyQuery;
@@ -56,6 +58,39 @@ class ModelRegistryGatewayTest {
   @BeforeEach
   void injectRealObjectMapper() {
     ReflectionTestUtils.setField(gateway, "objectMapper", new ObjectMapper());
+  }
+
+  @Nested
+  @DisplayName("the batch read of payloads")
+  class FetchPayloads {
+
+    private static final String FIRST = "urn:core:platform:civitas:dashboard:common:first";
+    private static final String SECOND = "urn:core:platform:civitas:dashboard:common:second";
+
+    @Test
+    void fetchPayloads_manyUrns_oneRegistryCallKeyedByUrn() {
+      when(modelForge.getArtifacts(List.of(new ArtifactId(FIRST), new ArtifactId(SECOND))))
+          .thenReturn(
+              Map.of(
+                  new ArtifactId(FIRST),
+                  new ArtifactView(
+                      new ArtifactId(FIRST),
+                      new ObjectMapper().readTree("{\"title\":\"Traffic\"}"))));
+
+      Map<String, ModelRegistryGateway.RegistryDocument> documents =
+          gateway.fetchPayloads(List.of(FIRST, SECOND, FIRST));
+
+      assertThat(documents).containsOnlyKeys(FIRST);
+      assertThat(documents.get(FIRST).content()).containsEntry("title", "Traffic");
+      verify(modelForge).getArtifacts(any());
+      verify(modelForge, never()).getArtifact(any());
+    }
+
+    @Test
+    void fetchPayloads_noUrns_readsNothing() {
+      assertThat(gateway.fetchPayloads(List.of())).isEmpty();
+      verifyNoInteractions(modelForge);
+    }
   }
 
   @Nested
@@ -216,7 +251,7 @@ class ModelRegistryGatewayTest {
       model.put("$id", id);
       model.put("type", "object");
       return gateway.storeModel(
-          existingLogicalUrn, HOST_ID, "Host", model, null, VersionBump.MINOR);
+          existingLogicalUrn, HOST_ID, "Host", model, null, VersionBump.MINOR, null);
     }
 
     @Test
@@ -395,21 +430,25 @@ class ModelRegistryGatewayTest {
     private static final String SOURCE_PIN =
         "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2:1.0.0";
     private static final String COPY_PIN =
-        "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2:3.0.0";
+        "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2:2.1.0";
 
     @Test
-    @DisplayName("copies the pinned version and returns the copy's pin")
+    @DisplayName("copies the pinned version with the chosen bump and returns the copy's pin")
     void copiesThePinnedVersion() {
       ArtifactId source = new ArtifactId(SOURCE_PIN);
       when(modelForge.existing(List.of(source))).thenReturn(Set.of(source));
       when(modelForge.copyVersion(any()))
           .thenReturn(new ArtifactWriteResult(new ArtifactId(COPY_PIN), Map.of()));
 
-      ModelRegistryGateway.ModelPin pin = gateway.copyModelVersion(SOURCE_PIN);
+      ModelRegistryGateway.ModelPin pin =
+          gateway.copyModelVersion(SOURCE_PIN, VersionBump.MINOR, "2.0.0");
 
-      verify(modelForge).copyVersion(new CopyVersionCommand(source));
+      verify(modelForge)
+          .copyVersion(
+              new CopyVersionCommand(
+                  source, de.civitascore.modelforge.contract.VersionBump.MINOR, "2.0.0"));
       assertThat(pin.versionedUrn()).isEqualTo(COPY_PIN);
-      assertThat(pin.version()).isEqualTo("3.0.0");
+      assertThat(pin.version()).isEqualTo("2.1.0");
     }
 
     @Test
@@ -417,7 +456,7 @@ class ModelRegistryGatewayTest {
     void refusesAMissingVersion() {
       when(modelForge.existing(any())).thenReturn(Set.of());
 
-      assertThatThrownBy(() -> gateway.copyModelVersion(SOURCE_PIN))
+      assertThatThrownBy(() -> gateway.copyModelVersion(SOURCE_PIN, VersionBump.MAJOR, null))
           .isInstanceOf(ModelMissingException.class);
       verify(modelForge, never()).copyVersion(any());
     }
@@ -435,11 +474,11 @@ class ModelRegistryGatewayTest {
         "urn:core:platform:civitas:datastructure:common:6ddf8001-3ba6-83db-8d23-b547419c1ff2";
 
     @Test
-    @DisplayName("deletes the version line the pin names")
-    void deletesTheLineOfThePin() {
+    @DisplayName("deletes the version the pin names")
+    void deletesTheVersionOfThePin() {
       gateway.deleteModelVersion(ROOT_PIN);
 
-      verify(modelForge).deleteVersionLine(new ArtifactId(ROOT_PIN));
+      verify(modelForge).deleteVersion(new ArtifactId(ROOT_PIN));
     }
 
     @ParameterizedTest
@@ -455,12 +494,11 @@ class ModelRegistryGatewayTest {
     }
 
     @Test
-    @DisplayName("asks what blocks the version line the pin names")
-    void asksWhatBlocksTheLine() {
+    @DisplayName("asks what blocks the version the pin names")
+    void asksWhatBlocksTheVersion() {
       String sink =
           "urn:core:platform:civitas:datasink:common:762a05c3-4783-8446-b3cb-8240eee1227a";
-      when(modelForge.versionLineDeletionBlockers(new ArtifactId(ROOT_PIN)))
-          .thenReturn(List.of(sink));
+      when(modelForge.versionDeletionBlockers(new ArtifactId(ROOT_PIN))).thenReturn(List.of(sink));
 
       assertThat(gateway.versionReferencesTo(ROOT_PIN)).containsExactly(sink);
     }
@@ -530,6 +568,77 @@ class ModelRegistryGatewayTest {
           new ModelRegistryGateway.RegistryDocument(null, null);
 
       assertThat(gateway.isUnchanged(stored, Map.of(), null)).isTrue();
+    }
+  }
+
+  @Nested
+  @DisplayName("the static name of a DataSet manifest")
+  class DataSetStaticName {
+
+    private static final UUID DATA_SET_ID = UUID.fromString("83ebca2a-bf11-88fe-8a5b-692d06529fd7");
+    private static final String MANIFEST_URN =
+        "urn:core:platform:civitas:dataset:common:" + DATA_SET_ID;
+
+    @Test
+    @DisplayName("creates the manifest with the static name")
+    void createDataSetManifest_withStaticName_storesTheStaticName() {
+      when(modelForge.createArtifact(any()))
+          .thenReturn(new ArtifactWriteResult(new ArtifactId(MANIFEST_URN + ":1.0.0"), Map.of()));
+
+      gateway.createDataSetManifest(DATA_SET_ID, "Readings", "readings_06529fd7");
+
+      ArgumentCaptor<CreateArtifactCommand> command =
+          ArgumentCaptor.forClass(CreateArtifactCommand.class);
+      verify(modelForge).createArtifact(command.capture());
+      assertThat(command.getValue().content().path("title").asText()).isEqualTo("Readings");
+      assertThat(command.getValue().content().path("staticName").asText())
+          .isEqualTo("readings_06529fd7");
+    }
+
+    @Test
+    @DisplayName("adds a missing static name to an existing manifest")
+    void ensureDataSetStaticName_manifestWithoutName_addsTheName() {
+      when(modelForge.getArtifact(new ArtifactId(MANIFEST_URN)))
+          .thenReturn(
+              Optional.of(
+                  new ArtifactView(
+                      new ArtifactId(MANIFEST_URN + ":1.0.0"),
+                      new ObjectMapper().createObjectNode().put("title", "Readings"))));
+      ArtifactId pinned = new ArtifactId(MANIFEST_URN + ":1.0.0");
+      when(modelForge.existing(List.of(pinned))).thenReturn(Set.of(pinned));
+      when(modelForge.overwriteVersion(any()))
+          .thenReturn(new ArtifactWriteResult(pinned, Map.of()));
+
+      gateway.ensureDataSetStaticName(MANIFEST_URN, "readings_06529fd7");
+
+      ArgumentCaptor<OverwriteVersionCommand> command =
+          ArgumentCaptor.forClass(OverwriteVersionCommand.class);
+      verify(modelForge).overwriteVersion(command.capture());
+      assertThat(command.getValue().artifactId()).isEqualTo(pinned);
+      assertThat(command.getValue().kind()).isEqualTo(ArtifactKind.DATA_SET);
+      verify(modelForge, never()).saveArtifact(any());
+      assertThat(command.getValue().content().path("staticName").asText())
+          .isEqualTo("readings_06529fd7");
+      assertThat(command.getValue().content().path("title").asText()).isEqualTo("Readings");
+    }
+
+    @Test
+    @DisplayName("writes nothing when the manifest already has the static name")
+    void ensureDataSetStaticName_nameAlreadyStored_writesNothing() {
+      when(modelForge.getArtifact(new ArtifactId(MANIFEST_URN)))
+          .thenReturn(
+              Optional.of(
+                  new ArtifactView(
+                      new ArtifactId(MANIFEST_URN + ":1.0.0"),
+                      new ObjectMapper()
+                          .createObjectNode()
+                          .put("title", "Readings")
+                          .put("staticName", "readings_06529fd7"))));
+
+      gateway.ensureDataSetStaticName(MANIFEST_URN, "readings_06529fd7");
+
+      verify(modelForge, never()).saveArtifact(any());
+      verify(modelForge, never()).overwriteVersion(any());
     }
   }
 }

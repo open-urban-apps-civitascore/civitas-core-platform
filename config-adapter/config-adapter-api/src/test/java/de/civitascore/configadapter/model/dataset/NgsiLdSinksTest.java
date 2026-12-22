@@ -119,6 +119,18 @@ class NgsiLdSinksTest {
     assertEquals(List.of("A"), sinks.entityTypes());
   }
 
+  @Test
+  void readsEveryEntityTypeOfOneDataStorage() {
+    Map<String, Object> weather = new HashMap<>(sink("NGSI_LD", "A", null));
+    weather.put("id", "urn:core:dataset:acme:datasink:storage:1.0.0");
+    Map<String, Object> parking = new HashMap<>(sink("NGSI_LD", "B", null));
+    parking.put("id", "urn:core:dataset:acme:datasink:storage:1.0.0");
+
+    NgsiLdSinks sinks = NgsiLdSinks.from(Map.of("datasinks", List.of(weather, parking)), true);
+
+    assertEquals(List.of("A", "B"), sinks.entityTypes());
+  }
+
   /** D5: two Data storages of one entity type and one version are one entity type of the guard. */
   @Test
   void mergesTwoDataStoragesWithTheSameEntityTypeAndVersion() {
@@ -228,6 +240,18 @@ class NgsiLdSinksTest {
   void aTeardownNeedsNoContextDocument() {
     assertEquals(List.of("A"), NgsiLdSinks.from(sinkWithContext(null), false).entityTypes());
     assertEquals(List.of("A"), NgsiLdSinks.from(sinkWithContext("x"), false).entityTypes());
+  }
+
+  /** A Data storage that waits for its removal is one entry without configuration. */
+  @Test
+  void aTeardownSkipsAnEntryWithoutConfiguration() {
+    Map<String, Object> pending = new HashMap<>();
+    pending.put("type", "NGSI_LD");
+    pending.put("configuration", null);
+    Map<String, Object> payload = Map.of("datasinks", List.of(pending, sink("NGSI_LD", "A", null)));
+
+    assertEquals(List.of("A"), NgsiLdSinks.from(payload, false).entityTypes());
+    assertThrows(IllegalArgumentException.class, () -> NgsiLdSinks.from(payload, true));
   }
 
   @Test

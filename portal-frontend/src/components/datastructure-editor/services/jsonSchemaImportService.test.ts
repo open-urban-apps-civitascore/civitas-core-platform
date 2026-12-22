@@ -5,7 +5,12 @@ import { servedModel, servedRootWithPart } from '@/test-support/datastructureFix
 import type { DatastructureDiagram, DatastructureNode } from '../types/diagram'
 import type { DatastructureElement } from '../types/elements'
 import { exportToJsonSchema } from './jsonSchemaExportService'
-import { diagramFromJsonSchema, importFromJsonSchema, SchemaImportError } from './jsonSchemaImportService'
+import {
+  diagramFromJsonSchema,
+  importFromJsonSchema,
+  rootClassKeyOf,
+  SchemaImportError,
+} from './jsonSchemaImportService'
 
 type JsonSchemaObject = Record<string, unknown>
 
@@ -885,5 +890,259 @@ describe('importFromJsonSchema — the served model', () => {
     }
 
     expect(importFromJsonSchema(document).nodes).toHaveLength(2)
+  })
+})
+
+describe('an attribute with more than one type', () => {
+  const stationWith = (reading: JsonSchemaObject, required: string[] = []): JsonSchemaObject => ({
+    $ref: '#/$defs/Station',
+    $defs: {
+      Station: {
+        type: 'object',
+        title: 'Station',
+        properties: { reading },
+        required,
+      },
+    },
+  })
+  const station = (anyOf: unknown): JsonSchemaObject => stationWith({ anyOf })
+
+  /** The `reading` property after an import and a new export. */
+  const reexportedReading = (document: JsonSchemaObject): JsonSchemaObject | undefined => {
+    const exported = exportToJsonSchema(diagramFromJsonSchema(document, 'Station'))
+    const definitions = Object.values(exported.$defs as Record<string, JsonSchemaObject>)
+    const properties = definitions.map(definition => definition.properties as Record<string, JsonSchemaObject>)
+    return properties.find(property => property?.reading)?.reading
+  }
+
+  const readingOf = (document: JsonSchemaObject) => {
+    const element = importFromJsonSchema(document).nodes[0].data.element
+    return element.type === 'class' ? element.attributes[0] : null
+  }
+
+  it('keeps the types through export and import, also in a list', () => {
+    expectRoundTrip(
+      diagram([
+        {
+          id: 'e1',
+          name: 'Observation',
+          type: 'class',
+          attributes: [
+            {
+              id: 'a1',
+              name: 'result',
+              type: 'String',
+              additionalTypes: ['Integer', 'Boolean', 'Number'],
+              multiplicity: '1..1',
+            },
+            { id: 'a2', name: 'samples', type: 'Number', additionalTypes: ['DateTime'], multiplicity: '*' },
+          ],
+          operations: [],
+        },
+      ]),
+    )
+  })
+
+  it('reads an anyOf of primitive types as the first type and its additional types', () => {
+    const reading = readingOf(
+      station([{ type: 'number' }, { type: 'string', format: 'date-time' }, { type: 'boolean' }]),
+    )
+
+    expect(reading?.type).toBe('Number')
+    expect(reading?.additionalTypes).toEqual(['DateTime', 'Boolean'])
+  })
+
+  it('reads a geometry branch as a type and its crs as the crs of the attribute', () => {
+    const reading = readingOf(
+      station([{ type: 'string' }, { $ref: 'https://geojson.org/schema/Point.json', crs: 'EPSG:25832' }]),
+    )
+
+    expect(reading?.type).toBe('String')
+    expect(reading?.additionalTypes).toEqual(['Point'])
+    expect(reading?.meta).toEqual({ gisInfo: { crs: 'EPSG:25832' } })
+  })
+
+  it('does not keep the anyOf as a keyword of its own, so a later change to one type drops it', () => {
+    const reading = readingOf(station([{ type: 'number' }, { type: 'string' }]))
+
+    expect(reading?.meta?.schemaKeywords).toBeUndefined()
+  })
+
+  it('reads an anyOf with only one distinct type as a plain attribute', () => {
+    const reading = readingOf(station([{ type: 'integer' }, { type: 'integer' }]))
+
+    expect(reading?.type).toBe('Integer')
+    expect(reading?.additionalTypes).toBeUndefined()
+  })
+
+  it('drops a null branch and reads the other types, and a null branch makes a single value optional', () => {
+    const reading = importFromJsonSchema(stationWith({ anyOf: [{ type: 'number' }, { type: 'null' }] }, ['reading']))
+      .nodes[0].data.element
+
+    expect(reading.type === 'class' ? reading.attributes[0] : null).toMatchObject({
+      type: 'Number',
+      multiplicity: '0..1',
+    })
+  })
+
+  it.each([
+    ['one type and null', [{ type: 'number' }, { type: 'null' }]],
+    ['one type two times', [{ type: 'number' }, { type: 'number' }]],
+  ])('does not keep an anyOf of %s, so the export writes one type', (_, anyOf) => {
+    expect(readingOf(station(anyOf))?.meta?.schemaKeywords).toBeUndefined()
+    expect(reexportedReading(station(anyOf))).toEqual({ type: 'number' })
+  })
+
+  it('does not keep an anyOf of one type and null inside the items of a list', () => {
+    const document = stationWith({ type: 'array', items: { anyOf: [{ type: 'number' }, { type: 'null' }] } })
+
+    expect(readingOf(document)?.meta?.itemSchemaKeywords).toBeUndefined()
+    expect(reexportedReading(document)).toEqual({ type: 'array', items: { type: 'number' } })
+  })
+
+  it('keeps a "string" type next to an anyOf that it cannot read, so the schema is not looser', () => {
+    const anyOf = [{ format: 'email' }, { format: 'uri' }]
+
+    expect(reexportedReading(stationWith({ type: 'string', anyOf }))).toEqual({ type: 'string', anyOf })
+    expect(reexportedReading(stationWith({ type: 'array', items: { type: 'string', anyOf } }))).toEqual({
+      type: 'array',
+      items: { type: 'string', anyOf },
+    })
+  })
+
+  it('reads an anyOf of several types and null as an attribute with more than one type', () => {
+    const reading = readingOf(station([{ type: 'number' }, { type: 'string' }, { type: 'null' }]))
+
+    expect(reading?.type).toBe('Number')
+    expect(reading?.additionalTypes).toEqual(['String'])
+    expect(reading?.meta?.schemaKeywords).toBeUndefined()
+  })
+
+  it('reads the shape an earlier export wrote, a "string" type next to the anyOf', () => {
+    const reading = readingOf(stationWith({ type: 'string', anyOf: [{ type: 'integer' }, { type: 'boolean' }] }))
+
+    expect(reading?.type).toBe('Integer')
+    expect(reading?.additionalTypes).toEqual(['Boolean'])
+    expect(reading?.meta?.schemaKeywords).toBeUndefined()
+  })
+
+  it.each([
+    [
+      'a branch with more keywords',
+      [
+        { type: 'number', minimum: 0 },
+        { type: 'string', maxLength: 10 },
+      ],
+    ],
+    ['a branch with a description', [{ type: 'number', description: 'Value' }, { type: 'string' }]],
+    ['a format the editor does not write in a branch', [{ type: 'string', format: 'email' }, { type: 'number' }]],
+    ['an object branch', [{ type: 'string' }, { type: 'object' }]],
+    ['an array branch', [{ type: 'string' }, { type: 'array', items: { type: 'string' } }]],
+    ['a GeoJSON branch that is no geometry', [{ type: 'string' }, { $ref: 'https://geojson.org/schema/Feature.json' }]],
+    ['a branch without a type', [{ type: 'string' }, {}]],
+    ['only a null branch', [{ type: 'null' }]],
+    ['an empty anyOf', []],
+    [
+      'geometries with different CRS',
+      [
+        { $ref: 'https://geojson.org/schema/Point.json', crs: 'EPSG:4326' },
+        { $ref: 'https://geojson.org/schema/Polygon.json', crs: 'EPSG:25832' },
+      ],
+    ],
+  ])('keeps %s unchanged as a keyword of a String attribute', (_, anyOf) => {
+    const reading = readingOf(station(anyOf))
+
+    expect(reading?.type).toBe('String')
+    expect(reading?.additionalTypes).toBeUndefined()
+    expect(reading?.meta?.schemaKeywords).toEqual({ anyOf })
+    // No "string" type next to it: the kept anyOf alone says which values are allowed.
+    expect(reexportedReading(station(anyOf))).toEqual({ anyOf })
+  })
+
+  it('keeps an anyOf that it cannot read inside the items of a list', () => {
+    const anyOf = [{ type: 'number', minimum: 0 }, { type: 'string' }]
+    const document = stationWith({ type: 'array', items: { anyOf } })
+
+    expect(readingOf(document)?.meta?.itemSchemaKeywords).toEqual({ anyOf })
+    expect(reexportedReading(document)).toEqual({ type: 'array', items: { anyOf } })
+  })
+
+  it('keeps a format next to an anyOf that it reads', () => {
+    const document = stationWith({ anyOf: [{ type: 'number' }, { type: 'string' }], format: 'uri' })
+
+    const reading = readingOf(document)
+
+    expect(reading?.format).toBeUndefined()
+    expect(reading?.meta?.schemaKeywords).toEqual({ format: 'uri' })
+    expect(reexportedReading(document)).toEqual({ anyOf: [{ type: 'number' }, { type: 'string' }], format: 'uri' })
+  })
+
+  it('keeps an anyOf that is not a list as a keyword', () => {
+    expect(readingOf(station({ type: 'string' }))?.meta?.schemaKeywords).toEqual({ anyOf: { type: 'string' } })
+  })
+
+  it('opens a stored version with a nullable anyOf instead of an empty canvas', () => {
+    const imported = diagramFromJsonSchema(stationWith({ anyOf: [{ type: 'number' }, { type: 'null' }] }), 'Station')
+
+    expect(imported.nodes).toHaveLength(1)
+  })
+})
+
+describe('rootClassKeyOf', () => {
+  const testClass = {
+    $id: 'urn:core:platform:civitas:element:common:9b17305a-51da-89c4-b518-c1e6609eb23a',
+    type: 'object',
+    title: 'TestClass',
+    required: ['attribut'],
+    properties: { attribut: { type: 'string' } },
+  }
+
+  it('finds the class that the served root copies, whatever the title of the Data structure', () => {
+    const model = {
+      $id: 'urn:core:platform:civitas:datastructure:common:8483e5ea-ebe5-4f23-afb6-61e494977d97',
+      type: 'object',
+      title: 'TitleTest',
+      required: ['attribut'],
+      properties: { attribut: { type: 'string' } },
+      $defs: { TestClass: testClass },
+    }
+    expect(rootClassKeyOf(model)).toBe('TestClass')
+  })
+
+  it('follows a root $ref and a wrapper root', () => {
+    expect(rootClassKeyOf({ $ref: '#/$defs/TestClass', $defs: { TestClass: testClass } })).toBe('TestClass')
+    expect(
+      rootClassKeyOf({
+        title: 'Wrapper',
+        properties: { item: { $ref: '#/$defs/TestClass' } },
+        $defs: { TestClass: testClass },
+      }),
+    ).toBe('TestClass')
+  })
+
+  it('finds the copied class also when another class refers back to it', () => {
+    const station = {
+      type: 'object',
+      title: 'Station',
+      properties: { name: { type: 'string' }, sensors: { type: 'array', items: { $ref: '#/$defs/Sensor' } } },
+    }
+    const sensor = {
+      type: 'object',
+      title: 'Sensor',
+      properties: { value: { type: 'number' }, station: { $ref: '#/$defs/Station' } },
+    }
+    const model = { title: 'Messnetz', properties: station.properties, $defs: { Station: station, Sensor: sensor } }
+    expect(rootClassKeyOf(model)).toBe('Station')
+  })
+
+  it('finds no class for a flat root that copies none', () => {
+    expect(rootClassKeyOf({ title: 'Flat', type: 'object', properties: { value: { type: 'number' } } })).toBeNull()
+    expect(
+      rootClassKeyOf({ title: 'Flat', properties: { value: { type: 'number' } }, $defs: { TestClass: testClass } }),
+    ).toBeNull()
+  })
+
+  it('finds no class for a reference to a missing class', () => {
+    expect(rootClassKeyOf({ $ref: '#/$defs/Missing', $defs: {} })).toBeNull()
   })
 })

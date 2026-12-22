@@ -12,6 +12,9 @@ import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -28,6 +31,7 @@ import de.civitascore.portal.util.SagaInFlightException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
@@ -86,8 +90,8 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
         (data, dataSet) -> {
           DataSink sink = data.dataSink(dataSet);
           DataSinkInputDTO input = new DataSinkInputDTO();
+          input.setName("Sensordaten-Speicher");
           input.setDataSinkType(DataSinkType.FROST);
-          input.setConfiguration(Map.of());
           return new Fixture(sink.getId(), input);
         });
 
@@ -105,14 +109,23 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
         Layer.class,
         (data, dataSet) -> {
           NamedApi ows = data.namedApi(dataSet, ApiStandard.OWS);
-          Layer layer = data.layer(dataSet, data.dataSink(dataSet), ows);
+          Layer layer = data.layer(dataSet, postgisTable(data, dataSet), ows);
           LayerInputDTO input = new LayerInputDTO();
           input.setLayerName(layer.getLayerName());
-          input.setDataSinkId(layer.getDataSink().getId());
+          input.setTableId(layer.getTable().getId());
           return new Fixture(layer.getId(), input);
         });
 
     return registry;
+  }
+
+  private static DataSinkTable postgisTable(PortalTestDataFactory data, DataSet dataSet) {
+    DataSink sink = data.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    DataStructureVersion version =
+        data.attachModel(
+            data.dataStructureVersion(data.dataStructure()),
+            data.dataStructureVersionModel("Road"));
+    return data.table(sink, "roads", version.getModelUrn());
   }
 
   static Stream<Class<?>> subEntityTypes() {
@@ -124,6 +137,15 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
         .map(SubEntityGuardWiringIntegrationTest::loadClass)
         .sorted(Comparator.comparing(Class::getSimpleName));
   }
+
+  /** The sub-entities whose DataSetOwnedService the parameterized sweeps drive. */
+  static Stream<Class<?>> serviceSubEntityTypes() {
+    return subEntityTypes().filter(type -> !OWN_SERVICE.contains(type));
+  }
+
+  /** Tables and entity types change through the configuration of their Data storage. */
+  private static final Set<Class<?>> OWN_SERVICE =
+      Set.of(DataSinkTable.class, DataSinkEntityType.class);
 
   private static Class<?> loadClass(BeanDefinition definition) {
     try {
@@ -174,11 +196,12 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
             "An entity extending DataSetOwnedEntity is claimed to follow the dataset lifecycle. "
                 + "Register a fixture so this sweep proves its service enforces that, or move the "
                 + "entity off the superclass if it is editable independently of its dataset.")
-        .containsExactlyInAnyOrderElementsOf(fixtures.keySet());
+        .containsExactlyInAnyOrderElementsOf(
+            Stream.concat(fixtures.keySet().stream(), OWN_SERVICE.stream()).toList());
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("update() is rejected when the parent DataSet is READY")
   void updateRejectedWhenParentIsReady(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -193,7 +216,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("update() is rejected when the parent DataSet is AVAILABLE")
   void updateRejectedWhenParentIsAvailable(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -207,7 +230,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("update() is rejected while a saga is in flight on a DRAFT parent")
   void updateRejectedWhileSagaInFlight(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -221,7 +244,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("create() is rejected when the parent DataSet is READY")
   void createRejectedWhenParentIsReady(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -235,7 +258,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("create() is rejected while a saga is in flight on a DRAFT parent")
   void createRejectedWhileSagaInFlight(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -248,7 +271,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("delete() is rejected when the parent DataSet is READY")
   void deleteRejectedWhenParentIsReady(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -263,7 +286,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("delete() is rejected while a saga is in flight on a DRAFT parent")
   void deleteRejectedWhileSagaInFlight(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);
@@ -277,7 +300,7 @@ class SubEntityGuardWiringIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @MethodSource("subEntityTypes")
+  @MethodSource("serviceSubEntityTypes")
   @DisplayName("update() is accepted on a DRAFT parent with no saga in flight")
   void updateAcceptedOnDraftParent(Class<?> entityType) {
     DataSet draft = dataSetWith(DataSetStatus.DRAFT, null);

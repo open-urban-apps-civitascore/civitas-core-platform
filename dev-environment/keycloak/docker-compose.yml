@@ -1,6 +1,6 @@
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:8671e6d0c04be1cbad611282a4f01180c548af08a2b028686b00245e90c24406
     mem_limit: 1g
     container_name: civitas-keycloak
     hostname: civitas-keycloak.local
@@ -44,7 +44,7 @@ services:
   # so they can be inspected at http://localhost:8025.
   # The realm-export.json configures Keycloak SMTP to point to mailpit:1025.
   mailpit:
-    image: axllent/mailpit:v1.34@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    image: axllent/mailpit:v1.34@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
     mem_limit: 128m
     container_name: civitas-mailpit
     ports:

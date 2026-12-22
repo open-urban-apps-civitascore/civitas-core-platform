@@ -26,41 +26,31 @@ export type DatastructureStatusType = (typeof DATASTRUCTURE_STATUS_TYPES)[keyof 
 
 export type DatastructureTab = 'basicInfo' | 'structureDefinition' | 'accessManagement'
 
-export const DATASTRUCTURE_VERSION_SOURCE = {
-  OWN: 'OWN',
-} as const
-
-export const DATASTRUCTURE_VERSION_TYPES = {
+export const DATASTRUCTURE_TYPES = {
   STANDARD: 'STANDARD',
   ADAPTED: 'ADAPTED',
   CUSTOM: 'CUSTOM',
 } as const
 
-export type DatastructureVersionType = (typeof DATASTRUCTURE_VERSION_TYPES)[keyof typeof DATASTRUCTURE_VERSION_TYPES]
+export const DatastructureTypeEnum = enumFromConst(DATASTRUCTURE_TYPES)
 
-export const DATASTRUCTURE_VERSION_ORIGINS = {
-  INDIVIDUAL: 'INDIVIDUAL',
+export type DatastructureType = (typeof DATASTRUCTURE_TYPES)[keyof typeof DATASTRUCTURE_TYPES]
+
+export const VERSION_INCREMENTS = {
+  MAJOR: 'MAJOR',
+  MINOR: 'MINOR',
 } as const
 
-export type DatastructureVersionOrigin =
-  (typeof DATASTRUCTURE_VERSION_ORIGINS)[keyof typeof DATASTRUCTURE_VERSION_ORIGINS]
+export type VersionIncrement = (typeof VERSION_INCREMENTS)[keyof typeof VERSION_INCREMENTS]
 
-// A later origin, such as a repository, brings its own name.
-export interface DatastructureVersionOriginInfo {
-  kind: DatastructureVersionOrigin
-  name?: string
-}
+export const isVersionIncrement = (value: string): value is VersionIncrement =>
+  Object.values<string>(VERSION_INCREMENTS).includes(value)
 
 export const DatastructureStylesSchema = z.object({
   nodePositions: z.record(z.string(), z.object({ x: z.number(), y: z.number() })),
 })
 
 export type DatastructureStyles = z.infer<typeof DatastructureStylesSchema>
-
-export const DatastructureVersionSourceEnum = enumFromConst(DATASTRUCTURE_VERSION_SOURCE)
-
-export type DatastructureVersionSource =
-  (typeof DATASTRUCTURE_VERSION_SOURCE)[keyof typeof DATASTRUCTURE_VERSION_SOURCE]
 
 // DATASTRUCTURE VERSIONS
 
@@ -71,7 +61,6 @@ export const DatastructureVersionApiResponseSchema = z.object({
   version: z.string().nullable(),
   description: z.string().nullable(),
   dataStructureVersionStatus: DatastructureStatusEnum,
-  dataStructureVersionSource: DatastructureVersionSourceEnum,
   modelName: z.string().nullable(),
   // Versioned CORE URN of this version's model (DataStructure) artifact in Model Forge.
   modelUrn: z.string().nullable().optional(),
@@ -82,7 +71,7 @@ export const DatastructureVersionApiResponseSchema = z.object({
   importedStructureUrns: z.array(z.string()).nullable().optional(),
   inUse: z.boolean().optional(),
   inUseByReleased: z.boolean().optional(),
-  dataStructure: ItemSchema,
+  dataStructure: ItemSchema.extend({ type: DatastructureTypeEnum }),
   createdAt: z.string(),
   modifiedAt: z.string(),
 })
@@ -92,7 +81,6 @@ export const DatastructureVersionSummaryApiResponseSchema = z.object({
   version: z.string().nullable(),
   description: z.string().nullable(),
   dataStructureVersionStatus: DatastructureStatusEnum,
-  dataStructureVersionSource: DatastructureVersionSourceEnum,
   createdAt: z.string(),
   modifiedAt: z.string(),
   dataStructureId: z.string(),
@@ -110,7 +98,6 @@ export const DatastructureVersionFormDraftSchema = z.object({
   id: z.string(),
   version: versionSchema,
   description: z.string().trim(),
-  dataStructureVersionSource: DatastructureVersionSourceEnum,
   dataStructureVersionStatus: DatastructureStatusEnum,
   modelName: z.string().trim().nullable(),
   nodes: z.array(z.custom<DatastructureNode>()),
@@ -131,26 +118,30 @@ export const DatastructureVersionFormAvailableSchema = DatastructureVersionFormD
   edges: z.array(z.custom<DatastructureEdge>()),
 })
 
-export const DatastructureVersionCreateSchema = z.object({
+export const DatastructureVersionUpdateSchema = z.object({
   description: z
     .string()
     .trim()
     .max(MAX_DESCRIPTION_LENGTH, 'common.errors.descriptionMaxLength' satisfies MessageKey)
     .optional(),
-  dataStructureVersionStatus: DatastructureStatusEnum.optional(),
   modelName: z.string().trim().nullable().optional(),
   model: z.record(z.string(), z.unknown()).nullable().optional(),
   styles: DatastructureStylesSchema.nullable().optional(),
   importedStructureUrns: z.array(z.string()).nullable().optional(),
 })
 
+export const DatastructureVersionCreateSchema = DatastructureVersionUpdateSchema.extend({
+  versionIncrement: z.enum([VERSION_INCREMENTS.MAJOR, VERSION_INCREMENTS.MINOR]),
+})
+
 export type DatastructureVersion = z.infer<typeof DatastructureVersionApiResponseSchema>
 export type DatastructureVersionSummary = z.infer<typeof DatastructureVersionSummaryApiResponseSchema>
 
 export type DatastructureVersionFormData = z.infer<typeof DatastructureVersionFormDraftSchema>
+export type DatastructureVersionUpdateData = z.infer<typeof DatastructureVersionUpdateSchema>
 export type DatastructureVersionCreateData = z.infer<typeof DatastructureVersionCreateSchema>
-export type DatastructureVersionPutData = DatastructureVersionCreateData & WithId
-export type DatastructureVersionPatchData = Partial<DatastructureVersionCreateData>
+export type DatastructureVersionPutData = DatastructureVersionUpdateData & WithId
+export type DatastructureVersionPatchData = Partial<DatastructureVersionUpdateData>
 
 // DATASTRUCTURE TYPES
 
@@ -158,6 +149,7 @@ export const DatastructureApiResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().nullable(),
+  type: DatastructureTypeEnum,
   assignments: z.array(AssignmentSchema).optional(),
   inUse: z.boolean().optional(),
   inUseByReleased: z.boolean().optional(),
@@ -229,8 +221,8 @@ export type DatastructuresListData = {
   name: string
   description: string
   status: DatastructureStatusType | null
-  type: DatastructureVersionType | null
-  origin: DatastructureVersionOriginInfo | null
+  type: DatastructureType | null
+  origin: string | null
   versionNumber: string | null
   modelUrn?: string | null
   versions: DatastructuresListData[]

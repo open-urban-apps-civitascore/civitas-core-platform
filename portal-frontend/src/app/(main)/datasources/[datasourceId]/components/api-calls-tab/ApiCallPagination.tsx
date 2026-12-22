@@ -5,11 +5,18 @@ import { UseFormReturn, useWatch } from 'react-hook-form'
 
 import { FormSelect } from '@/components/form/fields/FormSelect'
 import { TextField } from '@/components/form/fields/TextField'
+import { InfoBoxBlue } from '@/components/text-box/TextBox'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { FormField } from '@/components/ui/form'
 import { Label } from '@/components/ui/label'
-import { EMPTY_PAGINATIONS, HTTP_PAGINATION_TYPES, HTTP_PARAMETER_LOCATIONS } from '@/const/connectors'
+import {
+  EMPTY_PAGINATIONS,
+  HTTP_PAGINATION_TYPES,
+  HTTP_PARAMETER_LOCATIONS,
+  NEXT_LINK_OPTIONS,
+} from '@/const/connectors'
+import { cn } from '@/lib/utils'
 import {
   getParameterNameCollisionPaths,
   HttpApiCallsForm,
@@ -61,6 +68,7 @@ const PAGINATION_TYPE_LABELS = {
   [HTTP_PAGINATION_TYPES.PAGE_NUMBER]: 'type.pageNumber',
   [HTTP_PAGINATION_TYPES.LIMIT_OFFSET]: 'type.limitOffset',
   [HTTP_PAGINATION_TYPES.CURSOR]: 'type.cursor',
+  [HTTP_PAGINATION_TYPES.NEXT_LINK]: 'type.nextLink',
 } as const satisfies Record<HttpPaginationType, string>
 
 const CURSOR_IN_LABELS = {
@@ -75,17 +83,24 @@ interface ApiCallPaginationProps {
   index: number
   isOpen: boolean
   isDisabled: boolean
+  hasError: boolean
   onOpenChange: (isOpen: boolean) => void
 }
 
 export const ApiCallPagination = (props: ApiCallPaginationProps) => {
-  const { form, index, isOpen, isDisabled, onOpenChange } = props
+  const { form, index, isOpen, isDisabled, hasError, onOpenChange } = props
   const t = useTranslations('datasources.apiCallsTab.pagination')
 
   const paginationPath = `configuration.apiCalls.${index}.pagination` as const
   const isEnabled = useWatch({ control: form.control, name: `${paginationPath}.isEnabled` })
   const type = useWatch({ control: form.control, name: `${paginationPath}.type` })
-  const isCursor = type === HTTP_PAGINATION_TYPES.CURSOR
+  const entriesPath = useWatch({ control: form.control, name: `configuration.apiCalls.${index}.entriesPath` })
+  const hasEntriesPath = !!entriesPath?.trim()
+  const nextLinkPath = useWatch({ control: form.control, name: `${paginationPath}.nextLinkPath` })
+  const nextLinkOptions = [...NEXT_LINK_OPTIONS]
+  if (nextLinkPath && !nextLinkOptions.some(option => option.value === nextLinkPath)) {
+    nextLinkOptions.push({ label: nextLinkPath, value: nextLinkPath })
+  }
 
   const revalidateParameterNameCollisions = (editedPath: string) =>
     void triggerKeepingServerErrors(form, [...getParameterNameCollisionPaths(index)], [editedPath])
@@ -115,7 +130,9 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
     label: t(CURSOR_IN_LABELS[location]),
   }))
 
-  const renderTextField = (config: PaginationFieldConfig<PageNumberField | CursorField | LimitOffsetField>) => {
+  const renderTextField = (
+    config: PaginationFieldConfig<PageNumberField | CursorField | LimitOffsetField | 'maxLinks'>,
+  ) => {
     const { name, isRequired, isNumeric } = config
     return (
       <TextField
@@ -138,6 +155,23 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
         return <>{PAGE_NUMBER_FIELDS.map(renderTextField)}</>
       case HTTP_PAGINATION_TYPES.LIMIT_OFFSET:
         return <>{LIMIT_OFFSET_FIELDS.map(renderTextField)}</>
+      case HTTP_PAGINATION_TYPES.NEXT_LINK:
+        return (
+          <>
+            <FormSelect
+              id={`${paginationPath}.nextLinkPath`}
+              form={form}
+              name={`${paginationPath}.nextLinkPath`}
+              label={t('nextLinkPath.label')}
+              placeholder={t('nextLinkPath.placeholder')}
+              options={nextLinkOptions}
+              required
+              disabled={isDisabled}
+              formItemProps={{ className: ROW_CLASS_NAME }}
+            />
+            {renderTextField({ name: 'maxLinks', isRequired: false, isNumeric: true })}
+          </>
+        )
       case HTTP_PAGINATION_TYPES.CURSOR:
         return (
           <>
@@ -160,7 +194,11 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
   }
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/pagination rounded-md border px-4 py-3">
+    <Collapsible
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className={cn('group/pagination rounded-md border px-4 py-3', hasError && 'border-destructive')}
+    >
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center justify-between text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('title')}</span>
@@ -197,8 +235,19 @@ export const ApiCallPagination = (props: ApiCallPaginationProps) => {
                 formItemProps={{ className: 'contents' }}
                 onChange={value => handleTypeChange(value as HttpPaginationType)}
               />
-              {isCursor && <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>}
+              {!hasEntriesPath && type === HTTP_PAGINATION_TYPES.CURSOR && (
+                <p className="col-start-2 text-sm text-muted-foreground">{t('cursorHint')}</p>
+              )}
+              {!hasEntriesPath && type === HTTP_PAGINATION_TYPES.NEXT_LINK && (
+                <p className="col-start-2 text-sm text-muted-foreground">{t('nextLinkHint')}</p>
+              )}
             </div>
+
+            {hasEntriesPath && (
+              <div className={ROW_CLASS_NAME}>
+                <InfoBoxBlue text={t('entriesNotice')} className="col-start-2" />
+              </div>
+            )}
 
             {renderPaginationFields()}
           </CollapsibleContent>

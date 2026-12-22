@@ -376,6 +376,30 @@ class CoreSchemaValidatorTest {
             """)).isNotEmpty();
     }
 
+    @Test
+    @DisplayName("A DataSet manifest with a static name is accepted")
+    void dataSetWithStaticNameIsAccepted() {
+        assertThat(validate(ArtifactKind.DATA_SET, """
+            {
+              "$schema": "https://civitasconnect.digital/core-dataset/v1",
+              "id": "urn:core:platform:civitas:dataset:common:b365d0f3-0500-89b2-959e-4446fe69850f:1.0.0",
+              "staticName": "temperature_readings_4446fe69"
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A DataSet manifest with a static name that is not a SQL schema name is rejected")
+    void dataSetWithInvalidStaticNameIsRejected() {
+        assertThat(validate(ArtifactKind.DATA_SET, """
+            {
+              "$schema": "https://civitasconnect.digital/core-dataset/v1",
+              "id": "urn:core:platform:civitas:dataset:common:b365d0f3-0500-89b2-959e-4446fe69850f:1.0.0",
+              "staticName": "Temperature Readings"
+            }
+            """)).isNotEmpty();
+    }
+
     // ── DataStructure ───────────────────────────────────────────────────────────
 
     @Test
@@ -431,39 +455,64 @@ class CoreSchemaValidatorTest {
     // ── DataSink ────────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("A FROST DataSink carrying a port is accepted")
-    void frostDataSinkWithAPortIsAccepted() {
-        // The port is the write logic of the sink. The branch closes over its properties, so a
-        // sink could not carry one before the field was published here.
+    @DisplayName("A PostGIS DataSink with tables is accepted")
+    void postgisDataSinkWithTablesIsAccepted() {
         assertThat(validate(ArtifactKind.DATA_SINK, """
             {
               "$schema": "https://civitasconnect.digital/core/datasink/v1",
               "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
-              "connectionType": "frost",
-              "port": "ThingTree"
+              "connectionType": "postgis",
+              "tables": [
+                {"name": "baeume", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0"},
+                {"name": "parks", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0"}
+              ]
             }
             """)).isEmpty();
     }
 
     @Test
-    @DisplayName("A FROST DataSink with a port outside the closed set is rejected")
-    void frostDataSinkWithAnUnknownPortIsRejected() {
-        // The value reaches a NiFi processor property. Only the published set may be stored.
+    @DisplayName("A PostGIS DataSink without tables is accepted")
+    void postgisDataSinkWithoutTablesIsAccepted() {
+        // A Data storage is created before its first table.
         assertThat(validate(ArtifactKind.DATA_SINK, """
             {
               "$schema": "https://civitasconnect.digital/core/datasink/v1",
               "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
-              "connectionType": "frost",
-              "port": "Everything"
+              "connectionType": "postgis"
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A PostGIS table without a Data structure version is rejected")
+    void postgisTableWithoutElementIsRejected() {
+        assertThat(validate(ArtifactKind.DATA_SINK, """
+            {
+              "$schema": "https://civitasconnect.digital/core/datasink/v1",
+              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
+              "connectionType": "postgis",
+              "tables": [{"name": "baeume"}]
             }
             """)).isNotEmpty();
     }
 
     @Test
-    @DisplayName("A FROST DataSink without a port is accepted")
-    void frostDataSinkWithoutAPortIsAccepted() {
-        // The editor stores a FROST sink before the modeller picks a port; rejecting it here would
-        // break that save.
+    @DisplayName("A PostGIS table with an invalid name is rejected")
+    void postgisTableWithAnInvalidNameIsRejected() {
+        // The name becomes a PostgreSQL identifier.
+        assertThat(validate(ArtifactKind.DATA_SINK, """
+            {
+              "$schema": "https://civitasconnect.digital/core/datasink/v1",
+              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
+              "connectionType": "postgis",
+              "tables": [{"name": "1-baeume", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0"}]
+            }
+            """)).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("A FROST DataSink without configuration is accepted")
+    void frostDataSinkIsAccepted() {
         assertThat(validate(ArtifactKind.DATA_SINK, """
             {
               "$schema": "https://civitasconnect.digital/core/datasink/v1",
@@ -474,46 +523,172 @@ class CoreSchemaValidatorTest {
     }
 
     @Test
-    @DisplayName("An NGSI-LD DataSink with element and entity type is accepted")
+    @DisplayName("An NGSI-LD DataSink without configuration is accepted")
     void ngsiLdDataSinkIsAccepted() {
         assertThat(validate(ArtifactKind.DATA_SINK, """
             {
               "$schema": "https://civitasconnect.digital/core/datasink/v1",
               "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
-              "connectionType": "ngsi_ld",
-              "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0",
-              "entityType": "WeatherObserved"
+              "connectionType": "ngsi_ld"
             }
             """)).isEmpty();
     }
 
     @Test
-    @DisplayName("An NGSI-LD DataSink with a notification allowlist is rejected (R-49: the named API has it)")
-    void ngsiLdDataSinkWithANotificationAllowlistIsRejected() {
+    @DisplayName("An NGSI-LD DataSink with entity types is accepted")
+    void ngsiLdDataSinkWithEntityTypesIsAccepted() {
         assertThat(validate(ArtifactKind.DATA_SINK, """
             {
               "$schema": "https://civitasconnect.digital/core/datasink/v1",
               "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
               "connectionType": "ngsi_ld",
-              "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0",
-              "entityType": "WeatherObserved",
-              "notificationAllowlist": ["https://*.stadt-x.de/"]
+              "entityTypes": [
+                {"entityType": "WeatherObserved", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0"}
+              ]
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An NGSI-LD entity type with an invalid name is rejected")
+    void ngsiLdEntityTypeWithAnInvalidNameIsRejected() {
+        assertThat(validate(ArtifactKind.DATA_SINK, """
+            {
+              "$schema": "https://civitasconnect.digital/core/datasink/v1",
+              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
+              "connectionType": "ngsi_ld",
+              "entityTypes": [
+                {"entityType": "1-invalid", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0"}
+              ]
             }
             """)).isNotEmpty();
     }
 
     @Test
-    @DisplayName("An NGSI-LD DataSink with an invalid entity type is rejected")
-    void ngsiLdDataSinkWithAnInvalidEntityTypeIsRejected() {
-        assertThat(validate(ArtifactKind.DATA_SINK, """
+    @DisplayName("A sink node with a table id is accepted")
+    void sinkNodeWithATableIdIsAccepted() {
+        assertThat(validate(ArtifactKind.PIPELINE, """
             {
-              "$schema": "https://civitasconnect.digital/core/datasink/v1",
-              "id": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:1.0.0",
-              "connectionType": "ngsi_ld",
-              "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0",
-              "entityType": "1-invalid"
+              "$schema": "https://civitasconnect.digital/core/pipeline/v1",
+              "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "tableId": "6f1c2b9e-4d3a-4e8b-9a7f-2c5d8e1b3a40"}],
+              "edges": []
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A sink node with a port and an element is accepted")
+    void sinkNodeWithAPortIsAccepted() {
+        assertThat(validate(ArtifactKind.PIPELINE, """
+            {
+              "$schema": "https://civitasconnect.digital/core/pipeline/v1",
+              "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "port": "ThingTree", "element": "urn:core:platform:civitas:element:common:4efe004c-2dcb-8c11-b006-ca19ac540baf:1.0.0"}],
+              "edges": []
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A sink node with a port outside the closed set is rejected")
+    void sinkNodeWithAnUnknownPortIsRejected() {
+        // The value reaches a NiFi processor property. Only the published set may be stored.
+        assertThat(validate(ArtifactKind.PIPELINE, """
+            {
+              "$schema": "https://civitasconnect.digital/core/pipeline/v1",
+              "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "port": "Everything"}],
+              "edges": []
             }
             """)).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("A sink node with an entity type id is accepted")
+    void sinkNodeWithAnEntityTypeIdIsAccepted() {
+        assertThat(validate(ArtifactKind.PIPELINE, """
+            {
+              "$schema": "https://civitasconnect.digital/core/pipeline/v1",
+              "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "entityTypeId": "9b2e4f61-3c7a-4d8e-a1b5-6f0c2d9e4a73"}],
+              "edges": []
+            }
+            """)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A sink node with an entity type name instead of its id is rejected")
+    void sinkNodeWithAnEntityTypeNameIsRejected() {
+        assertThat(validate(ArtifactKind.PIPELINE, """
+            {
+              "$schema": "https://civitasconnect.digital/core/pipeline/v1",
+              "id": "urn:core:platform:civitas:pipeline:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0",
+              "nodes": [{"id": "s", "kind": "sink", "sinkRef": "urn:core:platform:civitas:datasink:common:dcb6179e-f5c7-87f6-8fd4-3590dd906e8c:latest", "entityType": "WeatherObserved"}],
+              "edges": []
+            }
+            """)).isNotEmpty();
+    }
+
+    // ── Dashboard ───────────────────────────────────────────────────────────────
+
+    private static final String DASHBOARD_ID =
+        "urn:core:platform:civitas:dashboard:common:29d58c4c-50a7-8477-b001-ba6abdcc0164:1.0.0";
+
+    @Test
+    @DisplayName("A Dashboard without the release flag is accepted (not published)")
+    void dashboardWithoutReleaseFlagIsAccepted() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic",
+              "standaloneMode": 1,
+              "showFilters": true,
+              "filterExpansion": "DEFAULT"
+            }
+            """.formatted(DASHBOARD_ID))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Dashboard without display options is accepted")
+    void dashboardWithoutDisplayOptionsIsAccepted() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic"
+            }
+            """.formatted(DASHBOARD_ID))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A Dashboard with an invalid display option is rejected")
+    void dashboardWithInvalidDisplayOptionIsRejected() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic",
+              "standaloneMode": 4
+            }
+            """.formatted(DASHBOARD_ID))).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("A Dashboard with the release flag is accepted")
+    void dashboardWithReleaseFlagIsAccepted() {
+        assertThat(validate(ArtifactKind.DASHBOARD, """
+            {
+              "$schema": "https://civitasconnect.digital/core/dashboard/v1",
+              "id": "%s",
+              "title": "Traffic",
+              "released": true,
+              "standaloneMode": 1,
+              "showFilters": true,
+              "filterExpansion": "DEFAULT"
+            }
+            """.formatted(DASHBOARD_ID))).isEmpty();
     }
 
     private List<Diagnostic> validate(ArtifactKind kind, String document) {

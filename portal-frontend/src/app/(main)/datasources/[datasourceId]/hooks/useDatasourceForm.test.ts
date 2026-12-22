@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { EMPTY_PAGINATION } from '@/const/connectors'
+import { NEXT_LINK_PAGINATION_API } from '@/test-support/paginationFixtures'
 import { HttpAuthenticationType } from '@/types/connectors'
 import { DATAPOOL_SCOPE_TYPES, Datasource, DatasourceFormDraft, DatasourceStatusType } from '@/types/datasources'
 
@@ -52,7 +53,6 @@ const createDatasource = (dataSourceStatus: DatasourceStatusType): Datasource =>
     version: '1.0.0',
     description: null,
     dataStructureVersionStatus: 'AVAILABLE',
-    dataStructureVersionSource: 'OWN',
     createdAt: '2024-01-01',
     modifiedAt: '2024-01-01',
     dataStructureId: 'structure-1',
@@ -292,7 +292,40 @@ describe('useDatasourceForm with an HTTP connector', () => {
     )
 
     expect(connector.apiCalls).toEqual([
-      { name: '', method: 'GET', path: '/stations', queryParameters: [], headers: [], body: '', pagination: null },
+      {
+        name: '',
+        method: 'GET',
+        path: '/stations',
+        queryParameters: [],
+        headers: [],
+        body: '',
+        entriesPath: null,
+        pagination: null,
+      },
+    ])
+  })
+
+  it('saves a draft without a next link field', async () => {
+    const connector = await submitAfter(form =>
+      form.setValue(
+        'configuration.apiCalls',
+        [
+          {
+            name: 'stations',
+            method: 'GET',
+            path: '/stations',
+            queryParameters: [],
+            headers: [],
+            body: '',
+            pagination: { isEnabled: true, type: 'NEXT_LINK', nextLinkPath: '', maxLinks: '' },
+          },
+        ],
+        { shouldDirty: true },
+      ),
+    )
+
+    expect(connector.apiCalls).toEqual([
+      expect.objectContaining({ pagination: { ...NEXT_LINK_PAGINATION_API, nextLinkPath: null, maxLinks: null } }),
     ])
   })
 
@@ -323,6 +356,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
         queryParameters: [],
         headers: [],
         body: 'status=active',
+        entriesPath: null,
         pagination: null,
       },
     ])
@@ -336,6 +370,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
       queryParameters: [],
       headers: [],
       body: '',
+      entriesPath: '',
     }
 
     it('is false without changes', () => {
@@ -452,6 +487,7 @@ describe('useDatasourceForm with an HTTP connector', () => {
           queryParameters: [],
           headers: [],
           body: '',
+          entriesPath: null,
           pagination: null,
         },
       ],

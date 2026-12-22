@@ -9,16 +9,27 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.DataPoolMapper;
+import de.civitascore.portal.model.embedded.ScopeType;
+import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataPool;
+import de.civitascore.portal.model.entity.DataSet;
+import de.civitascore.portal.model.entity.Group;
+import de.civitascore.portal.model.entity.Permission;
+import de.civitascore.portal.model.entity.Role;
 import de.civitascore.portal.model.entity.User;
 import de.civitascore.portal.model.input.DataPoolInputDTO;
+import de.civitascore.portal.model.input.assignment.AssignmentScopedInputDTO;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.UserRepository;
+import de.civitascore.portal.security.AssignmentChangeAuthorizer;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -38,6 +49,8 @@ class DataPoolServiceTest {
   @Mock private DataSourceRepository dataSourceRepository;
   @Mock private UserRepository userRepository;
   @Mock private AssignmentFactory assignmentFactory;
+  @Mock private AssignmentChangeAuthorizer assignmentChangeAuthorizer;
+  @Mock private DashboardAccessSyncService dashboardAccessSyncService;
 
   @InjectMocks private DataPoolService dataPoolService;
 
@@ -178,6 +191,83 @@ class DataPoolServiceTest {
           .isInstanceOf(ResourceNotFoundException.class);
 
       verify(dataPoolRepository, never()).save(any());
+    }
+  }
+
+  @Nested
+  @DisplayName("postConvertToEntity — dashboard rights in the assignments")
+  class DashboardAccessTests {
+
+    private final Group group = group();
+    private final Role dashboardReader = role("DATASET_DASHBOARD_READ");
+
+    @Test
+    @DisplayName(
+        "Should sync the datasets of the pool when an assignment with a dashboard right goes")
+    void shouldSyncDatasetsWhenDashboardAssignmentIsRemoved() {
+      DataPool existing = poolWith(assignment(group, dashboardReader));
+      DataSet dataSet = new DataSet();
+      dataSet.setId(UUID.randomUUID());
+      DataPoolInputDTO input = new DataPoolInputDTO();
+      input.setName("Pool");
+      input.setAssignments(Set.of());
+      when(dataPoolRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+      when(dataPoolRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+      when(dataSetRepository.findAllByDataPoolId(existing.getId())).thenReturn(List.of(dataSet));
+
+      dataPoolService.update(existing.getId(), input);
+
+      verify(dashboardAccessSyncService).dataSetAccessChanged(dataSet.getId());
+    }
+
+    @Test
+    @DisplayName("Should not sync when the assignments stay the same")
+    void update_sameAssignments_startsNoDashboardSync() {
+      DataPool existing = poolWith(assignment(group, dashboardReader));
+      AssignmentScopedInputDTO requested = new AssignmentScopedInputDTO();
+      requested.setGroupId(group.getId());
+      requested.setRoleId(dashboardReader.getId());
+      DataPoolInputDTO input = new DataPoolInputDTO();
+      input.setName("Pool");
+      input.setAssignments(Set.of(requested));
+      when(assignmentFactory.build(requested)).thenReturn(assignment(group, dashboardReader));
+      when(dataPoolRepository.findById(existing.getId())).thenReturn(Optional.of(existing));
+      when(dataPoolRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+      dataPoolService.update(existing.getId(), input);
+
+      verify(dashboardAccessSyncService, never()).dataSetAccessChanged(any());
+    }
+
+    private DataPool poolWith(Assignment assignment) {
+      DataPool pool = new DataPool();
+      pool.setId(UUID.randomUUID());
+      assignment.setDataPool(pool);
+      pool.setAssignments(new HashSet<>(Set.of(assignment)));
+      return pool;
+    }
+
+    private static Assignment assignment(Group group, Role role) {
+      Assignment assignment = new Assignment();
+      assignment.setGroup(group);
+      assignment.setRole(role);
+      assignment.setScopeType(ScopeType.DATAPOOL);
+      return assignment;
+    }
+
+    private static Group group() {
+      Group group = new Group();
+      group.setId(UUID.randomUUID());
+      return group;
+    }
+
+    private static Role role(String permissionName) {
+      Permission permission = new Permission();
+      permission.setName(permissionName);
+      Role role = new Role();
+      role.setId(UUID.randomUUID());
+      role.setPermissions(Set.of(permission));
+      return role;
     }
   }
 

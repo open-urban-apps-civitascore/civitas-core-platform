@@ -22,11 +22,9 @@ import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
-import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.repository.ReferrerReleaseState;
 import de.civitascore.portal.service.ArtifactUsageLookup.ArtifactUsage;
-import de.civitascore.portal.service.ArtifactUsageLookup.DataStructureUsage;
 import de.civitascore.portal.service.ArtifactUsageLookup.ReferrerKind;
 import de.civitascore.portal.service.ArtifactUsageLookup.ReleasedReferrer;
 import de.civitascore.portal.util.ResourceInUseException;
@@ -70,7 +68,6 @@ class ArtifactUsageLookupTest {
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private DataSetRepository dataSetRepository;
   @Mock private DataStructureRepository dataStructureRepository;
-  @Mock private DataStructureVersionRepository dataStructureVersionRepository;
 
   @InjectMocks private ArtifactUsageLookup lookup;
 
@@ -447,97 +444,6 @@ class ArtifactUsageLookupTest {
       assertThat(usageByVersion.get(draft.getId()).inUse()).isTrue();
       assertThat(usageByVersion.get(draft.getId()).inUseByReleased()).isFalse();
       assertThat(usageByVersion.get(unused.getId()).inUse()).isFalse();
-    }
-  }
-
-  @Nested
-  @DisplayName("Model line shared with another version")
-  class SharedModelLine {
-
-    private static final String MODEL_LOGICAL_URN =
-        "urn:core:platform:civitas:element:common:e5eaeb37-4c14-8bb9-903b-4f86897bfcea";
-
-    private final DataStructureVersion version = version(DataStructureVersionStatus.DRAFT);
-
-    private DataStructureVersion siblingPinnedTo(String pin) {
-      DataStructureVersion sibling = new DataStructureVersion();
-      sibling.setId(UUID.randomUUID());
-      sibling.setModelUrn(pin);
-      sibling.setDataStructureVersionStatus(DataStructureVersionStatus.DRAFT);
-      sibling.setDataStructure(version.getDataStructure());
-      version.getDataStructure().setDataStructureVersions(Set.of(version, sibling));
-      lenient()
-          .when(
-              dataStructureVersionRepository.findAllByDataStructure_IdIn(
-                  List.of(version.getDataStructure().getId())))
-          .thenReturn(List.of(version, sibling));
-      return sibling;
-    }
-
-    @Test
-    @DisplayName("A version whose major another version also holds is in use by that version")
-    void anotherVersionInTheSameMajor_holdsTheVersion() {
-      siblingPinnedTo(MODEL_LOGICAL_URN + ":1.1.0");
-
-      ArtifactUsage usage = lookup.of(version);
-
-      assertThat(usage.inUse()).isTrue();
-      assertThat(usage.inUseByReleased()).isFalse();
-      assertThat(usage.referrers()).containsExactly(MODEL_LOGICAL_URN + ":1.1.0");
-    }
-
-    @Test
-    @DisplayName("A version in another major does not hold the version")
-    void anotherVersionInAnotherMajor_doesNotHoldTheVersion() {
-      siblingPinnedTo(MODEL_LOGICAL_URN + ":2.0.0");
-
-      assertThat(lookup.of(version).inUse()).isFalse();
-    }
-
-    @Test
-    @DisplayName("The delete refusal says that only the data structure delete removes the versions")
-    void requireNotInUse_whenOnlyTheLineIsShared_namesTheDataStructureDelete() {
-      siblingPinnedTo(MODEL_LOGICAL_URN + ":1.1.0");
-
-      assertThatThrownBy(() -> lookup.requireNotInUse(version, "DataStructureVersion"))
-          .isInstanceOfSatisfying(
-              ResourceInUseException.class,
-              refusal ->
-                  assertThat(refusal.getBlockedBy()).containsExactly(MODEL_LOGICAL_URN + ":1.1.0"))
-          .hasMessage(
-              "Cannot delete DataStructureVersion because another version of its data structure"
-                  + " shares its model; only deleting the whole data structure deletes such"
-                  + " versions.");
-    }
-
-    @Test
-    @DisplayName("The delete refusal of a version used from outside blocks on everything")
-    void requireNotInUse_whenAlsoReferenced_blocksOnAllReferrers() {
-      siblingPinnedTo(MODEL_LOGICAL_URN + ":1.1.0");
-      when(modelRegistryGateway.versionReferencesTo(MODEL_URN)).thenReturn(List.of(SINK_URN));
-
-      assertThatThrownBy(() -> lookup.requireNotInUse(version, "DataStructureVersion"))
-          .isInstanceOfSatisfying(
-              ResourceInUseException.class,
-              refusal ->
-                  assertThat(refusal.getBlockedBy())
-                      .containsExactly(SINK_URN, MODEL_LOGICAL_URN + ":1.1.0"))
-          .hasMessage("Cannot delete DataStructureVersion because it is in use.");
-    }
-
-    @Test
-    @DisplayName("Versions that share a line hold each other but not their data structure")
-    void versionsSharingALine_holdEachOtherButNotTheirDataStructure() {
-      DataStructureVersion sibling = siblingPinnedTo(MODEL_LOGICAL_URN + ":1.1.0");
-
-      DataStructureUsage usage = lookup.ofStructureAndVersions(version.getDataStructure());
-
-      assertThat(usage.structure().inUse()).isFalse();
-      assertThat(usage.versions().get(version.getId()).referrers())
-          .containsExactly(MODEL_LOGICAL_URN + ":1.1.0");
-      assertThat(usage.versions().get(sibling.getId()).referrers()).containsExactly(MODEL_URN);
-      assertThat(lookup.of(version.getDataStructure()).inUse()).isFalse();
-      verify(dataStructureVersionRepository, never()).findAllByDataStructure_IdIn(any());
     }
   }
 

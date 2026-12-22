@@ -157,6 +157,27 @@ public class ScopeAccessAuthorizer {
         requestedIds);
   }
 
+  /**
+   * The scopes in which the caller may edit dashboards ({@code DATASET_DASHBOARD_UPDATE}) and so
+   * may also see dashboards that CORE has not published. They come from the caller's assignments:
+   * the scope header of a dashboard read route reflects only the read permission.
+   */
+  public DashboardEditScopes dashboardEditScopes() {
+    List<Assignment> assignments =
+        assignmentService.findAllByUserExternalId(currentUserExternalId());
+    PermissionName update = PermissionName.DATASET_DASHBOARD_UPDATE;
+    return new DashboardEditScopes(
+        hasTenantWideRead(assignments, update),
+        permittedScopeIds(assignments, ScopeType.DATASET, update),
+        permittedScopeIds(assignments, ScopeType.DATAPOOL, update));
+  }
+
+  /**
+   * Where a caller may edit dashboards: everywhere ({@code tenantWide}), or on the given datasets
+   * and on the datasets of the given Data pools.
+   */
+  public record DashboardEditScopes(boolean tenantWide, Set<UUID> datasetIds, Set<UUID> poolIds) {}
+
   private String currentUserExternalId() {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
     if (authentication != null

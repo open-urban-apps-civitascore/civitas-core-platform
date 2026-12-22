@@ -28,6 +28,9 @@ public class ResultPublishDelegate extends AbstractSagaDelegate {
 
   private static final String RESULT_TYPE_SUCCESS = "success";
 
+  /** Step ids of the Superset steps that bring dashboards and rights to Superset. */
+  private static final Set<String> DASHBOARD_STEPS = Set.of("register-superset", "sync-superset");
+
   private Expression resultType;
 
   /** "true" if this process supports compensation (create/update), "false" for delete. */
@@ -58,7 +61,14 @@ public class ResultPublishDelegate extends AbstractSagaDelegate {
       Map<String, Object> pipelineStatus =
           status instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
       publisher.publishFailed(
-          new SagaFailure(sagaId, datasetId, failedStep, error, compensated, pipelineStatus));
+          new SagaFailure(
+              sagaId,
+              datasetId,
+              failedStep,
+              error,
+              compensated,
+              pipelineStatus,
+              dashboardStepNotCompleted(execution)));
     }
   }
 
@@ -82,7 +92,38 @@ public class ResultPublishDelegate extends AbstractSagaDelegate {
         }
       }
     }
+    Object supersetError = execution.getVariable("register-superset_error");
+    if (supersetError == null) {
+      supersetError = execution.getVariable("sync-superset_error");
+    }
+    if (supersetError == null) {
+      supersetError = execution.getVariable("ensure-readable-views_error");
+    }
+    if (supersetError != null) {
+      results.put("dashboardSyncFailed", true);
+      // The portal keeps the error text and shows it with the dashboards.
+      results.put("dashboardSyncError", String.valueOf(supersetError));
+    }
+    // The delete saga goes on when its optional Superset step fails. The portal then keeps the
+    // Superset ids of the deleted dataset and removes the objects with a cleanup saga.
+    if (execution.getVariable("deregister-superset_error") != null) {
+      results.put("dashboardCleanupFailed", true);
+    }
     return results;
+  }
+
+  /**
+   * True when the saga had dashboards to sync and no dashboard step completed. A dashboard step
+   * that completed before a later step failed stays in effect: no compensation removes it.
+   */
+  @SuppressWarnings("unchecked")
+  private static boolean dashboardStepNotCompleted(DelegateExecution execution) {
+    if (!Boolean.TRUE.equals(execution.getVariable("hasDashboards"))) {
+      return false;
+    }
+    Object completed = execution.getVariable(SagaStepDelegate.COMPLETED_STEPS);
+    Set<String> completedSteps = completed instanceof Set<?> set ? (Set<String>) set : Set.of();
+    return DASHBOARD_STEPS.stream().noneMatch(completedSteps::contains);
   }
 
   private boolean hasCompensationErrors(DelegateExecution execution) {

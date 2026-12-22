@@ -45,6 +45,7 @@ const mixedDatastructures = [
     id: 'ds-1',
     name: 'Available DS',
     description: 'First datastructure',
+    type: 'STANDARD' as const,
     dataStructureVersions: [
       {
         id: 'v-1',
@@ -52,14 +53,12 @@ const mixedDatastructures = [
         modelUrn: 'urn:core:platform:civitas:datastructure:common:00000000-0000-4000-8000-000000000001:1.0',
         description: 'Available version',
         dataStructureVersionStatus: 'AVAILABLE' as const,
-        dataStructureVersionSource: null,
       },
       {
         id: 'v-2',
         version: '2.0',
         description: 'Draft version',
         dataStructureVersionStatus: 'DRAFT' as const,
-        dataStructureVersionSource: null,
       },
     ],
     createdAt: '2024-01-01',
@@ -69,13 +68,13 @@ const mixedDatastructures = [
     id: 'ds-2',
     name: 'Draft DS',
     description: 'Draft datastructure',
+    type: 'CUSTOM' as const,
     dataStructureVersions: [
       {
         id: 'v-3',
         version: '1.0',
         description: 'A version',
         dataStructureVersionStatus: 'AVAILABLE' as const,
-        dataStructureVersionSource: null,
       },
     ],
     createdAt: '2024-01-01',
@@ -99,11 +98,16 @@ describe('DataModelImportModal', () => {
     })
     render(<DataModelImportModal {...defaultProps} />)
 
-    expect(screen.getByRole('columnheader', { name: /tableHeaders.type/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /tableHeaders.origin/ })).toBeInTheDocument()
     const [firstRow] = screen.getAllByRole('row').slice(1)
-    expect(within(firstRow).getByText('type.CUSTOM')).toBeInTheDocument()
-    expect(within(firstRow).getByText('origin.INDIVIDUAL')).toBeInTheDocument()
+    expect(within(firstRow).getByTestId('datastructureTypeBadge')).toHaveTextContent('type.STANDARD')
+    expect(within(firstRow).getByText('-')).toBeInTheDocument()
+
+    fireEvent.click(within(firstRow).getByTestId('expanderCell').querySelector('button')!)
+
+    const versionRows = screen.getAllByRole('row').slice(2)
+    expect(versionRows).toHaveLength(2)
+    versionRows.forEach(row => expect(within(row).queryByTestId('datastructureTypeBadge')).not.toBeInTheDocument())
   })
 
   it('does not render when open is false', () => {
@@ -170,6 +174,18 @@ describe('DataModelImportModal', () => {
   it('calls onOpenChange on cancel', () => {
     render(<DataModelImportModal {...defaultProps} />)
     fireEvent.click(screen.getByTestId('cancelButton'))
+
+    expect(mockOnOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('shows no back arrow by default', () => {
+    render(<DataModelImportModal {...defaultProps} />)
+    expect(screen.queryByRole('button', { name: 'actions.back' })).not.toBeInTheDocument()
+  })
+
+  it('closes from the back arrow when it is shown', () => {
+    render(<DataModelImportModal {...defaultProps} isBackShown />)
+    fireEvent.click(screen.getByRole('button', { name: 'actions.back' }))
 
     expect(mockOnOpenChange).toHaveBeenCalledWith(false)
   })
@@ -262,7 +278,6 @@ describe('DataModelImportModal', () => {
           version: null,
           description: 'Draft without a stored model',
           dataStructureVersionStatus: 'DRAFT' as const,
-          dataStructureVersionSource: null,
         },
       ],
     }
@@ -297,7 +312,6 @@ describe('DataModelImportModal', () => {
           version: null,
           description: 'Draft without a stored model',
           dataStructureVersionStatus: 'DRAFT' as const,
-          dataStructureVersionSource: null,
         },
       ],
     }

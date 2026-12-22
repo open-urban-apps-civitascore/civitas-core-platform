@@ -54,7 +54,7 @@
 # even when the build job is skipped due to no changes
 generate-graph-backend:
   extends: .maven-backend
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
   stage: lint
   needs: []
   rules:
@@ -75,7 +75,7 @@ check-migrations-backend:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - .gitlab/ci/scripts/check-migrations.mjs
-  image: node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+  image: node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
   stage: lint
   needs: []
   before_script:
@@ -93,7 +93,7 @@ test-backend:
   extends:
     - .only-backend-changes
     - .maven-backend
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
   stage: test
   needs:
     - !reference [.backend-dependencies, needs]
@@ -130,7 +130,7 @@ integration-test-backend:
     - .only-backend-changes
     - .dind
     - .maven-backend
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: test
   timeout: 1h
   needs:
@@ -160,7 +160,7 @@ saga-e2e-test-backend:
   extends:
     - .dind
     - .maven-backend
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: test
   timeout: 1h
   needs:
@@ -226,7 +226,8 @@ api-test-backend:
     - . .gitlab/ci/scripts/api-test-stack.sh
     - api_test_up
     # Run Bruno API tests from a container on the same Compose network
-    - docker run -d --name bruno-runner --network $API_TEST_NETWORK node:22.23.3-alpine sleep infinity
+    # renovate: datasource=docker
+    - docker run -d --name bruno-runner --network $API_TEST_NETWORK "node:22.23.5-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694" sleep infinity
     - docker cp api/portal-backend/bruno-api/. bruno-runner:/tests/
     # The NiFi, GeoServer and NGSI-LD adapters are wired into the CI stack, so the dataset-saga
     # Bruno lifecycles run as the end-to-end acceptance gate.
@@ -239,7 +240,7 @@ api-test-backend:
       docker exec bruno-runner sh -c '
         npm install -g @usebruno/cli@'"$BRUNO_CLI_VERSION"' 2>/dev/null
         cd /tests
-        { npx @usebruno/cli run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
+        { bru run --env ci --exclude-tags payload-example --bail 2>&1; echo $? > /tests/bruno-exit; } | tee /tests/bruno-output.txt
         exit $(cat /tests/bruno-exit)
       '
       BRUNO_EXIT=$?
@@ -275,7 +276,7 @@ report-test-backend:
   extends:
     - .only-backend-changes
     - .maven-backend
-  image: maven:3.10.0-eclipse-temurin-25@sha256:84bd96155bf37d1be2858433aee89320f487c2d21faf06406640e7dc2b82d686
+  image: maven:3.10.2-eclipse-temurin-25@sha256:b4410cb65ff3657c711920266bb61a6aa66604e844a60de1524410bf90c30a3e
   stage: test
   # The execution data and target/classes of the test jobs are all that the merge and the report need.
   # The saga job is optional because its rules are narrower than the rules of this job.
@@ -307,7 +308,7 @@ build-backend:
   rules:
     - !reference [.api-test-stack-changes, rules]
     - !reference [.only-backend-changes, rules]
-  image: maven:3.10.0-eclipse-temurin-25-alpine@sha256:6f82f859270d10c423374100049eb7837294390aaa21b50bb94b549b28b70d46
+  image: maven:3.10.2-eclipse-temurin-25-alpine@sha256:171f8311fa21d9b43b3c433af0cfead2dbf55d5ae4b2714e460c77c1e7ff3137
   stage: build
   needs: !reference [.backend-dependencies, needs]
   before_script:

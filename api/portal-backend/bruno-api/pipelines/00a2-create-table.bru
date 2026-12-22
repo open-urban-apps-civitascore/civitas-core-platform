@@ -1,0 +1,56 @@
+meta {
+  name: Add the table the Pipeline writes into
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:dataSinkId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataSetId: {{dataSetId}}
+  dataSinkId: {{pipelinesDataSinkId}}
+}
+
+body:json {
+  {
+    "name": "Geodaten-Speicher",
+    "dataSinkType": "POSTGIS",
+    "configuration": {
+      "tables": [
+        {
+          "name": "pipeline_crud_observations",
+          "element": "{{setupModelUrn}}"
+        }
+      ]
+    }
+  }
+}
+
+script:post-response {
+  const tables = res.body && res.body.configuration ? res.body.configuration.tables : [];
+  const table = tables.find(t => t.name === 'pipeline_crud_observations');
+  if (table) {
+    bru.setVar('pipelinesTableId', table.id);
+  }
+}
+
+tests {
+  test("Table added", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Table waits for the release", function() {
+    const table = res.body.configuration.tables.find(t => t.name === 'pipeline_crud_observations');
+    expect(table.status).to.equal('CONFIGURED');
+  });
+}
+
+docs {
+  Adds the table `pipeline_crud_observations` with its Data structure version to the configuration of the POSTGIS Data storage. The release creates it in the PostGIS schema of the Dataset. A sink node selects it by its id.
+
+  **Post-condition:** Save `pipelinesTableId`.
+}

@@ -3,6 +3,7 @@ package de.civitascore.portal.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -19,7 +20,10 @@ import de.civitascore.portal.model.entity.Role;
 import de.civitascore.portal.model.entity.User;
 import de.civitascore.portal.model.input.GroupInputDTO;
 import de.civitascore.portal.model.input.assignment.AssignmentGroupInputDTO;
+import de.civitascore.portal.problem.ProblemException;
+import de.civitascore.portal.problem.ProblemType;
 import de.civitascore.portal.repository.GroupRepository;
+import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +47,7 @@ class GroupServiceTest {
   @Mock private AssignmentFactory assignmentFactory;
   @Mock private ConfigEventPublisherService configEventPublisher;
   @Mock private EventProperties eventProperties;
+  @Mock private DashboardAccessSyncService dashboardAccessSyncService;
 
   private static final String TARGET_REALM = "test-realm";
   private static final String AUTH_SERVER_URL = "http://keycloak:8080";
@@ -57,7 +62,8 @@ class GroupServiceTest {
         userService,
         assignmentFactory,
         KEYCLOAK_PROPERTIES,
-        eventProperties);
+        eventProperties,
+        dashboardAccessSyncService);
   }
 
   private Role createRole(UUID id, RoleType roleType) {
@@ -386,6 +392,50 @@ class GroupServiceTest {
     @DisplayName("Should return '/groups' as config path")
     void shouldReturnGroupsPath() {
       assertThat(createService().getConfigPath()).isEqualTo("/groups");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Groups not yet synced to Keycloak
+  // ---------------------------------------------------------------------------
+
+  @Nested
+  @DisplayName("Group not yet synced to Keycloak")
+  class NotSyncedGroupTests {
+
+    @Test
+    void preValidateWithExternalSystem_updateWithoutExternalId_throwsConflict() {
+      GroupService groupService = createService();
+      Group group = new Group();
+      group.setId(UUID.randomUUID());
+
+      assertThatThrownBy(() ->
+              groupService.preValidateWithExternalSystem(
+                  group, new GroupInputDTO(), "update", null))
+          .isInstanceOf(ResourceInUseException.class)
+          .hasMessageContaining("not been synced to Keycloak")
+          .extracting(ex -> ((ProblemException) ex).type().status().value())
+          .isEqualTo(409);
+      verify(configEventPublisher, never())
+          .publishConfigEvent(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void deleteById_groupWithoutExternalId_throwsConflictAndKeepsGroup() {
+      GroupService groupService = createService();
+      UUID groupId = UUID.randomUUID();
+      Group group = new Group();
+      group.setId(groupId);
+      group.setExternalId(" ");
+      when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+
+      assertThatThrownBy(() -> groupService.deleteById(groupId))
+          .isInstanceOf(ResourceInUseException.class)
+          .extracting(ex -> ((ProblemException) ex).type())
+          .isEqualTo(ProblemType.RESOURCE_IN_USE);
+      verify(groupRepository, never()).deleteById(any());
+      verify(configEventPublisher, never())
+          .publishConfigEvent(any(), any(), any(), any(), any(), any());
     }
   }
 }

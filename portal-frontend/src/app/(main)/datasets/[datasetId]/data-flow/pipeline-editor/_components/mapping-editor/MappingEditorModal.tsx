@@ -40,7 +40,7 @@ import { MegaNode } from './nodes/MegaNode'
 import { flattenTree, objectFieldsCompatible, requiredFieldPaths } from './schema/fieldTree'
 import { versionToSchemaTree } from './schema/versionTree'
 import type { PortInfo } from './status'
-import { computeStatus, findNodeConfigErrors, portsCompatible } from './status'
+import { computeStatus, fieldPortInfo, findNodeConfigErrors, portsCompatible } from './status'
 import type { MappingTransformDef } from './transforms'
 import {
   concatInputPorts,
@@ -185,15 +185,11 @@ export const MappingEditorModal = ({
   const endpointInfo = (nodeId: string, handleId: string): PortInfo | null => {
     if (nodeId === SOURCE_NODE_ID) {
       const field = sourceFields.get(handleId)
-      if (!field) return null
-      // `sub` is the concrete field type (incl. geometry names like 'Point') so the
-      // exact subtype check matches Point↔Point and blocks Point↔Polygon.
-      return { type: field.portType, sub: field.type }
+      return field ? fieldPortInfo(field, 'source') : null
     }
     if (nodeId === TARGET_NODE_ID) {
       const field = targetFields.get(handleId)
-      if (!field) return null
-      return { type: field.portType, sub: field.type }
+      return field ? fieldPortInfo(field, 'target') : null
     }
 
     const node = nodes.find(n => n.id === nodeId)

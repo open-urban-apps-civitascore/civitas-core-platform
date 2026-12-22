@@ -73,6 +73,8 @@ const mockEditor = {
   validateVersions: vi.fn(),
   saveAllVersions: vi.fn(),
   resetAllVersions: vi.fn(),
+  activateVersionWhenListed: vi.fn(),
+  savedIdOf: vi.fn(),
 }
 
 const mockUseDatastructureEditor = vi.fn((_input: { isSaveLocked: boolean }) => mockEditor)
@@ -106,12 +108,48 @@ vi.mock('../../hooks/useDatastructureVersionActions', () => ({
   },
 }))
 
+interface MockDuplicationInput {
+  activateVersionWhenListed: unknown
+  savedIdOf: unknown
+  hasUnsavedChanges: boolean
+  saveAll: (afterSave: (isSaved: boolean, hasSentRequest: boolean) => void) => Promise<boolean>
+  isSaving: boolean
+  isRefreshing: boolean
+}
+
+const closedSaveFirstProps = { isOpen: false, isSaving: false, onCancel: vi.fn(), onConfirm: vi.fn() }
+
+const mockDuplication = {
+  requestDuplicate: vi.fn(),
+  modalProps: null as { initialSourceVersionId: string } | null,
+  saveFirstProps: closedSaveFirstProps,
+}
+
+const mockUseDuplicationFlow = vi.fn((_input: MockDuplicationInput) => mockDuplication)
+
+vi.mock('../hooks/useDuplicationFlow', () => ({
+  useDuplicationFlow: (input: MockDuplicationInput) => mockUseDuplicationFlow(input),
+}))
+
+vi.mock('../../components/duplicate-modal/DuplicateModal', () => ({
+  DuplicateModal: () => <div data-testid="duplicateModal" />,
+}))
+
 vi.mock('./structure-definition-tab/StructureDefinition', () => ({
-  StructureDefinition: ({ canDelete, versionActions }: { canDelete: boolean; versionActions: unknown }) => (
+  StructureDefinition: ({
+    canDelete,
+    versionActions,
+    onDuplicateVersion,
+  }: {
+    canDelete: boolean
+    versionActions: unknown
+    onDuplicateVersion?: unknown
+  }) => (
     <div
       data-testid="structureDefinition"
       data-can-delete={String(canDelete)}
       data-has-version-actions={String(versionActions === mockVersionActions)}
+      data-has-duplication={String(onDuplicateVersion === mockDuplication.requestDuplicate)}
     />
   ),
 }))
@@ -205,6 +243,7 @@ const datastructure = {
   id: 'test-id',
   name: 'Test Datastructure',
   description: 'A test datastructure',
+  type: 'CUSTOM' as const,
   createdAt: '2024-01-01',
   modifiedAt: '2024-01-01',
   dataStructureVersions: [],
@@ -215,7 +254,13 @@ const defaultProps = {
   initialAssignments: [],
 }
 
-const mockCurrentUser = (permissions: PermissionName[]) => {
+interface MockAssignment {
+  scopeType: string
+  scopeId: string | null
+  permissions: PermissionName[]
+}
+
+const mockCurrentUserAssignments = (assignments: MockAssignment[]) => {
   vi.mocked(useGetCurrentUser).mockReturnValue({
     data: {
       username: 'current',
@@ -223,16 +268,13 @@ const mockCurrentUser = (permissions: PermissionName[]) => {
       title: 'MR' as const,
       firstName: 'Current',
       lastName: 'User',
-      assignments: [
-        {
-          scopeType: 'DATASTRUCTURE',
-          scopeId: 'test-id',
-          permissions,
-        },
-      ],
+      assignments,
     },
   } as unknown as ReturnType<typeof useGetCurrentUser>)
 }
+
+const mockCurrentUser = (permissions: PermissionName[]) =>
+  mockCurrentUserAssignments([{ scopeType: 'DATASTRUCTURE', scopeId: 'test-id', permissions }])
 
 describe('DatastructureOverview', () => {
   beforeEach(() => {
@@ -248,13 +290,15 @@ describe('DatastructureOverview', () => {
     mockSaveDatastructure.mockResolvedValue(true)
     mockVersionActions.versionToDelete = null
     mockVersionActions.isInUseInfoOpen = false
+    mockDuplication.modalProps = null
+    mockDuplication.saveFirstProps = closedSaveFirstProps
     mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE, PERMISSION_NAMES.ASSIGNMENT_READ])
   })
 
   it('shows the type of the data structure as badge next to its name', () => {
-    render(<DatastructureOverview {...defaultProps} />)
+    render(<DatastructureOverview {...defaultProps} datastructure={{ ...datastructure, type: 'STANDARD' }} />)
 
-    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('type.CUSTOM')
+    expect(screen.getByTestId('pageHeaderBadge')).toHaveTextContent('type.STANDARD')
   })
 
   describe('Permission gating', () => {
@@ -295,7 +339,6 @@ describe('DatastructureOverview', () => {
               version: '1.0.0',
               description: null,
               dataStructureVersionStatus: 'AVAILABLE' as const,
-              dataStructureVersionSource: 'OWN' as const,
               dataStructureId: 'test-id',
               createdAt: '2024-01-01',
               modifiedAt: '2024-01-01',
@@ -497,6 +540,79 @@ describe('DatastructureOverview', () => {
     })
   })
 
+  describe('Duplication', () => {
+    const update: MockAssignment = {
+      scopeType: 'DATASTRUCTURE',
+      scopeId: 'test-id',
+      permissions: [PERMISSION_NAMES.DATASTRUCTURE_UPDATE],
+    }
+    const create: MockAssignment = {
+      scopeType: 'TENANT',
+      scopeId: null,
+      permissions: [PERMISSION_NAMES.DATASTRUCTURE_CREATE],
+    }
+
+    it('shows the duplicate modal only while the duplication asks for it', () => {
+      const { rerender } = render(<DatastructureOverview {...defaultProps} />)
+      expect(screen.queryByTestId('duplicateModal')).not.toBeInTheDocument()
+
+      mockDuplication.modalProps = { initialSourceVersionId: 'v1' }
+      rerender(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByTestId('duplicateModal')).toBeInTheDocument()
+    })
+
+    it('lets the duplication activate the new version and find the id of a saved new tab', () => {
+      render(<DatastructureOverview {...defaultProps} />)
+
+      expect(mockUseDuplicationFlow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          activateVersionWhenListed: mockEditor.activateVersionWhenListed,
+          savedIdOf: mockEditor.savedIdOf,
+        }),
+      )
+    })
+
+    it('shows the question to save first only while the duplication asks for it', () => {
+      const { rerender } = render(<DatastructureOverview {...defaultProps} />)
+      expect(screen.queryByTestId('saveBeforeDuplicateModal')).not.toBeInTheDocument()
+
+      mockDuplication.saveFirstProps = { ...closedSaveFirstProps, isOpen: true }
+      rerender(<DatastructureOverview {...defaultProps} />)
+
+      expect(screen.getByTestId('saveBeforeDuplicateModal')).toBeInTheDocument()
+    })
+
+    it('tells the duplication about unsaved versions and saves the versions for it', async () => {
+      mockSearchParams = new URLSearchParams('mode=edit')
+      mockEditor.hasUnsavedVersions = true
+      render(<DatastructureOverview {...defaultProps} />)
+      const input = mockUseDuplicationFlow.mock.lastCall![0]
+      expect(input.hasUnsavedChanges).toBe(true)
+
+      const afterSave = vi.fn()
+      await act(async () => {
+        await input.saveAll(afterSave)
+      })
+
+      expect(mockEditor.saveAllVersions).toHaveBeenCalledTimes(1)
+      expect(afterSave).toHaveBeenCalledWith(true, true)
+    })
+
+    it.each([
+      ['update on a custom data structure', [update], 'CUSTOM', 'true'],
+      ['only create on a standard data structure', [create], 'STANDARD', 'true'],
+      ['only update on a standard data structure', [update], 'STANDARD', 'false'],
+      ['neither update nor create', [], 'CUSTOM', 'false'],
+    ] as const)('passes the duplication to the editor with %s', (_case, assignments, type, hasDuplication) => {
+      mockCurrentUserAssignments([...assignments])
+      mockSelectedTab = 'structureDefinition'
+      render(<DatastructureOverview {...defaultProps} datastructure={{ ...datastructure, type }} />)
+
+      expect(screen.getByTestId('structureDefinition')).toHaveAttribute('data-has-duplication', hasDuplication)
+    })
+  })
+
   describe('Save lock until the refresh has finished', () => {
     let finishRefresh = () => {}
     let setRefreshPromise: (promise: Promise<void>) => void = () => {}
@@ -552,6 +668,22 @@ describe('DatastructureOverview', () => {
 
       expect(screen.getByTestId('confirmButton')).toBeEnabled()
       expect(lastEditorInput().isSaveLocked).toBe(false)
+    })
+
+    it('tells the duplication that the page saves and refreshes until the refresh has finished', async () => {
+      mockEditor.hasUnsavedVersions = true
+      renderWithRouter()
+
+      mockUseDuplicationFlow.mockClear()
+      fireEvent.click(screen.getByTestId('confirmButton'))
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1))
+
+      const inputs = mockUseDuplicationFlow.mock.calls.map(([input]) => input)
+      expect(inputs.some(input => input.isSaving && input.isRefreshing)).toBe(true)
+
+      await act(async () => finishRefresh())
+
+      expect(mockUseDuplicationFlow.mock.lastCall![0]).toMatchObject({ isSaving: false, isRefreshing: false })
     })
 
     it('locks the other page tabs until the refresh has finished', async () => {

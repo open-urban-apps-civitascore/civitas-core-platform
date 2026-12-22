@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
 import de.civitascore.configadapter.nifi.flow.NifiFlowBuilder.FlowBuildSpec;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.nifi.mapping.NifiExpressionLanguage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,6 +31,10 @@ import java.util.UUID;
  * Handed to each stage's build half; the {@code loadProcessor}/{@code addControllerService} pair is
  * the sole path to the classpath fragment loader, so only {@link Fragment} constants can ever
  * become flow components.
+ *
+ * <p>A context mints into one process group. {@link #childGroup} opens a context for a group nested
+ * in it; the controller services stay in the outermost group, where every nested processor can
+ * reference them.
  *
  * <p>All component ids are name-based UUIDs over stable seeds, so the same flow serializes to the
  * same bytes and a redeploy is diffable against the last one. Array append order and property-put
@@ -48,26 +53,76 @@ public final class BuildContext {
   public static final String DROPPED_RECORD_MESSAGE = "Pipeline record dropped";
 
   private final ObjectMapper mapper;
+  private final ObjectNode group;
   private final String pgId;
   private final FlowBuildSpec spec;
-  private final ArrayNode processors;
   private final ArrayNode controllerServices;
-  private final ArrayNode connections;
-  private final Map<String, String> csIdByName = new LinkedHashMap<>();
+  private final Map<String, String> csIdByName;
 
-  public BuildContext(
+  /**
+   * Creates the context of the Pipeline's own process group.
+   *
+   * @param group the process group as built by {@link #processGroup}
+   */
+  public BuildContext(ObjectMapper mapper, ObjectNode group, FlowBuildSpec spec) {
+    this(mapper, group, spec, group.withArray("controllerServices"), new LinkedHashMap<>());
+  }
+
+  private BuildContext(
       ObjectMapper mapper,
-      String pgId,
+      ObjectNode group,
       FlowBuildSpec spec,
-      ArrayNode processors,
       ArrayNode controllerServices,
-      ArrayNode connections) {
+      Map<String, String> csIdByName) {
     this.mapper = mapper;
-    this.pgId = pgId;
+    this.group = group;
+    this.pgId = group.get("identifier").asText();
     this.spec = spec;
-    this.processors = processors;
     this.controllerServices = controllerServices;
-    this.connections = connections;
+    this.csIdByName = csIdByName;
+  }
+
+  /** An empty process group with every component array a flow snapshot carries. */
+  public static ObjectNode processGroup(ObjectMapper mapper, String id, String name) {
+    ObjectNode group = mapper.createObjectNode();
+    group.put("identifier", id);
+    group.put("name", name);
+    group.put("comments", "");
+    group.put("defaultFlowFileExpiration", "0 sec");
+    group.put("defaultBackPressureObjectThreshold", 10_000);
+    group.put("defaultBackPressureDataSizeThreshold", "1 GB");
+    group.put("flowFileConcurrency", "UNBOUNDED");
+    group.put("flowFileOutboundPolicy", "STREAM_WHEN_AVAILABLE");
+    group.put("scheduledState", "ENABLED");
+    group.put("executionEngine", "INHERITED");
+    group.put("maxConcurrentTasks", 1);
+    group.put("statelessFlowTimeout", "1 min");
+    group.put("componentType", "PROCESS_GROUP");
+    ObjectNode position = group.putObject("position");
+    position.put("x", 0.0);
+    position.put("y", 0.0);
+    group.putArray("processGroups");
+    group.putArray("remoteProcessGroups");
+    group.putArray("inputPorts");
+    group.putArray("outputPorts");
+    group.putArray("labels");
+    group.putArray("funnels");
+    group.putArray("processors");
+    group.putArray("controllerServices");
+    group.putArray("connections");
+    return group;
+  }
+
+  /**
+   * Adds a process group to this one and returns the context that mints into it. Components of the
+   * two groups connect only through the ports of the nested group.
+   */
+  public BuildContext childGroup(String name) {
+    ObjectNode child =
+        processGroup(mapper, deterministicId(pgId + ":group:" + name), name)
+            .put("groupIdentifier", pgId);
+    group.withArray("processGroups").add(child);
+    return new BuildContext(mapper, child, spec, controllerServices, csIdByName);
   }
 
   public String pgId() {
@@ -87,7 +142,8 @@ public final class BuildContext {
 
   /**
    * Loads a processor fragment with a deterministic id. The {@code discriminator} keeps ids unique
-   * when the same fragment is instantiated more than once (e.g. one UpdateRecord per strategy).
+   * when the same fragment is instantiated more than once (e.g. one JSLTTransformJSON per mapping
+   * node).
    */
   public Processor loadProcessor(Fragment fragment, String outRelationship, String discriminator)
       throws FatalAdapterException {
@@ -127,28 +183,55 @@ public final class BuildContext {
 
   // ─── Graph emission ─────────────────────────────────────────────────────────
 
+  /** Loads a port fragment under the given name, which is unique among the group's ports. */
+  public Processor addPort(Fragment fragment, String name) throws FatalAdapterException {
+    Processor port = loadProcessor(fragment, "", name);
+    port.node().put("name", name);
+    addProcessor(port);
+    return port;
+  }
+
+  /** Adds a processor, or a port of this context's group. */
   public void addProcessor(Processor processor) {
-    processors.add(processor.node());
+    String array =
+        switch (processor.node().path("componentType").asText()) {
+          case "INPUT_PORT" -> "inputPorts";
+          case "OUTPUT_PORT" -> "outputPorts";
+          default -> "processors";
+        };
+    group.withArray(array).add(processor.node());
   }
 
   /** Connects two chain processors over the source's own out relationship. */
   public void addChainConnection(Processor from, Processor to) {
-    connections.add(connection(from, to, from.outRelationship()));
+    addConnection(from, to, from.outRelationship());
   }
 
   public void addConnection(Processor from, Processor to, String relationship) {
-    connections.add(connection(from, to, relationship));
+    group.withArray("connections").add(connection(from, to, relationship));
   }
 
   /**
    * Adds the error sink of a Data sink and connects the {@code failure} relationship of each
    * failure source to it. It logs each dropped record as {@value #DROPPED_RECORD_MESSAGE}, followed
-   * by the details.
+   * by the reason a Mapping gave in {@link JsltMappingCompiler#FAILURE_ATTRIBUTE}, only when it is
+   * set and JSON-escaped so that it cannot start a new log line, and the details.
    */
   public Processor addErrorSink(String details, List<Processor> failureSources)
       throws FatalAdapterException {
     Processor errorSink = loadProcessor(Fragment.LOG_MESSAGE, null);
-    setExpression(errorSink, "log-message", DROPPED_RECORD_MESSAGE + ": " + details);
+    String attribute = JsltMappingCompiler.FAILURE_ATTRIBUTE;
+    String reason = "${" + attribute + ":escapeJson():prepend('" + attribute + "='):append(' ')}";
+    setExpression(
+        errorSink,
+        "log-message",
+        DROPPED_RECORD_MESSAGE
+            + ": ${"
+            + attribute
+            + ":isEmpty():not():ifElse("
+            + reason
+            + ", '')}"
+            + details);
     addProcessor(errorSink);
     for (Processor failureSource : failureSources) {
       addConnection(failureSource, errorSink, "failure");
@@ -299,17 +382,12 @@ public final class BuildContext {
         "identifier",
         deterministicId(
             pgId + ":conn:" + source.id() + ":" + relationship + "->" + destination.id()));
-    ObjectNode src = connection.putObject("source");
-    src.put("id", source.id());
-    src.put("type", "PROCESSOR");
-    src.put("groupId", pgId);
-    ObjectNode dst = connection.putObject("destination");
-    dst.put("id", destination.id());
-    dst.put("type", "PROCESSOR");
-    dst.put("groupId", pgId);
+    connection.set("source", endpoint(source));
+    connection.set("destination", endpoint(destination));
     connection.put("groupIdentifier", pgId);
-    ArrayNode rels = connection.putArray("selectedRelationships");
-    rels.add(relationship);
+    // A port has no relationships; NiFi connects it over the anonymous one, whose name is empty.
+    boolean fromPort = !"PROCESSOR".equals(source.node().path("componentType").asText());
+    connection.putArray("selectedRelationships").add(fromPort ? "" : relationship);
     connection.put("backPressureObjectThreshold", 10_000);
     connection.put("backPressureDataSizeThreshold", "1 GB");
     connection.put("flowFileExpiration", "0 sec");
@@ -321,6 +399,14 @@ public final class BuildContext {
     connection.putArray("bends");
     connection.put("componentType", "CONNECTION");
     return connection;
+  }
+
+  private ObjectNode endpoint(Processor component) {
+    ObjectNode endpoint = mapper.createObjectNode();
+    endpoint.put("id", component.id());
+    endpoint.put("type", component.node().path("componentType").asText());
+    endpoint.put("groupId", component.node().path("groupIdentifier").asText());
+    return endpoint;
   }
 
   /** Replaces {@code ${CS:Name}} property tokens with the assigned controller-service id. */

@@ -112,7 +112,7 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
 
   @Override
   public MappingSupport mappingSupport() {
-    return MappingSupport.RECORD_PATH;
+    return MappingSupport.RECORD_SHAPE;
   }
 
   @Override
@@ -142,10 +142,8 @@ public final class NgsiLdSinkStage implements SinkStage<NgsiLdSinkSpec> {
           NgsiLdSchema.idField(schema),
           schemas.attributes(),
           schemas.valueSchemas(),
-          // Several pipelines into one NGSI_LD sink (spec E10), or into several NGSI_LD sinks of
-          // one entity type (spec D5): each writes only part of the attributes and the upsert
-          // (options=update) merges them, so no pipeline can require all of them. A single
-          // pipeline must deliver the required attributes itself.
+          // Pipelines of one entity type each write some attributes, and the upsert merges them.
+          // So shared writers require none; a lone pipeline must deliver the required ones.
           ctx.sharedSink() ? List.of() : schemas.required(),
           ctx.ngsiLdElements(),
           observedAtField(schemas.valueSchemas()));

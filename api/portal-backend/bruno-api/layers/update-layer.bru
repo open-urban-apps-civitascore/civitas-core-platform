@@ -17,7 +17,7 @@ params:path {
 
 body:json {
   {
-    "dataSinkId": "{{postgisDataSinkId}}",
+    "tableId": "{{layerTableId}}",
     "layerName": "sensor_observations_layer",
     "title": "Sensor Observations (updated)",
     "description": "Updated layer description",
@@ -34,7 +34,7 @@ script:post-response {
 }
 
 docs {
-  **Precondition:** `dataSetId`, `layerId`, `postgisDataSinkId`, `defaultStyleId`, and `alternativeStyleId` are set.
+  **Precondition:** `dataSetId`, `layerId`, `layerTableId`, `defaultStyleId`, and `alternativeStyleId` are set.
 
   **Expected Response:** 200 OK, body reflects updated values.
 

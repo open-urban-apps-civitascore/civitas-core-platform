@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -74,6 +75,14 @@ public class DataSet extends BaseDataEntity {
   @Column(name = "frost_base_url", length = 500)
   private String frostBaseUrl;
 
+  /**
+   * Name of the readable SQL schema (PostGIS view schema, FROST dataset schema) that Trino and the
+   * dashboard service use for this dataset. Generated once from the dataset name and id when the
+   * first saga runs, then stable: a rename of the dataset does not change it. Null until then.
+   */
+  @Column(name = "static_name", length = 63)
+  private String staticName;
+
   @Column(name = "service_id")
   private String serviceId;
 
@@ -89,6 +98,37 @@ public class DataSet extends BaseDataEntity {
 
   @Column(name = "pipeline_ids", columnDefinition = "text[]")
   private List<String> pipelineIds;
+
+  /**
+   * Ids of deleted dashboards that the dashboard service still has: the external id, or the CORE
+   * dashboard id when CORE had no external id. The next release, update or delete saga removes
+   * them; a successful dashboard sync clears the list. A dashboard deleted while no saga can run
+   * (the dataset is not released) would else stay in the dashboard service forever.
+   */
+  @Column(name = "deleted_dashboard_ids", columnDefinition = "text[]")
+  private List<String> deletedDashboardIds;
+
+  /**
+   * A change of dashboard rights has not reached the dashboard engine yet. An update saga brings it
+   * there; while another saga runs, the flag waits for the end of that saga. After a failed sync, a
+   * scheduled retry starts the next sync at {@link #dashboardSyncNextAttemptAt}.
+   */
+  @Column(name = "dashboard_access_stale", nullable = false)
+  @Builder.Default
+  private boolean dashboardAccessStale = false;
+
+  /** Failed dashboard syncs in a row. The scheduled retry stops after its limit. */
+  @Column(name = "dashboard_sync_attempts", nullable = false)
+  @Builder.Default
+  private int dashboardSyncAttempts = 0;
+
+  /** When the scheduled retry starts the next dashboard sync; null when no retry is planned. */
+  @Column(name = "dashboard_sync_next_attempt_at")
+  private Instant dashboardSyncNextAttemptAt;
+
+  /** Error text of the last failed dashboard sync; null after a successful one. */
+  @Column(name = "dashboard_sync_error", columnDefinition = "text")
+  private String dashboardSyncError;
 
   /**
    * Named API endpoints exposed by this dataset. Each entry produces one APISIX route after
@@ -203,6 +243,16 @@ public class DataSet extends BaseDataEntity {
     if (newStyles != null) {
       this.styles.addAll(newStyles);
     }
+  }
+
+  /**
+   * Starts the retry of the dashboard sync again from zero, for a sync that a change of the
+   * dataset, of its dashboards or of the dashboard rights starts. The last error text stays until a
+   * sync succeeds.
+   */
+  public void resetDashboardSyncRetry() {
+    this.dashboardSyncAttempts = 0;
+    this.dashboardSyncNextAttemptAt = null;
   }
 
   /**

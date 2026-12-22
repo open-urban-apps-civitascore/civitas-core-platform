@@ -1,5 +1,6 @@
 package de.civitascore.portal.model.output;
 
+import de.civitascore.portal.model.embedded.DataStructureType;
 import de.civitascore.portal.model.output.summary.DataStructureVersionUsageSummaryDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
@@ -12,11 +13,20 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class DataStructureOutputDTO extends BaseOutputDTO {
 
+  public static final String TYPE_DESCRIPTION =
+      "How the model of the data structure relates to a standard model from a repository. All"
+          + " versions of the data structure share it. STANDARD: imported unchanged from a"
+          + " repository of standard models. ADAPTED: imported from such a repository, then"
+          + " changed. CUSTOM: built on the platform";
+
   @Schema(example = "Traffic Sensor Schema")
   private String name;
 
   @Schema(example = "Schema for traffic sensor readings")
   private String description;
+
+  @Schema(description = TYPE_DESCRIPTION, accessMode = Schema.AccessMode.READ_ONLY)
+  private DataStructureType type;
 
   private List<DataStructureVersionUsageSummaryDTO> dataStructureVersions = new ArrayList<>();
 

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 
 import { apiRequest, apiRequestAllPages, type ApiServiceResponse } from '@/app/services/api/request/apiRequest'
@@ -7,9 +7,13 @@ import { CreateDataSinkInput, DataSink, DeleteDataSinkInput, UpdateDataSinkInput
 
 export const DATASINKS_QUERY_KEY = 'datasinks'
 
+/** Query params that confirm discarding provisioned data; undefined when not confirmed. */
+const confirmDataLossParams = (isConfirmed = false): URLSearchParams | undefined =>
+  isConfirmed ? new URLSearchParams({ confirmDataLoss: 'true' }) : undefined
+
 /** Loads every Data sink of the Dataset. */
-export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListInput, 'isEnabled'> = {}) =>
-  useQuery<ApiServiceResponse<DataSink[]>>({
+export const dataSinksQueryOptions = (datasetId: string) =>
+  queryOptions<ApiServiceResponse<DataSink[]>>({
     queryKey: [DATASINKS_QUERY_KEY, datasetId],
     queryFn: () =>
       apiRequestAllPages<DataSink>({
@@ -17,8 +21,10 @@ export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListIn
         headers: { 'x-api-request': 'true' },
         errorMessage: 'An error occurred while loading data sinks.',
       }),
-    enabled: isEnabled,
   })
+
+export const useGetDataSinks = (datasetId: string, { isEnabled }: Pick<GetListInput, 'isEnabled'> = {}) =>
+  useQuery({ ...dataSinksQueryOptions(datasetId), enabled: isEnabled })
 
 export const useCreateDataSink = () => {
   const queryClient = useQueryClient()
@@ -40,11 +46,12 @@ export const useCreateDataSink = () => {
 export const useDeleteDataSink = () => {
   const queryClient = useQueryClient()
   return useMutation<ApiServiceResponse<void>, AxiosError, DeleteDataSinkInput>({
-    mutationFn: ({ datasetId, dataSinkId }) =>
+    mutationFn: ({ datasetId, dataSinkId, isDataLossConfirmed }) =>
       apiRequest<void>({
         method: 'DELETE',
         endpoint: `/datasets/${datasetId}/datasinks/${dataSinkId}`,
         headers: { 'x-api-request': 'true' },
+        params: confirmDataLossParams(isDataLossConfirmed),
         errorMessage: 'An error occurred while deleting the data sink.',
       }),
     onSuccess: (_data, variables) => {
@@ -56,11 +63,12 @@ export const useDeleteDataSink = () => {
 export const useUpdateDataSink = () => {
   const queryClient = useQueryClient()
   return useMutation<ApiServiceResponse<DataSink>, AxiosError, UpdateDataSinkInput>({
-    mutationFn: ({ datasetId, dataSinkId, data }) =>
+    mutationFn: ({ datasetId, dataSinkId, data, isDataLossConfirmed }) =>
       apiRequest<DataSink>({
         method: 'PUT',
         endpoint: `/datasets/${datasetId}/datasinks/${dataSinkId}`,
         headers: { 'x-api-request': 'true' },
+        params: confirmDataLossParams(isDataLossConfirmed),
         data,
         errorMessage: 'An error occurred while updating the data sink.',
       }),

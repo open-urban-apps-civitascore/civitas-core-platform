@@ -1,6 +1,7 @@
 package de.civitascore.portal;
 
 import de.civitascore.portal.configuration.ConnectionTestProperties;
+import de.civitascore.portal.configuration.DashboardSyncRetryProperties;
 import de.civitascore.portal.configuration.EventProperties;
 import de.civitascore.portal.configuration.KeycloakProperties;
 import de.civitascore.portal.configuration.NgsiLdProperties;
@@ -19,6 +20,7 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan;
   OpenApiProperties.class,
   EventProperties.class,
   SagaProperties.class,
+  DashboardSyncRetryProperties.class,
   PipelineClosureValidationProperties.class,
   NgsiLdProperties.class,
   ConnectionTestProperties.class

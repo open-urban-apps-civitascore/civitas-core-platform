@@ -1,7 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mockApiError } from '@/__mocks__/errors/apiError.mock'
 import { useGetCurrentUser } from '@/app/services/api/users/clientRequests'
@@ -35,6 +36,17 @@ vi.mock('@/app/services/api/datasets/clientRequests', () => ({
 
 vi.mock('@/app/services/api/users/clientRequests', () => ({
   useGetCurrentUser: vi.fn(),
+}))
+
+const mockRefetchVisualizations = vi.fn()
+let mockVisualizationsQuery: { data: undefined; isError: boolean; refetch: () => void } = {
+  data: undefined,
+  isError: false,
+  refetch: mockRefetchVisualizations,
+}
+
+vi.mock('@/app/services/api/visualizations/clientRequests', () => ({
+  useGetVisualizations: () => mockVisualizationsQuery,
 }))
 
 const mockCurrentUser = (permissions: PermissionName[]) => {
@@ -109,12 +121,26 @@ vi.mock('@/app/services/api/datasources/clientRequests', () => ({
   useGetDatasources: () => ({ data: { data: [] } }),
 }))
 
+const POSTGIS_STORAGE = {
+  id: 'sink-1',
+  dataSinkType: 'POSTGIS',
+  status: 'CONFIGURED',
+  name: 'Storage 1',
+  pipelineIds: [],
+  inUseByPipeline: false,
+  configuration: { tables: [], entityTypes: [] },
+}
+let mockDataSinks: unknown[] = [POSTGIS_STORAGE]
+let mockIsDataSinkListLoaded = true
+let mockHasDataSinkRefetchFailed = false
 vi.mock('@/app/services/api/datasets/datasinks/clientRequests', () => ({
-  useGetDataSinks: () => ({ data: { data: [{ id: 'sink-1', dataSinkType: 'POSTGIS', pipelineIds: [] }] } }),
-}))
-
-vi.mock('@/hooks/use-data-sink-removal-state', () => ({
-  useDataSinkRemovalState: () => ({ removalState: null, isLoadingError: false }),
+  DATASINKS_QUERY_KEY: 'datasinks',
+  useDeleteDataSink: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useGetDataSinks: () => ({
+    data: mockIsDataSinkListLoaded ? { data: mockDataSinks } : undefined,
+    isSuccess: mockIsDataSinkListLoaded && !mockHasDataSinkRefetchFailed,
+    isError: mockHasDataSinkRefetchFailed,
+  }),
 }))
 
 vi.mock('@/contexts/unsaved-changes/UnsavedChangesContext', () => ({
@@ -153,13 +179,21 @@ const defaultProps = {
 }
 
 const renderComponent = (props: Partial<typeof defaultProps> = {}) =>
-  render(<DatasetOverview {...defaultProps} {...props} />)
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <DatasetOverview {...defaultProps} {...props} />
+    </QueryClientProvider>,
+  )
 
 describe('DatasetOverview', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockSearchParams = new URLSearchParams()
+    mockVisualizationsQuery = { data: undefined, isError: false, refetch: mockRefetchVisualizations }
     mockCurrentUser([PERMISSION_NAMES.DATASET_UPDATE, PERMISSION_NAMES.DATASET_RELEASE])
+    mockDataSinks = [POSTGIS_STORAGE]
+    mockIsDataSinkListLoaded = true
+    mockHasDataSinkRefetchFailed = false
   })
 
   const getStatusOption = (status: string) => screen.getByTestId(`statusOption-${status.toLowerCase()}`)
@@ -245,11 +279,20 @@ describe('DatasetOverview', () => {
 
     it('switches to read-only when the user loses DATASET_UPDATE while editing', () => {
       mockSearchParams = new URLSearchParams('mode=edit')
-      const { rerender } = renderComponent()
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} />
+        </QueryClientProvider>,
+      )
       expect(screen.getByTestId('nameTextField')).not.toBeDisabled()
 
       mockCurrentUser([])
-      rerender(<DatasetOverview {...defaultProps} />)
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} />
+        </QueryClientProvider>,
+      )
 
       expect(screen.getByTestId('nameTextField')).toBeDisabled()
       expect(screen.queryByTestId('cancelButton')).not.toBeInTheDocument()
@@ -268,7 +311,8 @@ describe('DatasetOverview', () => {
 
   describe('Status availability and auto-revert', () => {
     describe('READY and AVAILABLE are disabled when canStage is false', () => {
-      it('when no pipelines are present', async () => {
+      it('when neither a pipeline, a storage nor a named API is present', async () => {
+        mockDataSinks = []
         renderComponent({
           dataset: makeDraftDataset({ pipelines: [] }),
           groupCount: 1,
@@ -309,21 +353,6 @@ describe('DatasetOverview', () => {
         expect(getStatusOption('READY')).toHaveAttribute('aria-disabled', 'true')
         expect(getStatusOption('AVAILABLE')).toHaveAttribute('aria-disabled', 'true')
       })
-
-      it('when only a named API is present (a named API is no distribution)', async () => {
-        renderComponent({
-          dataset: makeDraftDataset({
-            pipelines: [],
-            namedApis: [{ id: 'a1', name: 'My API', slug: 'my-api', standard: 'STA' }],
-          }),
-          groupCount: 1,
-          roleCount: 1,
-        })
-        clickEditButton()
-        await openStatusDropdown()
-        expect(getStatusOption('READY')).toHaveAttribute('aria-disabled', 'true')
-        expect(getStatusOption('AVAILABLE')).toHaveAttribute('aria-disabled', 'true')
-      })
     })
 
     describe('READY and AVAILABLE are enabled when canStage is true', () => {
@@ -339,7 +368,53 @@ describe('DatasetOverview', () => {
         expect(getStatusOption('AVAILABLE')).not.toHaveAttribute('aria-disabled', 'true')
       })
 
-      it('when only an NGSI-LD API is present (clients write through it)', async () => {
+      it('when only an active storage is present', async () => {
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'PROVISIONED',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
+        renderComponent({
+          dataset: makeDraftDataset({ pipelines: [] }),
+          groupCount: 1,
+          roleCount: 1,
+        })
+        clickEditButton()
+        await openStatusDropdown()
+        expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
+        expect(getStatusOption('AVAILABLE')).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
+      it('when only a storage scheduled for deletion is present (releasing runs the deletion)', async () => {
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'SCHEDULED_FOR_DELETION',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
+        renderComponent({
+          dataset: makeDraftDataset({ pipelines: [] }),
+          groupCount: 1,
+          roleCount: 1,
+        })
+        clickEditButton()
+        await openStatusDropdown()
+        expect(getStatusOption('READY')).not.toHaveAttribute('aria-disabled', 'true')
+      })
+
+      it('when only a named API is present', async () => {
+        mockDataSinks = []
         renderComponent({
           dataset: makeDraftDataset({
             pipelines: [],
@@ -406,15 +481,17 @@ describe('DatasetOverview', () => {
 
           await act(async () => {
             rerender(
-              <DatasetOverview
-                dataset={makeDraftDataset({
-                  dataSetStatus,
-                  pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
-                })}
-                groupCount={0}
-                roleCount={0}
-                datapoolOptions={defaultProps.datapoolOptions}
-              />,
+              <QueryClientProvider client={new QueryClient()}>
+                <DatasetOverview
+                  dataset={makeDraftDataset({
+                    dataSetStatus,
+                    pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
+                  })}
+                  groupCount={0}
+                  roleCount={0}
+                  datapoolOptions={defaultProps.datapoolOptions}
+                />
+              </QueryClientProvider>,
             )
           })
 
@@ -422,6 +499,46 @@ describe('DatasetOverview', () => {
           expect(toast.info).not.toHaveBeenCalled()
         },
       )
+
+      describe('with a Data storage as the only distribution', () => {
+        const storageOnlyProps = {
+          ...defaultProps,
+          dataset: makeDraftDataset({ dataSetStatus: 'READY', pipelines: [], namedApis: [] }),
+        }
+        const renderStorageOnly = () => {
+          mockIsDataSinkListLoaded = false
+          const view = renderComponent(storageOnlyProps)
+          const finishLoading = () =>
+            act(async () => {
+              mockIsDataSinkListLoaded = true
+              view.rerender(
+                <QueryClientProvider client={new QueryClient()}>
+                  <DatasetOverview {...storageOnlyProps} />
+                </QueryClientProvider>,
+              )
+            })
+          return finishLoading
+        }
+
+        it('keeps READY while the Data storages load', async () => {
+          const finishLoading = renderStorageOnly()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
+
+          await finishLoading()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
+          expect(toast.info).not.toHaveBeenCalled()
+        })
+
+        it('reverts to DRAFT once the loaded list has no Data storage', async () => {
+          mockDataSinks = []
+          const finishLoading = renderStorageOnly()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
+
+          await finishLoading()
+          expect(screen.getByTestId('statusBadge')).toHaveTextContent('DRAFT')
+          expect(toast.info).toHaveBeenCalledWith('info.switchMode')
+        })
+      })
 
       it('reverts from READY to DRAFT and shows toast when description is removed', async () => {
         const { rerender } = renderComponent({
@@ -437,16 +554,18 @@ describe('DatasetOverview', () => {
         expect(screen.getByTestId('statusBadge')).toHaveTextContent('READY')
 
         rerender(
-          <DatasetOverview
-            dataset={makeDraftDataset({
-              dataSetStatus: 'READY',
-              description: '',
-              pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
-            })}
-            groupCount={1}
-            roleCount={1}
-            datapoolOptions={defaultProps.datapoolOptions}
-          />,
+          <QueryClientProvider client={new QueryClient()}>
+            <DatasetOverview
+              dataset={makeDraftDataset({
+                dataSetStatus: 'READY',
+                description: '',
+                pipelines: [{ id: 'p1', name: 'Pipeline 1' }],
+              })}
+              groupCount={1}
+              roleCount={1}
+              datapoolOptions={defaultProps.datapoolOptions}
+            />
+          </QueryClientProvider>,
         )
 
         expect(screen.getByTestId('statusBadge')).toHaveTextContent('DRAFT')
@@ -1092,6 +1211,52 @@ describe('DatasetOverview', () => {
       renderComponent()
       expect(screen.getByText('overview.completion.accessManagement.title')).toBeInTheDocument()
     })
+
+    describe('data flow step completion', () => {
+      const dataFlowStep = () => {
+        const heading = screen.getByRole('heading', { name: 'overview.completion.dataFlow.title' })
+        return within(heading.closest('[data-testid="completionStep"]') as HTMLElement)
+      }
+
+      it('is completed with only an active storage', () => {
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'PROVISIONED',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
+        renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
+        expect(dataFlowStep().getByTestId('circleCheck')).toBeInTheDocument()
+      })
+
+      it('is not completed with only a storage scheduled for deletion', () => {
+        mockDataSinks = [
+          {
+            id: 'sink-1',
+            dataSinkType: 'POSTGIS',
+            status: 'SCHEDULED_FOR_DELETION',
+            name: 'Storage 1',
+            pipelineIds: [],
+            inUseByPipeline: false,
+            configuration: { tables: [], entityTypes: [] },
+          },
+        ]
+        renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
+        expect(dataFlowStep().getByTestId('circle')).toBeInTheDocument()
+        expect(dataFlowStep().queryByTestId('circleCheck')).not.toBeInTheDocument()
+      })
+
+      it('is not completed without a pipeline, a storage or a named API', () => {
+        mockDataSinks = []
+        renderComponent({ dataset: makeDraftDataset({ pipelines: [] }) })
+        expect(dataFlowStep().getByTestId('circle')).toBeInTheDocument()
+      })
+    })
   })
 
   describe('Data flow gating: adding and editing apis and pipelines', () => {
@@ -1105,42 +1270,59 @@ describe('DatasetOverview', () => {
 
     const namedApi = { id: 'api-1', name: 'My API', slug: 'my-api', standard: 'STA' as const }
 
-    const addApiButton = () => screen.queryByRole('button', { name: 'addButton' })
-    const addPipelineLink = () => screen.queryByRole('link', { name: 'addButton' })
+    const getCompletionStep = (title: string) => {
+      const heading = screen.getByRole('heading', { name: title })
+      const step = heading.closest('[data-testid="completionStep"]')
+      if (!step) throw new Error(`Completion step not found: ${title}`)
+      return within(step as HTMLElement)
+    }
+
+    const dataFlowStep = () => getCompletionStep('overview.completion.dataFlow.title')
+    const visualizationsStep = () => getCompletionStep('overview.completion.visualizations.title')
+    // The API add moved into each storage card as a "create API" link; there is no API add button.
+    const createApiLink = () => dataFlowStep().queryByRole('link', { name: 'createApi' })
+    const addPipelineLink = () => dataFlowStep().queryByRole('link', { name: 'addButton' })
+    // The visualizations step is hidden without a dashboard right, so no add button exists then.
+    const addVisualizationButton = () =>
+      screen.queryByRole('heading', { name: 'overview.completion.visualizations.title' })
+        ? visualizationsStep().queryByRole('button', { name: 'addButton' })
+        : null
 
     const openApiCardMenu = () => userEvent.click(screen.getByTestId('apiCardMenu-my-api'))
 
-    it('shows the add buttons for apis and pipelines on a DRAFT dataset for a user with all necessary permissions', () => {
+    it('shows the create API link and the pipeline add button on a DRAFT dataset for a user with all necessary permissions', () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent()
-      expect(addApiButton()).toBeInTheDocument()
+      expect(createApiLink()).toBeInTheDocument()
       expect(addPipelineLink()).toBeInTheDocument()
     })
 
     it.each([{ dataSetStatus: 'READY' as const }, { dataSetStatus: 'AVAILABLE' as const }])(
-      'hides the add buttons on a $dataSetStatus dataset, even with every permission',
+      'hides the add controls on a $dataSetStatus dataset, even with every permission',
       ({ dataSetStatus }) => {
         mockTenantPermissions(CONTENT_PERMISSIONS)
         renderComponent({ dataset: makeDraftDataset({ dataSetStatus }) })
-        expect(addApiButton()).not.toBeInTheDocument()
+        expect(createApiLink()).not.toBeInTheDocument()
         expect(addPipelineLink()).not.toBeInTheDocument()
+        expect(addVisualizationButton()).not.toBeInTheDocument()
       },
     )
 
-    it('hides the add buttons as soon as a non-DRAFT status is selected but not yet saved', async () => {
+    it('hides the add controls as soon as a non-DRAFT status is selected but not yet saved', async () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent({ dataset: makeDraftDataset({ pipelines: [{ id: 'p1', name: 'Pipeline 1' }] }) })
-      expect(addApiButton()).toBeInTheDocument()
+      expect(createApiLink()).toBeInTheDocument()
 
       clickEditButton()
       await openStatusDropdown()
       await userEvent.click(getStatusOption('READY'))
 
-      expect(addApiButton()).not.toBeInTheDocument()
+      expect(createApiLink()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
     })
 
-    it('keeps the add buttons hidden on a READY dataset even when DRAFT is selected', async () => {
+    it('keeps the add controls hidden on a READY dataset even when DRAFT is selected', async () => {
       mockTenantPermissions(CONTENT_PERMISSIONS)
       renderComponent({
         dataset: makeDraftDataset({ dataSetStatus: 'READY', pipelines: [{ id: 'p1', name: 'Pipeline 1' }] }),
@@ -1150,8 +1332,91 @@ describe('DatasetOverview', () => {
       await openStatusDropdown()
       await userEvent.click(getStatusOption('DRAFT'))
 
-      expect(addApiButton()).not.toBeInTheDocument()
+      expect(createApiLink()).not.toBeInTheDocument()
       expect(addPipelineLink()).not.toBeInTheDocument()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('shows the create storage menu on a DRAFT dataset once the storage list is loaded', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(screen.getByTestId('createDataStorageButton')).toBeInTheDocument()
+    })
+
+    it('hides the create storage menu while the storage list is not loaded', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      mockIsDataSinkListLoaded = false
+      renderComponent()
+      expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
+    })
+
+    it('keeps the create storage menu when a background refetch of the storage list fails', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      mockHasDataSinkRefetchFailed = true
+      renderComponent()
+      expect(screen.getByTestId('createDataStorageButton')).toBeInTheDocument()
+    })
+
+    it('offers the storage menu on a DRAFT dataset with DATASET_UPDATE', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(screen.getByRole('button', { name: 'actions.menuLabel' })).toBeInTheDocument()
+    })
+
+    it('offers no storage menu on a READY dataset', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent({ dataset: makeDraftDataset({ dataSetStatus: 'READY' }) })
+      expect(screen.queryByRole('button', { name: 'actions.menuLabel' })).not.toBeInTheDocument()
+    })
+
+    it('hides the create storage menu on a READY dataset', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent({ dataset: makeDraftDataset({ dataSetStatus: 'READY' }) })
+      expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
+    })
+
+    it('hides the create storage menu without DATASET_UPDATE', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS.filter(permission => permission !== PERMISSION_NAMES.DATASET_UPDATE))
+      renderComponent()
+      expect(screen.queryByTestId('createDataStorageButton')).not.toBeInTheDocument()
+    })
+
+    it('shows the add visualization button on a DRAFT dataset with DATASET_DASHBOARD_UPDATE', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_UPDATE])
+      renderComponent()
+      expect(addVisualizationButton()).toBeInTheDocument()
+    })
+
+    it('hides the add visualization button for DATASET_UPDATE without DATASET_DASHBOARD_UPDATE', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('hides the visualizations step without a dashboard right', () => {
+      mockTenantPermissions(CONTENT_PERMISSIONS)
+      renderComponent()
+      expect(
+        screen.queryByRole('heading', { name: 'overview.completion.visualizations.title' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('shows the visualizations step with DATASET_DASHBOARD_READ, without the add button', () => {
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_READ])
+      renderComponent()
+      expect(screen.getByRole('heading', { name: 'overview.completion.visualizations.title' })).toBeInTheDocument()
+      expect(addVisualizationButton()).not.toBeInTheDocument()
+    })
+
+    it('shows a load error with a retry instead of an empty dashboard list when the list fails', async () => {
+      mockVisualizationsQuery = { data: undefined, isError: true, refetch: mockRefetchVisualizations }
+      mockTenantPermissions([PERMISSION_NAMES.DATASET_READ, PERMISSION_NAMES.DATASET_DASHBOARD_READ])
+      renderComponent()
+
+      expect(visualizationsStep().getByTestId('visualizationLoadError')).toBeInTheDocument()
+      expect(visualizationsStep().queryByText('empty')).not.toBeInTheDocument()
+      await userEvent.click(visualizationsStep().getByRole('button', { name: 'errors.tryAgain' }))
+      expect(mockRefetchVisualizations).toHaveBeenCalledTimes(1)
     })
 
     it('shows the view, edit and delete actions on an api card', async () => {
@@ -1244,6 +1509,24 @@ describe('DatasetOverview', () => {
       expect(toast.error).not.toHaveBeenCalled()
     })
 
+    it('explains the refusal of the sink node check at release', async () => {
+      mockStageDataset.mockResolvedValueOnce(undefined)
+      mockReleaseDataset.mockRejectedValueOnce(
+        mockApiError(
+          400,
+          "Sink node 'n-1' of Pipeline 'Pipeline 1' is not complete: it selects no table. Complete the sink nodes" +
+            ' and release the data structure versions before the release',
+          'urn:civitas:error:INVALID_INPUT',
+        ),
+      )
+
+      await releaseDraftDataset()
+
+      expect(await screen.findByTestId('infoModal')).toBeInTheDocument()
+      expect(screen.getByTestId('statusDropdown')).toHaveTextContent('DRAFT')
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
     it('falls back to the transition toast for any other failure', async () => {
       mockStageDataset.mockRejectedValueOnce(mockApiError(500, 'Boom'))
 
@@ -1251,6 +1534,92 @@ describe('DatasetOverview', () => {
 
       await waitFor(() => expect(toast.error).toHaveBeenCalled())
       expect(screen.queryByTestId('infoModal')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Dashboard sync polling', () => {
+    const POLL_INTERVAL_MS = 5000
+    const MAX_POLL_MS = 300_000
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    // With a pipeline the Dataset may stay AVAILABLE, so the form has no unsaved status change.
+    const availableDataset = (overrides: Partial<Dataset> = {}) =>
+      makeDraftDataset({ dataSetStatus: 'AVAILABLE', pipelines: [{ id: 'p1', name: 'Pipeline 1' }], ...overrides })
+
+    const renderWithClient = (dataset: Dataset) => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries')
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <DatasetOverview {...defaultProps} dataset={dataset} />
+        </QueryClientProvider>,
+      )
+      const rerenderWith = (nextDataset: Dataset) =>
+        view.rerender(
+          <QueryClientProvider client={queryClient}>
+            <DatasetOverview {...defaultProps} dataset={nextDataset} />
+          </QueryClientProvider>,
+        )
+      return { invalidateQueries, rerenderWith }
+    }
+
+    it('reloads the dashboards and the Dataset while a saga of the Dataset runs', () => {
+      const { invalidateQueries } = renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+
+      expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['datasets/test-id/visualizations'] })
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops when the saga has ended', () => {
+      const { rerenderWith } = renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+
+      rerenderWith(availableDataset({ pendingSagaType: null }))
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops after the maximum poll time', () => {
+      renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+
+      act(() => vi.advanceTimersByTime(MAX_POLL_MS))
+      const refreshCount = mockRefresh.mock.calls.length
+      act(() => vi.advanceTimersByTime(MAX_POLL_MS))
+
+      expect(refreshCount).toBeGreaterThan(0)
+      expect(mockRefresh).toHaveBeenCalledTimes(refreshCount)
+    })
+
+    it('does not reload the Dataset while the form has unsaved changes', async () => {
+      renderWithClient(availableDataset({ pendingSagaType: 'UPDATE' }))
+      clickEditButton()
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('nameTextField'), { target: { value: 'Updated Name' } })
+      })
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS))
+
+      expect(mockRefresh).not.toHaveBeenCalled()
+    })
+
+    it('does not poll without a saga or a dashboard in setup', () => {
+      const { invalidateQueries } = renderWithClient(availableDataset())
+
+      act(() => vi.advanceTimersByTime(POLL_INTERVAL_MS * 3))
+
+      expect(invalidateQueries).not.toHaveBeenCalled()
+      expect(mockRefresh).not.toHaveBeenCalled()
     })
   })
 })

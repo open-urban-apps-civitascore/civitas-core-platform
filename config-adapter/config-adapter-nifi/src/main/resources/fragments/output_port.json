@@ -1,0 +1,14 @@
+{
+  "name": "output",
+  "comments": "",
+  "position": {
+    "x": 0.0,
+    "y": 0.0
+  },
+  "type": "OUTPUT_PORT",
+  "concurrentlySchedulableTaskCount": 1,
+  "scheduledState": "ENABLED",
+  "allowRemoteAccess": false,
+  "portFunction": "STANDARD",
+  "componentType": "OUTPUT_PORT"
+}

@@ -9,6 +9,8 @@
  */
 package de.civitascore.configadapter.flowable.bpmn;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -17,6 +19,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.configadapter.adapter.SagaCommandHandler;
+import de.civitascore.configadapter.adapter.SagaCommandMessage;
 import de.civitascore.configadapter.adapter.SagaCommandResult;
 import de.civitascore.configadapter.flowable.FlowableTestSupport;
 import de.civitascore.configadapter.flowable.common.SagaHandlerRegistry;
@@ -30,12 +33,14 @@ import org.flowable.engine.runtime.ProcessInstance;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * Unrelease tears down only the ingest/consumer-access layer (NiFi pipeline + APISIX route) and
  * leaves the data-holding sink (PostGIS table, FROST project) untouched — the data-loss guarantee
  * of #1923. These are the sink-preservation and pipeline-gating checks that the removed
- * BpmnVsCodedEquivalenceTest last covered as a running process.
+ * BpmnVsCodedEquivalenceTest last covered as a running process. When the dataset has dashboards,
+ * the optional {@code unpublish-dashboard} step withdraws their publication in Superset.
  */
 class DatasetUnreleaseBpmnTest {
 
@@ -48,6 +53,7 @@ class DatasetUnreleaseBpmnTest {
   private SagaCommandHandler pipelineHandler;
   private SagaCommandHandler geoserverHandler;
   private SagaCommandHandler postgisHandler;
+  private SagaCommandHandler supersetHandler;
 
   @BeforeEach
   void setUp() {
@@ -56,11 +62,13 @@ class DatasetUnreleaseBpmnTest {
     pipelineHandler = mock(SagaCommandHandler.class);
     geoserverHandler = mock(SagaCommandHandler.class);
     postgisHandler = mock(SagaCommandHandler.class);
+    supersetHandler = mock(SagaCommandHandler.class);
     when(frostHandler.adapter()).thenReturn("frost");
     when(apisixHandler.adapter()).thenReturn("apisix");
     when(pipelineHandler.adapter()).thenReturn("nifi");
     when(geoserverHandler.adapter()).thenReturn("geoserver");
     when(postgisHandler.adapter()).thenReturn("postgis");
+    when(supersetHandler.adapter()).thenReturn("superset");
 
     SagaHandlerRegistry registry = new SagaHandlerRegistry();
     registry.register(frostHandler);
@@ -68,6 +76,7 @@ class DatasetUnreleaseBpmnTest {
     registry.register(pipelineHandler);
     registry.register(geoserverHandler);
     registry.register(postgisHandler);
+    registry.register(supersetHandler);
 
     processEngine = FlowableTestSupport.createTestEngine(Map.of("sagaHandlerRegistry", registry));
     runtimeService = processEngine.getRuntimeService();
@@ -123,9 +132,78 @@ class DatasetUnreleaseBpmnTest {
     verify(frostHandler, never()).handle(any());
     verify(postgisHandler, never()).handle(any());
     verify(geoserverHandler, never()).handle(any());
+    verify(supersetHandler, never()).handle(any());
+  }
+
+  @Test
+  void unpublishesDashboardsAfterTheRouteIsDeleted() {
+    stubRouteDeleteSuccess();
+    when(supersetHandler.handle(any()))
+        .thenReturn(
+            SagaCommandResult.success("saga-test-123", "unpublish-dashboard", Map.of(), Map.of()));
+
+    ProcessInstance instance = startProcess(false, List.of("13", "14"));
+    executeAllJobs();
+
+    FlowableTestSupport.assertProcessCompleted(historyService, instance.getId());
+    var inOrder = inOrder(apisixHandler, supersetHandler);
+    inOrder.verify(apisixHandler).handle(any());
+    ArgumentCaptor<SagaCommandMessage> command = ArgumentCaptor.forClass(SagaCommandMessage.class);
+    inOrder.verify(supersetHandler).handle(command.capture());
+    assertEquals("UNPUBLISH_DASHBOARDS", command.getValue().operation());
+    assertEquals(List.of("13", "14"), command.getValue().payload().get("dashboardIds"));
+  }
+
+  @Test
+  void unreleaseSucceedsWhenUnpublishFailsBecauseTheStepIsOptional() {
+    stubRouteDeleteSuccess();
+    when(supersetHandler.handle(any()))
+        .thenReturn(
+            SagaCommandResult.failure("saga-test-123", "unpublish-dashboard", "Superset down"));
+
+    ProcessInstance instance = startProcess(false, List.of("13"));
+    executeAllJobs();
+
+    FlowableTestSupport.assertProcessCompleted(historyService, instance.getId());
+    assertEquals("Superset down", historicVariable(instance.getId(), "unpublish-dashboard_error"));
+    assertNull(historicVariable(instance.getId(), "sagaError"));
+  }
+
+  @Test
+  void unpublishRunsAlsoWhenTheRouteDeleteFails() {
+    when(apisixHandler.handle(any()))
+        .thenReturn(SagaCommandResult.failure("saga-test-123", "delete-route", "APISIX down"));
+    when(supersetHandler.handle(any()))
+        .thenReturn(
+            SagaCommandResult.success("saga-test-123", "unpublish-dashboard", Map.of(), Map.of()));
+
+    ProcessInstance instance = startProcess(false, List.of("13"));
+    executeAllJobs();
+
+    assertProcessFinished(instance.getId());
+    verify(supersetHandler).handle(any());
+  }
+
+  private void stubRouteDeleteSuccess() {
+    when(apisixHandler.handle(any()))
+        .thenReturn(SagaCommandResult.success("saga-test-123", "delete-route", Map.of(), Map.of()));
+  }
+
+  private Object historicVariable(String processInstanceId, String name) {
+    var variable =
+        historyService
+            .createHistoricVariableInstanceQuery()
+            .processInstanceId(processInstanceId)
+            .variableName(name)
+            .singleResult();
+    return variable == null ? null : variable.getValue();
   }
 
   private ProcessInstance startProcess(boolean hasPipelines) {
+    return startProcess(hasPipelines, List.of());
+  }
+
+  private ProcessInstance startProcess(boolean hasPipelines, List<String> dashboardIds) {
     Map<String, Object> variables = new HashMap<>();
     variables.put("sagaId", "saga-test-123");
     variables.put("datasetId", "ds-456");
@@ -133,6 +211,10 @@ class DatasetUnreleaseBpmnTest {
     variables.put("hasPipelines", hasPipelines);
     if (hasPipelines) {
       variables.put("pipelineIds", List.of("p-1"));
+    }
+    variables.put("hasDashboards", !dashboardIds.isEmpty());
+    if (!dashboardIds.isEmpty()) {
+      variables.put("dashboardIds", dashboardIds);
     }
     return runtimeService.startProcessInstanceByKey("dataset-unrelease", variables);
   }

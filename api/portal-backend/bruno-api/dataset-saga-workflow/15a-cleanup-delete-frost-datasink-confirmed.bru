@@ -1,0 +1,42 @@
+meta {
+  name: 15a. Cleanup - Delete the FROST Data storage with confirmation
+  type: http
+  seq: 38
+}
+
+delete {
+  url: {{baseUrl}}/datasets/:dataSetId/datasinks/:id?confirmDataLoss=true
+  body: none
+  auth: inherit
+}
+
+params:query {
+  confirmDataLoss: true
+}
+
+params:path {
+  dataSetId: {{sagaDataSetId}}
+  id: {{sagaDataSinkId}}
+}
+
+tests {
+  test("FROST Data storage scheduled for deletion", function() {
+    expect(res.getStatus()).to.equal(204);
+  });
+}
+
+docs {
+  **Saga step 15a** — Delete the FROST Data storage with `confirmDataLoss=true`.
+
+  No Pipeline links the Data storage after step 15, so a direct delete is allowed. In one transaction the backend schedules the provisioned FROST Data storage for deletion and deletes the STA API. The POSTGIS Data storage of step 4d stays active, and with it the OWS API. The next release, or the dataset delete in step 13, removes the FROST project.
+
+  **Expected Response:** 204 No Content.
+
+  **System Impact:**
+
+  | Layer | Effect |
+  |---|---|
+  | Backend | FROST Data storage scheduled for deletion; STA API deleted |
+  | Config Adapter | — |
+  | External System | — (storage stays until the next saga) |
+}

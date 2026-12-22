@@ -6,6 +6,7 @@ import de.civitascore.portal.model.embedded.RoleType;
 import de.civitascore.portal.model.entity.Permission;
 import de.civitascore.portal.model.entity.Role;
 import de.civitascore.portal.model.input.RoleInputDTO;
+import de.civitascore.portal.repository.AssignmentRepository;
 import de.civitascore.portal.repository.RoleRepository;
 import de.civitascore.portal.util.ForbiddenException;
 import de.civitascore.portal.util.InvalidInputException;
@@ -31,6 +32,8 @@ public class RoleService extends BaseService<Role, RoleInputDTO> {
   private final RoleRepository roleRepository;
   private final RoleMapper roleMapper;
   private final PermissionService permissionService;
+  private final AssignmentRepository assignmentRepository;
+  private final DashboardAccessSyncService dashboardAccessSyncService;
 
   @Override
   protected RoleRepository getRepository() {
@@ -73,6 +76,8 @@ public class RoleService extends BaseService<Role, RoleInputDTO> {
    */
   @Override
   protected Role postConvertToEntity(Role entity, RoleInputDTO input) {
+    Set<String> dashboardPermissionsBefore =
+        DashboardAccessSyncService.dashboardPermissions(entity);
     // Use findAllById for efficient batch loading of permissions instead of N+1 queries
     if (Objects.nonNull(input.getPermissionIds())) {
       entity.setPermissions(new HashSet<>());
@@ -84,6 +89,14 @@ public class RoleService extends BaseService<Role, RoleInputDTO> {
       }
     }
 
+    // Only a change of the dashboard rights of an existing role changes the dashboard access of
+    // its assignments. A new role has no assignments yet.
+    if (entity.getId() != null
+        && !dashboardPermissionsBefore.equals(
+            DashboardAccessSyncService.dashboardPermissions(entity))) {
+      dashboardAccessSyncService.roleDashboardRightsChanged(
+          assignmentRepository.findAllByRoleId(entity.getId()));
+    }
     return super.postConvertToEntity(entity, input);
   }
 

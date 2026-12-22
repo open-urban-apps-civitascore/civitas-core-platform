@@ -40,6 +40,8 @@ services:
       - path: .env.example
         required: false
     environment:
+      # Java4Shell (CVE-2026-114938): this image's JDK predates the fix; remove once it is patched.
+      JAVA_TOOL_OPTIONS: "-XX:-UseBASE64Intrinsics"
       # Secure NiFi with OpenID Connect (Keycloak). AUTH=oidc switches the official image off the
       # single-user login provider and onto the OIDC provider + managed authorizer.
       AUTH: "oidc"
@@ -80,6 +82,8 @@ services:
       - ./extensions:/opt/nifi/nifi-current/nar_extensions
       - ./drivers:/opt/nifi/drivers:ro
     healthcheck:
+      # The URL uses hostname, not $HOSTNAME: some container engines (for example Kiri) do not set
+      # HOSTNAME in exec processes, and the health check is one.
       test:
         - "CMD-SHELL"
         - |
@@ -91,7 +95,7 @@ services:
             | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p') \
           && curl -k -sf -o /dev/null -H 'Host: localhost:8443' \
             -H "Authorization: Bearer $$TOKEN" \
-            https://$$HOSTNAME:8443/nifi-api/flow/current-user
+            https://$$(hostname):8443/nifi-api/flow/current-user
       interval: 30s
       timeout: 15s
       retries: 10

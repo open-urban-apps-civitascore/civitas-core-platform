@@ -8,14 +8,16 @@ import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.mapper.LayerMapper;
 import de.civitascore.portal.model.embedded.ApiStandard;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.NamedApi;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.input.LayerInputDTO;
 import de.civitascore.portal.repository.DataSetRepository;
-import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.StyleRepository;
 import de.civitascore.portal.util.InvalidInputException;
@@ -43,7 +45,7 @@ class LayerServiceTest {
   @Mock private LayerRepository layerRepository;
   @Mock private LayerMapper layerMapper;
   @Mock private DataSetRepository dataSetRepository;
-  @Mock private DataSinkRepository dataSinkRepository;
+  @Mock private DataSinkTableRepository dataSinkTableRepository;
   @Mock private StyleRepository styleRepository;
 
   @Mock private DataSetMutationGuard dataSetMutationGuard;
@@ -62,10 +64,25 @@ class LayerServiceTest {
     return ds;
   }
 
-  private LayerInputDTO baseInput(UUID dataSetId, UUID dataSinkId) {
+  /** An active table of an active POSTGIS storage of the dataset. */
+  private DataSinkTable table(UUID id, DataSet ds) {
+    DataSink sink = new DataSink();
+    sink.setId(UUID.randomUUID());
+    sink.setDataSet(ds);
+    sink.setDataSinkType(DataSinkType.POSTGIS);
+    DataSinkTable table = new DataSinkTable();
+    table.setId(id);
+    table.setDataSet(ds);
+    table.setDataSink(sink);
+    table.setName("roads");
+    sink.getTables().add(table);
+    return table;
+  }
+
+  private LayerInputDTO baseInput(UUID dataSetId, UUID tableId) {
     LayerInputDTO input = new LayerInputDTO();
     input.setDataSetId(dataSetId);
-    input.setDataSinkId(dataSinkId);
+    input.setTableId(tableId);
     input.setLayerName("test-layer");
     return input;
   }
@@ -75,23 +92,21 @@ class LayerServiceTest {
   class PostConvertToEntity {
 
     @Test
-    @DisplayName("Should resolve dataset and dataSink from input IDs")
-    void shouldResolveDatasetAndDataSink() {
+    @DisplayName("Should resolve dataset and table from input IDs")
+    void shouldResolveDatasetAndTable() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
       Layer entity = new Layer();
       entity.setLayerName("test-layer");
 
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(layerRepository.findByDataSetIdAndLayerName(dataSetId, "test-layer"))
           .thenReturn(Optional.empty());
       when(layerRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -99,7 +114,7 @@ class LayerServiceTest {
       Layer result = layerService.create(input);
 
       assertThat(result.getDataSet()).isSameAs(ds);
-      assertThat(result.getDataSink()).isSameAs(dataSink);
+      assertThat(result.getTable()).isSameAs(table);
       assertThat(result.getNamedApi()).isSameAs(owsApi);
     }
 
@@ -107,90 +122,126 @@ class LayerServiceTest {
     @DisplayName("Should reject a Layer in a dataset without an OWS API")
     void shouldRejectLayerWithoutOwsApi() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
       ds.setNamedApis(
           List.of(NamedApi.builder().name("s").slug("s").standard(ApiStandard.STA).build()));
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
       when(layerMapper.toEntity(any())).thenReturn(new Layer());
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
 
-      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, dataSinkId)))
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
           .isInstanceOf(InvalidInputException.class)
           .hasMessageContaining("no named API that publishes Layers");
     }
 
     @Test
-    @DisplayName("Should not find a dataSink pending unprovision")
-    void shouldNotFindPendingDataSink() {
+    @DisplayName("Should reject a table scheduled for deletion")
+    void shouldRejectPendingTable() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
-      dataSink.markPendingUnprovision(null);
+      DataSinkTable table = table(tableId, ds);
+      table.markPendingUnprovision();
       when(layerMapper.toEntity(any())).thenReturn(new Layer());
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
 
-      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, dataSinkId)))
-          .isInstanceOf(ResourceNotFoundException.class);
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("scheduled for deletion");
+    }
+
+    @Test
+    @DisplayName("Should reject an active table of a storage scheduled for deletion")
+    void shouldRejectTableOfPendingStorage() {
+      UUID dataSetId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
+      DataSet ds = dataSet(dataSetId);
+      DataSinkTable table = table(tableId, ds);
+      // A pending storage marks its tables too; detach it so only the storage state is tested.
+      DataSink pendingStorage = new DataSink();
+      pendingStorage.setDataSet(ds);
+      pendingStorage.markPendingUnprovision();
+      table.setDataSink(pendingStorage);
+      when(layerMapper.toEntity(any())).thenReturn(new Layer());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
+
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
+          .isInstanceOf(InvalidInputException.class)
+          .hasMessageContaining("scheduled for deletion");
     }
 
     @Test
     @DisplayName("Should throw ResourceNotFoundException when dataset not found")
     void shouldThrowWhenDatasetNotFound() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
 
       Layer entity = new Layer();
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.empty());
 
-      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, dataSinkId)))
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
           .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
-    @DisplayName("Should throw ResourceNotFoundException when dataSink not found")
-    void shouldThrowWhenDataSinkNotFound() {
+    @DisplayName("Should throw ResourceNotFoundException when the table is not found")
+    void shouldThrowWhenTableNotFound() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
       Layer entity = new Layer();
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.empty());
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.empty());
 
-      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, dataSinkId)))
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
           .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
     @DisplayName(
-        "Should throw ResourceNotFoundException when dataSink belongs to a different dataset")
-    void shouldThrowWhenDataSinkFromWrongDataset() {
+        "Should throw ResourceNotFoundException when the table belongs to a different dataset")
+    void shouldThrowWhenTableFromWrongDataset() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
       DataSet otherDataSet = dataSet(UUID.randomUUID());
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(otherDataSet);
+      DataSinkTable table = table(tableId, otherDataSet);
 
       Layer entity = new Layer();
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
 
-      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, dataSinkId)))
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
           .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName(
+        "Should not find a table of a different dataset that is scheduled for deletion, without"
+            + " naming it")
+    void shouldNotFindPendingTableFromWrongDataset() {
+      UUID dataSetId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
+      DataSet ds = dataSet(dataSetId);
+      DataSinkTable table = table(tableId, dataSet(UUID.randomUUID()));
+      table.setName("foreign_table");
+      table.markPendingUnprovision();
+      when(layerMapper.toEntity(any())).thenReturn(new Layer());
+      when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
+
+      assertThatThrownBy(() -> layerService.create(baseInput(dataSetId, tableId)))
+          .isInstanceOf(ResourceNotFoundException.class)
+          .hasMessageNotContaining("foreign_table");
     }
 
     @Test
@@ -198,25 +249,23 @@ class LayerServiceTest {
         "Should throw ResourceNotFoundException when a referenced alternative Style is not found")
     void shouldThrowWhenAlternativeStyleNotFound() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       UUID knownStyleId = UUID.randomUUID();
       UUID unknownStyleId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
       Style knownStyle = new Style();
       knownStyle.setId(knownStyleId);
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
       input.setAlternativeStyleIds(List.of(knownStyleId, unknownStyleId));
 
       Layer entity = new Layer();
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(styleRepository.findAllById(List.of(knownStyleId, unknownStyleId)))
           .thenReturn(List.of(knownStyle));
 
@@ -234,17 +283,15 @@ class LayerServiceTest {
         "Should throw UniqueConstraintViolationException when layerName already exists in dataset")
     void shouldThrowOnDuplicateLayerName() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
       Layer entity = new Layer();
       entity.setDataSet(ds);
-      entity.setDataSink(dataSink);
+      entity.setTable(table);
       entity.setLayerName("test-layer");
 
       Layer existing = new Layer();
@@ -252,7 +299,7 @@ class LayerServiceTest {
 
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(layerRepository.findByDataSetIdAndLayerName(dataSetId, "test-layer"))
           .thenReturn(Optional.of(existing));
 
@@ -261,37 +308,33 @@ class LayerServiceTest {
     }
 
     @Test
-    @DisplayName("Should throw when a sibling sink of the same dataset already uses the layerName")
-    void shouldThrowOnDuplicateLayerNameAcrossSinks() {
+    @DisplayName("Should throw when a Layer of another table of the dataset uses the layerName")
+    void shouldThrowOnDuplicateLayerNameAcrossTables() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
-      DataSink siblingSink = new DataSink();
-      siblingSink.setId(UUID.randomUUID());
-      siblingSink.setDataSet(ds);
+      DataSinkTable siblingTable = table(UUID.randomUUID(), ds);
 
-      Layer onSiblingSink = new Layer();
-      onSiblingSink.setId(UUID.randomUUID());
-      onSiblingSink.setDataSet(ds);
-      onSiblingSink.setDataSink(siblingSink);
-      onSiblingSink.setLayerName("test-layer");
+      Layer onSiblingTable = new Layer();
+      onSiblingTable.setId(UUID.randomUUID());
+      onSiblingTable.setDataSet(ds);
+      onSiblingTable.setTable(siblingTable);
+      onSiblingTable.setLayerName("test-layer");
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
       Layer entity = new Layer();
       entity.setDataSet(ds);
-      entity.setDataSink(dataSink);
+      entity.setTable(table);
       entity.setLayerName("test-layer");
 
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(layerRepository.findByDataSetIdAndLayerName(dataSetId, "test-layer"))
-          .thenReturn(Optional.of(onSiblingSink));
+          .thenReturn(Optional.of(onSiblingTable));
 
       assertThatThrownBy(() -> layerService.create(input))
           .isInstanceOf(UniqueConstraintViolationException.class);
@@ -302,24 +345,22 @@ class LayerServiceTest {
     void shouldAllowUpdateWithSameLayerName() {
       UUID layerId = UUID.randomUUID();
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
       Layer existingLayer = new Layer();
       existingLayer.setId(layerId);
       existingLayer.setDataSet(ds);
-      existingLayer.setDataSink(dataSink);
+      existingLayer.setTable(table);
       existingLayer.setLayerName("test-layer");
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
 
       when(layerRepository.findById(layerId)).thenReturn(Optional.of(existingLayer));
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(layerRepository.findByDataSetIdAndLayerName(dataSetId, "test-layer"))
           .thenReturn(Optional.of(existingLayer));
       when(layerRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -344,25 +385,23 @@ class LayerServiceTest {
         "Should throw InvalidInputException when defaultStyle belongs to a different dataset")
     void shouldThrowWhenDefaultStyleFromWrongDataset() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       UUID styleId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
       Style style = new Style();
       style.setId(styleId);
       style.setDataSet(otherDataSet());
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
       input.setDefaultStyleId(styleId);
 
       Layer entity = new Layer();
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(styleRepository.findById(styleId)).thenReturn(Optional.of(style));
 
       assertThatThrownBy(() -> layerService.create(input))
@@ -376,25 +415,23 @@ class LayerServiceTest {
         "Should throw InvalidInputException when an alternativeStyle belongs to a different dataset")
     void shouldThrowWhenAlternativeStyleFromWrongDataset() {
       UUID dataSetId = UUID.randomUUID();
-      UUID dataSinkId = UUID.randomUUID();
+      UUID tableId = UUID.randomUUID();
       UUID styleId = UUID.randomUUID();
       DataSet ds = dataSet(dataSetId);
 
-      DataSink dataSink = new DataSink();
-      dataSink.setId(dataSinkId);
-      dataSink.setDataSet(ds);
+      DataSinkTable table = table(tableId, ds);
 
       Style style = new Style();
       style.setId(styleId);
       style.setDataSet(otherDataSet());
 
-      LayerInputDTO input = baseInput(dataSetId, dataSinkId);
+      LayerInputDTO input = baseInput(dataSetId, tableId);
       input.setAlternativeStyleIds(List.of(styleId));
 
       Layer entity = new Layer();
       when(layerMapper.toEntity(any())).thenReturn(entity);
       when(dataSetRepository.findById(dataSetId)).thenReturn(Optional.of(ds));
-      when(dataSinkRepository.findById(dataSinkId)).thenReturn(Optional.of(dataSink));
+      when(dataSinkTableRepository.findById(tableId)).thenReturn(Optional.of(table));
       when(styleRepository.findAllById(List.of(styleId))).thenReturn(List.of(style));
 
       assertThatThrownBy(() -> layerService.create(input))
@@ -425,7 +462,7 @@ class LayerServiceTest {
       LayerInputDTO input = new LayerInputDTO();
       input.setNativeBoundingBox(nativeBbox);
       input.setLatLonBoundingBox(latLonBbox);
-      input.setDataSinkId(UUID.randomUUID());
+      input.setTableId(UUID.randomUUID());
       input.setLayerName("layer");
 
       if (shouldThrow) {

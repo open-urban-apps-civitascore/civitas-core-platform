@@ -6,7 +6,6 @@ import de.civitascore.portal.model.embedded.DataSinkType;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
-import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,8 +18,8 @@ class DataSinkInputDTOTest {
 
   private DataSinkInputDTO valid() {
     DataSinkInputDTO dto = new DataSinkInputDTO();
+    dto.setName("Sensordaten-Speicher");
     dto.setDataSinkType(DataSinkType.FROST);
-    dto.setConfiguration(Map.of());
     return dto;
   }
 
@@ -43,15 +42,14 @@ class DataSinkInputDTOTest {
   }
 
   @Test
-  @DisplayName("Missing configuration should fail validation")
-  void missingConfigurationShouldFail() {
+  @DisplayName("Blank name should fail validation")
+  void blankNameShouldFail() {
     DataSinkInputDTO dto = valid();
-    dto.setConfiguration(null);
+    dto.setName(" ");
 
     Set<ConstraintViolation<DataSinkInputDTO>> violations = VALIDATOR.validate(dto);
 
     assertThat(violations).hasSize(1);
-    assertThat(violations.iterator().next().getPropertyPath().toString())
-        .isEqualTo("configuration");
+    assertThat(violations.iterator().next().getPropertyPath().toString()).isEqualTo("name");
   }
 }

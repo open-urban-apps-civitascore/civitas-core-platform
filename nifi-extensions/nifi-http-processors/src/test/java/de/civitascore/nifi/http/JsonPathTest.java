@@ -35,7 +35,15 @@ class JsonPathTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
   private static final List<String> VALID =
-      List.of("$.next_cursor", "$.data[0].id", "$['next cursor']", "$.a-b", "$[0]", "$._x9");
+      List.of(
+          "$.next_cursor",
+          "$.data[0].id",
+          "$['next cursor']",
+          "$.a-b",
+          "$[0]",
+          "$._x9",
+          "$" + ".a".repeat(127),
+          "$['" + "a".repeat(249) + "😀']");
 
   private static final List<String> INVALID =
       List.of(
@@ -52,7 +60,9 @@ class JsonPathTest {
           "$.0a",
           "$.a[0",
           "$.a b",
-          " $.a");
+          " $.a",
+          "$" + ".a".repeat(127) + "b",
+          "$" + ".a".repeat(5000));
 
   private static final Path PORTAL_CONNECTOR_CONFIGURATION =
       Path.of(

@@ -7,6 +7,7 @@ import de.civitascore.portal.config.BaseKeycloakIntegrationTest;
 import de.civitascore.portal.config.PortalTestDataFactory;
 import de.civitascore.portal.messaging.saga.SagaResultPayload;
 import de.civitascore.portal.model.embedded.DataSetStatus;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.embedded.RoleType;
@@ -14,7 +15,9 @@ import de.civitascore.portal.model.embedded.ScopeType;
 import de.civitascore.portal.model.entity.Assignment;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Group;
 import de.civitascore.portal.model.entity.Layer;
 import de.civitascore.portal.model.entity.Pipeline;
@@ -332,7 +335,7 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
 
       assertThatThrownBy(() -> dataSetService.stage(dataSet.getId()))
           .isInstanceOf(InvalidInputException.class)
-          .hasMessageContaining("DataSet must contain at least one Pipeline before staging");
+          .hasMessageContaining("DataSet must contain a Pipeline, a Data storage or a named API");
     }
   }
 
@@ -340,10 +343,22 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
   @DisplayName("Delete With Layers Tests")
   class DeleteWithLayersTests {
 
+    private DataSink postgisStorage(DataSet dataSet) {
+      return portalData.dataSink(dataSet, null, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    }
+
+    private DataSinkTable tableOf(DataSink sink) {
+      DataStructureVersion version =
+          portalData.attachModel(
+              portalData.dataStructureVersion(portalData.dataStructure()),
+              portalData.dataStructureVersionModel("Road"));
+      return portalData.table(sink, "roads", version.getModelUrn());
+    }
+
     /**
-     * Without a cascade from the sink into its layers, the delete leaves the layers behind and
-     * Hibernate nulls their non-null {@code datasink_id}, rolling the whole transaction back — the
-     * dataset then survives a saga whose infrastructure teardown already succeeded.
+     * Without a cascade from the table into its layers, the delete leaves the layers behind and
+     * Hibernate nulls their non-null {@code data_sink_table_id}, rolling the whole transaction back
+     * — the dataset then survives a saga whose infrastructure teardown already succeeded.
      */
     @Test
     @DisplayName(
@@ -351,8 +366,8 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
             + " down")
     void shouldRemoveLayersWithSinkOnSagaDeleteCompleted() {
       DataSet dataSet = createInitialDataSet();
-      DataSink sink = portalData.dataSink(dataSet);
-      Layer layer = portalData.layer(dataSet, sink);
+      DataSink sink = postgisStorage(dataSet);
+      Layer layer = portalData.layer(dataSet, tableOf(sink));
 
       dataSet.setDataSetStatus(DataSetStatus.READY);
       dataSet.setProvisioned(true);
@@ -370,8 +385,8 @@ class DataSetServiceIntegrationTest extends BaseKeycloakIntegrationTest {
     @DisplayName("Should remove a dataset that was never provisioned together with its layers")
     void shouldRemoveLayersWithSinkOnDirectDelete() {
       DataSet dataSet = createInitialDataSet();
-      DataSink sink = portalData.dataSink(dataSet);
-      Layer layer = portalData.layer(dataSet, sink);
+      DataSink sink = postgisStorage(dataSet);
+      Layer layer = portalData.layer(dataSet, tableOf(sink));
 
       dataSetService.deleteById(dataSet.getId());
 

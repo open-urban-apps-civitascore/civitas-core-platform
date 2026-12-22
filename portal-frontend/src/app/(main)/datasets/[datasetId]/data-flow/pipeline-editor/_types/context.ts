@@ -5,10 +5,11 @@
  *
  */
 
-import type { Connection } from '@xyflow/react'
+import type { Connection, XYPosition } from '@xyflow/react'
+import type { RefObject } from 'react'
 
-import type { DataSinkLocks, SinkLockReason } from '../_hooks/use-datasink-locks'
-import type { NgsiLdDataStructureVersion, SharableNgsiLdStorage } from '../_services/ngsiLdService'
+import type { DataSinkType } from '@/types/datasinks'
+
 import type { PipelineReducerAction } from '../_services/pipelineService'
 import type { ValidationResultWithNodeStatus } from '../_services/validationService'
 import type { PipelineNodeData } from './nodes'
@@ -28,6 +29,9 @@ export interface PipelineStats {
   hasStartNode: boolean
   hasEndNode: boolean
 }
+
+/** Converts a screen position into a position on the canvas. */
+export type ScreenToFlowPosition = (screenPosition: XYPosition, options?: { snapToGrid?: boolean }) => XYPosition
 
 /**
  * Context value type for useActivePipeline.
@@ -62,6 +66,14 @@ export interface ActivePipelineContextValue {
   deleteNodes: (nodeIds: string[]) => void
   /** Select a node (optionally multi-select) */
   selectNode: (nodeId: string, isMultiSelect?: boolean) => void
+  /** Add an unconfigured node of a Data storage type in the centre of the visible canvas */
+  addStorageNodeAtCentre: (dataSinkType: DataSinkType) => void
+
+  // ===== Canvas =====
+  /** The element around the canvas */
+  canvasElementRef: RefObject<HTMLDivElement | null>
+  /** The canvas registers its screen-to-canvas conversion here; null without a canvas */
+  registerScreenToFlowPosition: (screenToFlowPosition: ScreenToFlowPosition | null) => void
 
   // ===== Edge Operations =====
   /** Add a new edge/connection */
@@ -90,21 +102,6 @@ export interface ActivePipelineContextValue {
   runValidation: () => ValidationResultWithNodeStatus
   /** Clear validation state */
   clearValidation: () => void
-  /** Name of the pipeline that already uses this table name in another node, or null */
-  pipelineUsingTableName: (nodeId: string, tableName: string) => string | null
-  /**
-   * Name of the pipeline with another NGSI-LD storage node that uses this entity type with another
-   * data structure version, or null. The same entity type with the same version is allowed.
-   */
-  pipelineWithOtherNgsiLdVersion: (
-    nodeId: string,
-    entityType: string,
-    version: NgsiLdDataStructureVersion,
-  ) => string | null
-  /** The saved NGSI-LD Data storage of another pipeline that this new node can write into as well, or null */
-  ngsiLdStorageToShare: (nodeId: string) => SharableNgsiLdStorage | null
-  /** Names of the other pipelines that write into this saved NGSI-LD Data storage */
-  pipelinesSharingNgsiLdStorage: (dataSinkId: string | undefined) => string[]
   /** Whether to show the validation panel in inspector (true after clicking validate) */
   shouldShowValidationPanel: boolean
   /** Hide the validation panel (called when user selects a node/edge) */
@@ -127,14 +124,6 @@ export interface ActivePipelineContextValue {
   isSavingAll: boolean
   /** Whether any session has unsaved changes */
   hasAnyDirtySession: boolean
-
-  // ===== Data Sink Locks =====
-  /** Locks of a saved data sink, looked up by its entityId */
-  getSinkLocks: (entityId: string | undefined) => DataSinkLocks
-  /** Why this data sink node must not be edited, or null when it may be */
-  getSinkLockReason: (node: PipelineNode) => SinkLockReason | null
-  /** Whether saving the active pipeline without these saved data sinks can delete stored data, a Layer or an API */
-  canUnlinkDelete: (dataSinkIds: string[]) => boolean
 
   // ===== Session Info =====
   /** ID of the active session */

@@ -32,6 +32,7 @@ const EMPTY_API_CALL: HttpApiCallForm = {
   queryParameters: [],
   headers: [],
   body: '',
+  entriesPath: '',
   pagination: EMPTY_PAGINATION,
   dataStructureVersionId: null,
 }

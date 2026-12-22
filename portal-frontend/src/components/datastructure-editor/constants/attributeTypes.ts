@@ -1,6 +1,7 @@
 import type { GroupedOption } from '@/components/select/grouped-select/GroupedSelect'
 
-import type { GeometryType, PrimitiveType } from '../types/elements'
+import { parseMultiplicity } from '../services/containment'
+import type { Attribute, AttributeType, GeometryType, PrimitiveType, ValueType } from '../types/elements'
 
 // Selectable primitive and geometry types. The `PrimitiveType` /
 // `GeometryType` unions are the source of truth; these lists drive the
@@ -25,8 +26,95 @@ export const GEOMETRY_TYPES: readonly GeometryType[] = [
   'GeometryCollection',
 ]
 
+/** The type part of an attribute. */
+type AttributeTypes = Pick<Attribute, 'type' | 'additionalTypes'>
+
+export const isPrimitiveType = (type: AttributeType): type is PrimitiveType =>
+  typeof type === 'string' && (PRIMITIVE_TYPES as readonly string[]).includes(type)
+
+export const isGeometryType = (type: AttributeType | string): type is GeometryType =>
+  typeof type === 'string' && (GEOMETRY_TYPES as readonly string[]).includes(type)
+
+/** Every type that "Multiple types" offers, in the order of the type dropdown. */
+export const VALUE_TYPES: readonly ValueType[] = [...PRIMITIVE_TYPES, ...GEOMETRY_TYPES]
+
+/**
+ * The types a value of the attribute can have when it allows more than one (JSON Schema `anyOf`):
+ * its `type` first, then its additional types. Null when the value has only one type.
+ */
+export const anyOfTypesOf = (attribute: AttributeTypes): ValueType[] | null => {
+  if (typeof attribute.type !== 'string' || !attribute.additionalTypes?.length) return null
+  const types = [...new Set([attribute.type, ...attribute.additionalTypes])]
+  return types.length > 1 ? types : null
+}
+
+/** The types a value of the attribute can have: its `anyOf` types, else its own type. */
+const valueTypesOf = (attribute: AttributeTypes): AttributeType[] => anyOfTypesOf(attribute) ?? [attribute.type]
+
+/** Whether a value of the attribute can be a geometry, so the attribute has a CRS. */
+export const allowsGeometry = (attribute: AttributeTypes): boolean => valueTypesOf(attribute).some(isGeometryType)
+
+/** The suffix of the typed column of a type; String has none, because the column itself is text. */
+const typedColumnSuffix = (type: ValueType): string => {
+  if (isGeometryType(type)) return `_${type.toLowerCase()}`
+  const suffixes: Record<PrimitiveType, string> = {
+    String: '',
+    Integer: '_integer',
+    Number: '_number',
+    Boolean: '_boolean',
+    Date: '_date',
+    DateTime: '_datetime',
+    Uuid: '_uuid',
+  }
+  return suffixes[type]
+}
+
+/**
+ * The names of the typed columns that a PostGIS Data storage adds for the attribute: one for each
+ * of its types except String, for example `<name>_integer` or `<name>_point`. Mirrors
+ * `DataStructureSchema.typedColumns` of the config adapter, which rejects a Data structure where
+ * another attribute has such a name. A list of values is one JSONB column without typed columns,
+ * so it reserves no names.
+ */
+export const typedColumnNamesOf = (attribute: AttributeTypes & Pick<Attribute, 'name' | 'multiplicity'>): string[] => {
+  if (parseMultiplicity(attribute.multiplicity).upper > 1) return []
+  const types = anyOfTypesOf(attribute)
+  if (!types) return []
+  const suffixes = new Set(types.map(typedColumnSuffix))
+  if (suffixes.size < 2) return []
+  return [...suffixes].filter(suffix => suffix !== '').map(suffix => `${attribute.name}${suffix}`)
+}
+
+/**
+ * The type of the attribute with all its types, `String | Number` for more than one type. The diagram
+ * shows "Multiple data types" instead of the list.
+ */
+export const formatAttributeType = (attribute: AttributeTypes): string => {
+  const anyOfTypes = anyOfTypesOf(attribute)
+  if (anyOfTypes) return anyOfTypes.join(' | ')
+  return typeof attribute.type === 'string' ? attribute.type : attribute.type.name
+}
+
 // Shared grouped options for any attribute type dropdown (attribute editor, literal node, ...),
 // so every picker groups and orders types the same way.
+/**
+ * The value of the type option "Multiple types". It is no stored type: an attribute with this
+ * option has a `type` and `additionalTypes`, see {@link anyOfTypesOf}.
+ */
+export const MULTIPLE_TYPES = 'MultipleTypes'
+
+/** The fewest types that "Multiple types" allows; one type is a plain attribute. */
+export const MIN_ALLOWED_TYPES = 2
+
+/** The types an attribute gets when the user selects "Multiple types", the usual STA result. */
+export const DEFAULT_MULTIPLE_TYPES: readonly ValueType[] = ['String', 'Boolean', 'Number']
+
+/** Stores the selected types of "Multiple types": the first is `type`, the others `additionalTypes`. */
+export const multipleTypesFields = (types: readonly ValueType[]): Pick<Attribute, 'type' | 'additionalTypes'> => {
+  const [type, ...additionalTypes] = types
+  return { type, additionalTypes }
+}
+
 export const ATTRIBUTE_TYPE_GROUPED_OPTIONS: GroupedOption[] = [
   { label: 'Primitive Types', options: PRIMITIVE_TYPES.map(type => ({ label: type, value: type })) },
   { label: 'Geometry Types', options: GEOMETRY_TYPES.map(type => ({ label: type, value: type })) },

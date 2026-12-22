@@ -37,6 +37,7 @@ class RegistryRestartTest {
     private static final PostgreSQLContainer POSTGRES;
 
     static {
+        // renovate: datasource=docker
         POSTGRES = new PostgreSQLContainer("postgres:15");
         POSTGRES.start();
     }

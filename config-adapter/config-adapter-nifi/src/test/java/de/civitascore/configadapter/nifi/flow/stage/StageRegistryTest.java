@@ -117,7 +117,7 @@ class StageRegistryTest {
 
       @Override
       public MappingSupport mappingSupport() {
-        return MappingSupport.RECORD_PATH;
+        return MappingSupport.RECORD_SHAPE;
       }
 
       @Override

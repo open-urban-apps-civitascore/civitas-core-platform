@@ -18,8 +18,8 @@ package de.civitascore.configadapter.nifi.flow.stage;
 public enum MappingSupport {
   /** No mapping may run in front of this sink; the planner rejects the combination. */
   NONE,
-  /** The compiled RecordPath mapping writes the sink's record shape directly (records sink). */
-  RECORD_PATH,
+  /** The compiled JSLT mapping writes the sink's record shape directly (records sink). */
+  RECORD_SHAPE,
   /**
    * The mapping compiles to flat intermediate fields a sink-owned region consumes through generated
    * templates (the FROST entity plan).

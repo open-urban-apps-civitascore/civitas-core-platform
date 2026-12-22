@@ -14,10 +14,11 @@ import de.civitascore.configadapter.model.postgis.ColumnConfig;
 import de.civitascore.configadapter.model.postgis.ColumnType;
 import de.civitascore.configadapter.model.postgis.GeometryColumnConfig;
 import de.civitascore.configadapter.model.postgis.GeometryType;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -35,6 +36,16 @@ import org.slf4j.LoggerFactory;
  * geometry column; its SRID is read from an optional {@code crs} on the property (e.g. {@code
  * EPSG:25832}), defaulting to 4326 (the GeoServer handler's CRS default). Any other {@code $ref} is
  * a nested object and maps to {@code JSONB}.
+ *
+ * <p>A property with an {@code anyOf} holds one value of one of the branch types. Its column has
+ * the type of the branches when they all map to the same column type, and {@code TEXT} otherwise.
+ * NiFi writes a scalar into a {@code JSONB} column as plain text, so a text value would not be
+ * valid JSON there. A {@code TEXT} column of an {@code anyOf} gets one typed column for each branch
+ * type that is not plain text ({@link DataStructureSchema#typedColumns}), with the column type of
+ * that branch as a property of that type alone would have: for example {@code <name>_integer
+ * BIGINT}, {@code <name>_date DATE} or {@code <name>_point geometry(Point, srid)}. PostgreSQL
+ * generates the typed columns from the text. A typed column name that another property already uses
+ * is rejected.
  *
  * <p>A non-excluded property carrying {@code x-core-primaryKey: true} contributes its name to the
  * table's primary key, in schema property order. A non-scalar column (geometry, {@code JSONB}
@@ -55,8 +66,8 @@ public final class DataStructureTableMapper {
 
   private static final int DEFAULT_SRID = 4326;
 
-  /** Geometry properties reference a GeoJSON schema under this host; the type is the file name. */
-  private static final String GEOJSON_SCHEMA_MARKER = "geojson.org/schema/";
+  /** The longest identifier PostgreSQL keeps unchanged, in bytes (NAMEDATALEN - 1). */
+  private static final int MAX_IDENTIFIER_BYTES = 63;
 
   /** Extracts the numeric SRID from a CRS identifier such as {@code EPSG:25832}. */
   private static final Pattern EPSG_CODE = Pattern.compile("(?i)EPSG:+\\s*(\\d+)");
@@ -94,6 +105,9 @@ public final class DataStructureTableMapper {
 
     List<ColumnConfig> columns = new ArrayList<>();
     List<GeometryColumnConfig> geometryColumns = new ArrayList<>();
+    // Generated columns follow the stored columns, so the declared columns keep their positions.
+    List<ColumnConfig> typedColumns = new ArrayList<>();
+    List<GeometryColumnConfig> typedGeometryColumns = new ArrayList<>();
     for (Map.Entry<String, Object> property : properties.entrySet()) {
       String name = property.getKey();
       if (excludedNames.contains(name)) {
@@ -103,7 +117,7 @@ public final class DataStructureTableMapper {
       // A primary-key column must be NOT NULL even if the schema's `required` list omits it.
       Boolean nullable = (required.contains(name) || primaryKeyNames.contains(name)) ? false : null;
 
-      GeometryType geometryType = geometryType(stringValue(spec.get("$ref")));
+      GeometryType geometryType = DataStructureSchema.geometryTypeOf(spec);
       if (geometryType != null) {
         Integer srid = sridFromCrs(spec.get("crs"));
         geometryColumns.add(
@@ -111,38 +125,79 @@ public final class DataStructureTableMapper {
                 name, geometryType, srid != null ? srid : DEFAULT_SRID, null, nullable));
         continue;
       }
-      columns.add(new ColumnConfig(name, columnType(spec), null, null, null, nullable));
+      ColumnType columnType = columnType(spec);
+      columns.add(new ColumnConfig(name, columnType, null, null, null, nullable));
+      if (columnType == ColumnType.TEXT) {
+        addTypedColumns(
+            name, spec, properties.keySet(), excludedNames, typedColumns, typedGeometryColumns);
+      }
     }
+    columns.addAll(typedColumns);
+    geometryColumns.addAll(typedGeometryColumns);
     return new TableColumns(columns, geometryColumns, primaryKey);
   }
 
   /**
-   * Geometry type when the ref points at a GeoJSON geometry schema ({@code
-   * https://geojson.org/schema/<Type>.json}), else null. Only GeoJSON refs are geometry; a local
-   * {@code $ref} to a named type (e.g. {@code #/$defs/Point}) stays a nested object so a class
-   * merely named "Point" is not misread as a geometry column.
+   * Adds the generated typed columns of the text column of an {@code anyOf}: a geometry branch to
+   * {@code geometries}, every other branch to {@code columns}. A typed column must not have the
+   * name of a property or of an explicitly configured geometry column ({@code excludedNames}).
    */
-  private static GeometryType geometryType(String ref) {
-    if (ref == null) {
-      return null;
-    }
-    int marker = ref.indexOf(GEOJSON_SCHEMA_MARKER);
-    if (marker < 0) {
-      return null;
-    }
-    String name = ref.substring(marker + GEOJSON_SCHEMA_MARKER.length());
-    if (name.endsWith(".json")) {
-      name = name.substring(0, name.length() - ".json".length());
-    }
-    for (GeometryType type : GeometryType.values()) {
-      if (type.name().equals(name.toUpperCase(Locale.ROOT))) {
-        return type;
+  private static void addTypedColumns(
+      String name,
+      Map<String, Object> spec,
+      Set<String> propertyNames,
+      Set<String> excludedNames,
+      List<ColumnConfig> columns,
+      List<GeometryColumnConfig> geometries) {
+    for (Map.Entry<String, Map<String, Object>> column :
+        DataStructureSchema.typedColumns(name, spec).entrySet()) {
+      String typedName = column.getKey();
+      if (propertyNames.contains(typedName)) {
+        throw new IllegalArgumentException(
+            "dataStructure property '"
+                + typedName
+                + "' has the name of the typed column of '"
+                + name
+                + "'; rename the property");
+      }
+      if (excludedNames.contains(typedName)) {
+        throw new IllegalArgumentException(
+            "geometry column '"
+                + typedName
+                + "' of the sink configuration has the name of the typed column of"
+                + " dataStructure property '"
+                + name
+                + "'; rename the geometry column or the property");
+      }
+      // PostgreSQL cuts a longer name to this length, which can make the typed column name equal
+      // to its source column and the CREATE TABLE fail.
+      if (typedName.getBytes(StandardCharsets.UTF_8).length > MAX_IDENTIFIER_BYTES) {
+        throw new IllegalArgumentException(
+            "dataStructure property '"
+                + name
+                + "' is too long for its typed column '"
+                + typedName
+                + "' (at most "
+                + MAX_IDENTIFIER_BYTES
+                + " bytes); shorten the property name");
+      }
+      Map<String, Object> branch = column.getValue();
+      GeometryType geometryType = DataStructureSchema.geometryTypeOf(branch);
+      if (geometryType != null) {
+        Integer srid = sridFromCrs(branch.get("crs"));
+        geometries.add(
+            GeometryColumnConfig.generated(
+                typedName, geometryType, srid != null ? srid : DEFAULT_SRID, name));
+      } else {
+        columns.add(ColumnConfig.generated(typedName, columnType(branch), name));
       }
     }
-    return null;
   }
 
   private static ColumnType columnType(Map<String, Object> spec) {
+    if (spec.get("anyOf") instanceof List<?> anyOf && !anyOf.isEmpty()) {
+      return anyOfColumnType(anyOf);
+    }
     if (spec.containsKey("$ref")) {
       return ColumnType.JSONB; // nested object reference
     }
@@ -169,6 +224,21 @@ public final class DataStructureTableMapper {
       case "object", "array" -> ColumnType.JSONB;
       default -> ColumnType.TEXT;
     };
+  }
+
+  /**
+   * The column type of an {@code anyOf}: the type of its branches when they all map to the same
+   * column type, else {@code TEXT}.
+   */
+  private static ColumnType anyOfColumnType(List<?> anyOf) {
+    Set<ColumnType> branchTypes = EnumSet.noneOf(ColumnType.class);
+    for (Object branch : anyOf) {
+      Map<String, Object> spec = mapValue(branch);
+      // A geometry branch has no ColumnType; TEXT keeps it apart from every scalar branch.
+      branchTypes.add(
+          DataStructureSchema.geometryTypeOf(spec) != null ? ColumnType.TEXT : columnType(spec));
+    }
+    return branchTypes.size() == 1 ? branchTypes.iterator().next() : ColumnType.TEXT;
   }
 
   private static Map<String, Object> mapValue(Object value) {

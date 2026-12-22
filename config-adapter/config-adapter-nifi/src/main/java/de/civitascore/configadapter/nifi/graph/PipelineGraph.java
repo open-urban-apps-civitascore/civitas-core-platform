@@ -50,6 +50,7 @@ public record PipelineGraph(List<GraphNode> nodes, List<GraphEdge> edges) {
    * @param sinkRef the referenced DataSink configuration CORE URN, or null
    * @param mappingRef the referenced Mapping CORE URN, or null
    * @param cronExpression the cron schedule expression (cron nodes only), or null
+   * @param sinkSelection what a sink node selects in its Data storage; empty for other kinds
    */
   public record GraphNode(
       String id,
@@ -58,7 +59,22 @@ public record PipelineGraph(List<GraphNode> nodes, List<GraphEdge> edges) {
       String apiCallId,
       String sinkRef,
       String mappingRef,
-      String cronExpression) {}
+      String cronExpression,
+      SinkSelection sinkSelection) {
+
+    public GraphNode {
+      sinkSelection = sinkSelection == null ? SinkSelection.NONE : sinkSelection;
+    }
+  }
+
+  /**
+   * What a sink node selects in the Data storage its {@code sinkRef} names: the id of a table of a
+   * POSTGIS storage, a port (and optional target structure) of the FROST storage, or the id of an
+   * entity type of the NGSI_LD storage. Each field is null when not selected.
+   */
+  public record SinkSelection(String tableId, String port, String element, String entityTypeId) {
+    public static final SinkSelection NONE = new SinkSelection(null, null, null, null);
+  }
 
   /**
    * A directed graph edge.

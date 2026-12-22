@@ -28,11 +28,12 @@ interface ApiCallRequestProps {
   index: number
   isOpen: boolean
   isDisabled: boolean
+  hasError: boolean
   onOpenChange: (isOpen: boolean) => void
 }
 
 export const ApiCallRequest = (props: ApiCallRequestProps) => {
-  const { form, index, isOpen, isDisabled, onOpenChange } = props
+  const { form, index, isOpen, isDisabled, hasError, onOpenChange } = props
   const t = useTranslations('datasources.apiCallsTab')
   const copyToClipboard = useCopyToClipboard()
 
@@ -93,7 +94,11 @@ export const ApiCallRequest = (props: ApiCallRequestProps) => {
     )
 
   return (
-    <Collapsible open={isOpen} onOpenChange={onOpenChange} className="group/request rounded-md border px-4 py-3">
+    <Collapsible
+      open={isOpen}
+      onOpenChange={onOpenChange}
+      className={cn('group/request rounded-md border px-4 py-3', hasError && 'border-destructive')}
+    >
       <CollapsibleTrigger asChild>
         <button type="button" className="flex w-full items-center justify-between text-left">
           <span className="text-sm font-semibold uppercase tracking-wide text-primary">{t('request.title')}</span>

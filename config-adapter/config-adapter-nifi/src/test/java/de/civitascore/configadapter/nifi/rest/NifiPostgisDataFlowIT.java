@@ -13,6 +13,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import de.civitascore.configadapter.model.dataset.Datasource;
 import de.civitascore.configadapter.nifi.credentials.CredentialResolver;
 import de.civitascore.configadapter.nifi.flow.DeploymentPlan;
@@ -23,6 +24,7 @@ import de.civitascore.configadapter.nifi.flow.PipelineDeploymentRequest;
 import de.civitascore.configadapter.nifi.flow.PlatformSinkConfig;
 import de.civitascore.configadapter.nifi.flow.SqlSourceProbe;
 import de.civitascore.configadapter.nifi.flow.stage.sink.PostgisSinkSpec;
+import de.civitascore.configadapter.nifi.mapping.JsltMappingCompiler;
 import de.civitascore.configadapter.testsupport.TestContainerImages;
 import java.io.File;
 import java.math.BigDecimal;
@@ -47,6 +49,7 @@ import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
@@ -81,9 +84,13 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
   private static final String CHAINED_FANOUT_TOPIC = "civitas/it/postgis-fanout-chained";
   private static final String GEO_TOPIC = "civitas/it/postgis-geo";
   private static final String GEO_25832_TOPIC = "civitas/it/postgis-geo-25832";
+  private static final String GEOJSON_TOPIC = "civitas/it/postgis-geojson";
+  private static final String FAILED_RECORD_TOPIC = "civitas/it/postgis-failed-record";
   private static final String NUMERIC_TOPIC = "civitas/it/postgis-numeric";
   private static final String TEMPORAL_TOPIC = "civitas/it/postgis-temporal";
   private static final String CONVERTED_TOPIC = "civitas/it/postgis-converted";
+  private static final String ANY_OF_FANOUT_TOPIC = "civitas/it/postgis-fanout-anyof";
+  private static final String ANY_OF_MESSAGES_TOPIC = "civitas/it/postgis-anyof-messages";
   private static final String DB = "nifi_demo";
   private static final String DB_USER = "nifi";
   private static final String DB_PASSWORD = "nifi-db-secret";
@@ -262,13 +269,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void deployedFlowCoercesTransparentConversionsIntoTypedColumns() throws Exception {
-    // NiFi RecordPath has no toFloat/toInt function — those CORE ops render as a bare value copy
-    // and
-    // delegate coercion to PutDatabaseRecord. Without this test a silent regression to an emitted
-    // toFloat(...) call would fail RecordPath compile at deploy time and no row would ever land,
-    // while every unit test still passes.
-    // toUuid fails worse: uuid5() is a valid RecordPath function, so emitting it deploys cleanly
-    // and every row silently carries a freshly minted identifier instead of the source value.
+    // Without this test a conversion whose output the typed column cannot bind would lose every
+    // row, while the unit tests, which stop at the JSLT output, stay green.
     Map<String, Object> graph =
         map(
             """
@@ -507,6 +509,137 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
         fanoutTimestamps());
   }
 
+  @Test
+  @Disabled(
+      "PutDatabaseRecord rejects a CHOICE field (\"Cannot convert CHOICE, type must be explicit\");"
+          + " enable with the fix of #2876")
+  void valuesOfDifferentTypesLandInOneTextColumnAndItsTypedColumns() throws Exception {
+    // An attribute that allows more than one primitive type becomes a TEXT column with generated
+    // typed columns (ADR #2772). One payload carries a number, a string, a boolean and an integer
+    // in the same field, so NiFi infers a CHOICE type for it. PutDatabaseRecord must write each
+    // value as text, and PostgreSQL must fill the typed columns or leave them NULL.
+    Map<String, Map<String, Object>> mappings =
+        fanoutMappings(
+            """
+            { "$.stationid": "$.stationid",
+              "$.measured_at": "$.readings[].ts",
+              "$.reading": "$.readings[].value" }
+            """);
+
+    deployAndPublishOnce(
+        "ds-pg-anyof-it",
+        "pg-anyof-it",
+        ANY_OF_FANOUT_TOPIC,
+        fanoutGraph(),
+        mappings,
+        new PostgisSinkSpec("anyof_observation"),
+        "{\"stationid\":\"S8\",\"readings\":["
+            + "{\"ts\":\"1\",\"value\":21.5},"
+            + "{\"ts\":\"2\",\"value\":\"abc\"},"
+            + "{\"ts\":\"3\",\"value\":true},"
+            + "{\"ts\":\"4\",\"value\":7}]}",
+        publisher -> rowCount("anyof_observation", "stationid = 'S8'") >= 4);
+
+    settleBeforeCounting();
+    assertEquals(
+        List.of("21.5|21.5|null", "abc|null|null", "true|null|true", "7|7.0|null"), anyOfRows());
+  }
+
+  @Test
+  void valuesOfDifferentTypesInSeparateMessagesLandInTheTextColumnAndItsTypedColumns()
+      throws Exception {
+    // The usual case of an attribute with more than one type: each MQTT message is its own
+    // FlowFile and carries one value, so NiFi infers one type per FlowFile and no CHOICE. NiFi
+    // writes the value into the TEXT column, and PostgreSQL fills the typed columns from it.
+    Map<String, Map<String, Object>> mappings =
+        fanoutMappings(
+            """
+            { "$.stationid": "$.stationid", "$.reading": "$.reading" }
+            """);
+    FlowDeploymentPlanner planner =
+        NifiTestFixtures.planner(
+            new CredentialResolver(new byte[0]),
+            SqlSourceProbe.NO_OP,
+            new PlatformSinkConfig("jdbc:postgresql://postgres:5432/" + DB, DB_USER, DB_PASSWORD),
+            null);
+    client.deployFlow(
+        planner.plan(
+            new PipelineDeploymentRequest(
+                "pg-anyof-messages-it",
+                fanoutGraph(),
+                mqttSource("ds-pg-anyof-messages-it", ANY_OF_MESSAGES_TOPIC),
+                new PostgisSinkSpec("anyof_message_observation"),
+                mappings)));
+
+    List<String> messages =
+        List.of(
+            "{\"stationid\":\"M1\",\"reading\":21.5}",
+            "{\"stationid\":\"M2\",\"reading\":\"abc\"}",
+            "{\"stationid\":\"M3\",\"reading\":true}",
+            "{\"stationid\":\"M4\",\"reading\":7}");
+    String brokerUrl = "tcp://" + dockerHost + ":" + mosquitto.getMappedPort(1883);
+    try (MqttPublisher publisher = new MqttPublisher(brokerUrl)) {
+      // Republishes until each station has a row: the first messages can arrive before the
+      // subscription. A repeated row of a station does not change the assertion below.
+      await()
+          .atMost(Duration.ofSeconds(120))
+          .pollInterval(Duration.ofSeconds(3))
+          .ignoreExceptions()
+          .until(() -> {
+            for (String message : messages) {
+              publisher.publishOnce(ANY_OF_MESSAGES_TOPIC, message);
+            }
+            return rowCount("(SELECT DISTINCT stationid FROM anyof_message_observation) s", "true")
+                == messages.size();
+          });
+    }
+
+    assertEquals(
+        List.of("21.5|21.5|null", "abc|null|null", "true|null|true", "7|7.0|null"),
+        typedRows(
+            "SELECT DISTINCT ON (stationid) reading, reading_number, reading_boolean"
+                + " FROM anyof_message_observation ORDER BY stationid"));
+  }
+
+  /** Reads each row of the query as "reading|reading_number|reading_boolean". */
+  private List<String> typedRows(String query) throws Exception {
+    List<String> rows = new ArrayList<>();
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs = st.executeQuery(query)) {
+      while (rs.next()) {
+        rows.add(
+            rs.getString("reading")
+                + "|"
+                + rs.getObject("reading_number")
+                + "|"
+                + rs.getObject("reading_boolean"));
+      }
+    }
+    return rows;
+  }
+
+  /** Reads each row as "reading|reading_number|reading_boolean", in the order of the source. */
+  private List<String> anyOfRows() throws Exception {
+    List<String> rows = new ArrayList<>();
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                "SELECT reading, reading_number, reading_boolean FROM anyof_observation"
+                    + " WHERE stationid = 'S8' ORDER BY measured_at")) {
+      while (rs.next()) {
+        rows.add(
+            rs.getString("reading")
+                + "|"
+                + rs.getObject("reading_number")
+                + "|"
+                + rs.getObject("reading_boolean"));
+      }
+    }
+    return rows;
+  }
+
   /** Builds a single-mapping-node graph; every fan-out scenario differs only in the field map. */
   private Map<String, Object> fanoutGraph() throws Exception {
     return map(
@@ -581,8 +714,6 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void aParentFieldAndAnElementFieldOfTheSameNameKeepTheirOwnValues() throws Exception {
-    // ForkRecord's Include Parent Fields lets the element win on a name clash. Without the copy
-    // ahead of the fork, '$.id' would read the element's id on every row.
     Map<String, Map<String, Object>> mappings =
         fanoutMappings(
             """
@@ -612,8 +743,6 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void eachReadingCarriesTheIdOfItsOwnStationAcrossTwoArrayLevels() throws Exception {
-    // The station id is copied into each station ahead of the fork. Read after the fork without
-    // that copy, it would be the reading's own id, or the id of another station.
     Map<String, Map<String, Object>> mappings =
         fanoutMappings(
             """
@@ -735,8 +864,7 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
   @Test
   void secondMappingNodeSeesThePostForkRecordShape() throws Exception {
     // Two mapping nodes in sequence: the first forks, so the second one's paths must resolve
-    // against
-    // the already-forked (flat) record. A second fork would double the fan-out.
+    // against the already-forked (flat) record. A second fork would double the fan-out.
     Map<String, Object> graph =
         map(
             """
@@ -839,10 +967,8 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
 
   @Test
   void deployedFlowWritesGeometryToNon4326Column() throws Exception {
-    // The platform's typical CRS is EPSG:25832. geoPoint emits a SRID-less POINT(lon lat); the
-    // geometry(Point,25832) column stamps its own SRID on insert — this proves the non-4326 path
-    // end to end (the scenario RecordPathCompiler's "no SRID prefix would clash with a non-4326
-    // column" comment exists for), not just the 4326 default.
+    // Without this test a geoPoint with an SRID prefix would fail every insert into a column in
+    // EPSG:25832, the platform's typical CRS.
     Map<String, Object> graph =
         map(
             """
@@ -898,6 +1024,86 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
             return geometry25832RowLanded();
           });
     }
+  }
+
+  @Test
+  void aGeoJsonPolygonCopiedFromTheSourceLandsInAGeometryColumn() throws Exception {
+    deployAndPublishOnce(
+        "ds-pg-geojson-it",
+        "pg-geojson-it",
+        GEOJSON_TOPIC,
+        fanoutGraph(),
+        fanoutMappings("{ \"$.stationid\": \"$.stationid\", \"$.area\": \"$.zone\" }"),
+        new PostgisSinkSpec("geojson_observation"),
+        """
+        {"stationid": "S30", "zone": {"type": "Polygon", "coordinates":
+          [[[7.641, 51.952], [7.646, 51.952], [7.646, 51.951], [7.641, 51.952]]]}}
+        """,
+        publisher -> rowCount("geojson_observation", "true") > 0);
+
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                "SELECT ST_AsText(area) AS wkt, ST_SRID(area) AS srid FROM geojson_observation")) {
+      rs.next();
+      assertEquals(
+          "POLYGON((7.641 51.952,7.646 51.952,7.646 51.951,7.641 51.952))", rs.getString("wkt"));
+      assertEquals(4326, rs.getInt("srid"));
+    }
+  }
+
+  /**
+   * Without this test a record that fails its Mapping could hold back the valid records of its
+   * batch, or be dropped without a trace in the NiFi log.
+   */
+  @Test
+  void aRecordThatFailsItsMappingReachesTheErrorSinkAndTheRestOfTheBatchIsWritten()
+      throws Exception {
+    deployAndPublishOnce(
+        "ds-pg-failed-record-it",
+        "pg-failed-record-it",
+        FAILED_RECORD_TOPIC,
+        fanoutGraph(),
+        fanoutMappings(
+            """
+            { "$.stationid": "$.stationid", "$.count": { "op": "toInt", "input": "$.count" } }
+            """),
+        new PostgisSinkSpec("failed_record_observation"),
+        """
+        [{"stationid": "S31", "count": "1"}, {"stationid": "S32", "count": "many"},
+         {"stationid": "S33", "count": 3}]
+        """,
+        publisher ->
+            errorSinkLogged(
+                JsltMappingCompiler.FAILURE_ATTRIBUTE
+                    + "=toInt failed for target '$.count': the value is not a number"));
+
+    settleBeforeCounting();
+    assertEquals(List.of("S31=1", "S33=3"), failedRecordRows());
+  }
+
+  private static List<String> failedRecordRows() throws Exception {
+    List<String> rows = new ArrayList<>();
+    try (Connection c = dbConnection();
+        Statement st = c.createStatement();
+        ResultSet rs =
+            st.executeQuery(
+                "SELECT stationid, count FROM failed_record_observation ORDER BY stationid")) {
+      while (rs.next()) {
+        rows.add(rs.getString("stationid") + "=" + rs.getObject("count"));
+      }
+    }
+    return rows;
+  }
+
+  private static boolean errorSinkLogged(String reason) throws Exception {
+    for (JsonNode entry : client.readBulletins()) {
+      if (entry.path("bulletin").path("message").asText().contains(reason)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Asserts the geoPoint landed in the 25832 column with the column SRID stamped onto it. */
@@ -1127,7 +1333,7 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
     }
   }
 
-  /** Asserts that UpdateRecord evaluated the source relative to each selected array element. */
+  /** Asserts that the Mapping read each element's source relative to that element. */
   private boolean arrayRowLanded() throws Exception {
     try (Connection c = dbConnection();
         Statement st = c.createStatement();
@@ -1198,8 +1404,23 @@ class NifiPostgisDataFlowIT extends AbstractNifiIT {
       st.execute(
           "CREATE TABLE converted_observation (stationid text, day date,"
               + " observed timestamptz, epoch_observed timestamptz)");
+      // the DDL PostgisDialect renders for an attribute of type string | number | boolean
+      st.execute(
+          "CREATE TABLE anyof_observation (stationid text, measured_at text, reading text,"
+              + " reading_number double precision GENERATED ALWAYS AS (CASE WHEN reading ~"
+              + " '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN reading::double precision END)"
+              + " STORED, reading_boolean boolean GENERATED ALWAYS AS (CASE WHEN reading IN"
+              + " ('true', 'false') THEN reading::boolean END) STORED)");
+      st.execute(
+          "CREATE TABLE anyof_message_observation (stationid text, reading text,"
+              + " reading_number double precision GENERATED ALWAYS AS (CASE WHEN reading ~"
+              + " '^-?[0-9]{1,20}(\\.[0-9]{1,20})?([eE][-+]?[0-9]{1,2})?$' THEN reading::double precision END)"
+              + " STORED, reading_boolean boolean GENERATED ALWAYS AS (CASE WHEN reading IN"
+              + " ('true', 'false') THEN reading::boolean END) STORED)");
       st.execute("CREATE TABLE geo_observation (stationid text, geom geometry(Point,4326))");
       st.execute("CREATE TABLE geo_observation_25832 (stationid text, geom geometry(Point,25832))");
+      st.execute("CREATE TABLE geojson_observation (stationid text, area geometry(Polygon,4326))");
+      st.execute("CREATE TABLE failed_record_observation (stationid text, count integer)");
     }
   }
 

@@ -1,0 +1,9 @@
+{
+  "_comment": "Superset backend enforcement marker. The per-dataset and per-dashboard rules are in policy/superset.rego. data_permissions only switches between allow-all (null, set by generate-allowall.sh) and these rules; the policy does not read its values.",
+  "_version": "0.2.0",
+  "_backend_id": "superset",
+
+  "data_permissions": [
+    "DATASET_PAYLOAD_READ"
+  ]
+}

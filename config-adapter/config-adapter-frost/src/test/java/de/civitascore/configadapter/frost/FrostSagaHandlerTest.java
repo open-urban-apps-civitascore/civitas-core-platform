@@ -146,6 +146,32 @@ class FrostSagaHandlerTest {
     }
 
     @Test
+    void usesTheStaticSchemaWhenFirstReleasingARenamedDataset() throws InterruptedException {
+      try (FrostSagaHandler handler = createHandler()) {
+        server.enqueue(emptyProjectLookup());
+        server.enqueue(created("Projects(42)"));
+        String id = "11111111-1111-4111-8111-111111111111";
+
+        handler.handle(
+            createCommand(
+                "EXECUTE_STEP",
+                "CREATE_PROJECT",
+                Map.of(
+                    "datasetName",
+                    "New Name",
+                    "datasetId",
+                    id,
+                    "staticName",
+                    "old_name_11111111")));
+
+        server.takeRequest();
+        assertEquals(
+            "New Name [schema:old_name_11111111] (" + id + ")",
+            requestBodyAsMap(server.takeRequest()).get("name"));
+      }
+    }
+
+    @Test
     @DisplayName("uses publicUrl in baseUrl when configured differently from serverUrl")
     void shouldUsePublicUrlInBaseUrl() {
       try (FrostSagaHandler handler = createHandlerWithPublicUrl("http://public-frost:80/v1.1")) {

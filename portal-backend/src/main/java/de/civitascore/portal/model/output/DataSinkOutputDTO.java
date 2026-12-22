@@ -1,8 +1,5 @@
 package de.civitascore.portal.model.output;
 
-import com.fasterxml.jackson.annotation.JsonSubTypes;
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import de.civitascore.portal.model.datasink.DataSinkConfigurationOutput;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
@@ -10,50 +7,38 @@ import java.util.UUID;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
-/** Output DTO for DataSink entities. */
-@Schema(description = "DataSink details")
+/** Output DTO for a Data storage of a Dataset. */
+@Schema(description = "Data storage of a Dataset; a Dataset has at most one per type")
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DataSinkOutputDTO extends BaseOutputDTO {
 
   private UUID dataSetId;
 
-  @Schema(
-      description =
-          "Ids of the Pipelines that write into this DataSink, sorted. More than one only for an"
-              + " NGSI_LD DataSink")
+  @Schema(description = "Ids of the Pipelines that write into this Data storage, sorted")
   private List<UUID> pipelineIds = List.of();
+
+  private String name;
+
+  private String description;
 
   private DataSinkType dataSinkType;
 
-  @Schema(description = "True if this DataSink is linked to a Pipeline")
+  @Schema(accessMode = Schema.AccessMode.READ_ONLY)
+  private DataSinkStatus status;
+
+  @Schema(description = "True if a Pipeline writes into this Data storage")
   private boolean inUseByPipeline;
 
-  @Schema(description = "True if any Layer publishes this DataSink")
+  @Schema(description = "True if any Layer shows a table of this Data storage")
   private boolean inUseByLayer;
+
+  @Schema(description = "The tables or entity types of the Data storage, each with its status")
+  private DataSinkConfigurationOutputDTO configuration = new DataSinkConfigurationOutputDTO();
 
   @Schema(
       description =
-          "True if this DataSink's storage physically exists. Set once a provisioning saga has"
-              + " completed; never reset to false.",
-      accessMode = Schema.AccessMode.READ_ONLY)
-  private boolean provisioned;
-
-  @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
-  @JsonSubTypes({
-    @JsonSubTypes.Type(value = FrostConfigurationOutput.class, name = "FROST"),
-    @JsonSubTypes.Type(value = PostgisConfigurationOutput.class, name = "POSTGIS"),
-    @JsonSubTypes.Type(value = NgsiLdConfigurationOutput.class, name = "NGSI_LD")
-  })
-  @Schema(
-      oneOf = {
-        PostgisConfigurationOutput.class,
-        FrostConfigurationOutput.class,
-        NgsiLdConfigurationOutput.class
-      })
-  private DataSinkConfigurationOutput configuration;
-
-  @Schema(
-      description = "Versioned CORE URN of this DataSink's configuration artifact in Model Forge")
+          "Versioned CORE URN of this Data storage's definition in Model Forge. A sink node refers"
+              + " to the storage by the same URN with the version 'latest'.")
   private String configurationUrn;
 }

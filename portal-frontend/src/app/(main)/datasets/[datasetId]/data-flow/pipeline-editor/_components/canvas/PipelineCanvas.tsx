@@ -14,25 +14,21 @@ import {
   type Connection,
   ConnectionMode,
   type EdgeChange,
-  type Node,
   type NodeChange,
-  type OnBeforeDelete,
   type OnSelectionChangeParams,
 } from '@xyflow/react'
 import { useTranslations } from 'next-intl'
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 
-import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { CanvasScaffold } from '@/components/node-editor/canvas/CanvasScaffold'
-import { useConfirmation } from '@/hooks/use-confirmation'
 
 import { CANVAS_CONFIG } from '../../_constants/pipelineStyles'
 import { useActivePipeline } from '../../_hooks/use-active-pipeline'
 import { useReadOnly } from '../../_hooks/use-pipeline-read-only'
-import { isFrostNodeData, isGeoPersistenceNodeData, type PipelineNodeData } from '../../_types/nodes'
 import type { PipelineNodeType } from '../../_types/pipeline'
 import { pipelineEdgeTypes } from '../edges/edgeTypes'
 import { pipelineNodeTypes } from '../nodes/nodeTypes'
+import { ScreenToFlowPositionBridge } from './ScreenToFlowPositionBridge'
 
 // ============================================================================
 // Props
@@ -41,13 +37,6 @@ import { pipelineNodeTypes } from '../nodes/nodeTypes'
 interface PipelineCanvasProps {
   className?: string
 }
-
-const savedDataSinkIds = (nodes: Node[]) =>
-  nodes.flatMap(node => {
-    const data = node.data as PipelineNodeData
-    const isDataSinkNode = isFrostNodeData(data) || isGeoPersistenceNodeData(data)
-    return isDataSinkNode && data.entityId ? [data.entityId] : []
-  })
 
 // ============================================================================
 // Component
@@ -60,12 +49,10 @@ const savedDataSinkIds = (nodes: Node[]) =>
  */
 export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }) => {
   const t = useTranslations('pipelineEditor')
-  const { pipeline, dispatch, addNode, addEdge, validateConnection, hideValidationPanel, canUnlinkDelete } =
+  const { pipeline, dispatch, addNode, addEdge, validateConnection, hideValidationPanel, canvasElementRef } =
     useActivePipeline()
   const { isReadOnly } = useReadOnly()
   const canEdit = !isReadOnly
-
-  const { confirm: confirmDataSinkNodeRemoval, dialog: dataSinkNodeRemovalDialog } = useConfirmation()
 
   const nodeTypes = useMemo(() => pipelineNodeTypes, [])
   const edgeTypes = useMemo(() => pipelineEdgeTypes, [])
@@ -86,14 +73,6 @@ export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }
       if (validateConnection(connection)) addEdge(connection)
     },
     [canEdit, validateConnection, addEdge],
-  )
-
-  const onBeforeDelete = useCallback<OnBeforeDelete>(
-    async ({ nodes }) => {
-      const dataSinkIds = savedDataSinkIds(nodes)
-      return dataSinkIds.length === 0 || !canUnlinkDelete(dataSinkIds) || confirmDataSinkNodeRemoval()
-    },
-    [canUnlinkDelete, confirmDataSinkNodeRemoval],
   )
 
   const onDropNode = useCallback(
@@ -135,7 +114,7 @@ export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }
   }
 
   return (
-    <>
+    <div ref={canvasElementRef} className="h-full w-full">
       <CanvasScaffold
         nodes={pipeline.nodes}
         edges={pipeline.edges}
@@ -144,7 +123,6 @@ export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
-        onBeforeDelete={onBeforeDelete}
         onDropNode={onDropNode}
         onReactFlowSelectionChange={onReactFlowSelectionChange}
         isValidConnection={connection => validateConnection(connection as Connection)}
@@ -162,18 +140,9 @@ export const PipelineCanvas: React.FC<PipelineCanvasProps> = ({ className = '' }
         hasNativeDeleteKey
         deleteKeyCode={['Delete', 'Backspace']}
         className={`bg-muted/10 ${className}`}
-      />
-      <WarningModal
-        open={dataSinkNodeRemovalDialog.open}
-        onOpenChange={isOpen => {
-          if (!isOpen) dataSinkNodeRemovalDialog.onCancel()
-        }}
-        title={t('dataSinkNodeRemoval.title')}
-        description={t('dataSinkNodeRemoval.description')}
-        confirmButtonTitle={t('dataSinkNodeRemoval.confirm')}
-        onConfirm={dataSinkNodeRemovalDialog.onConfirm}
-        onDiscard={dataSinkNodeRemovalDialog.onCancel}
-      />
-    </>
+      >
+        <ScreenToFlowPositionBridge />
+      </CanvasScaffold>
+    </div>
   )
 }

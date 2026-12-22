@@ -34,6 +34,7 @@
 		<module>config-adapter-flowable</module>
 		<module>config-adapter-postgis</module>
 		<module>config-adapter-ngsild</module>
+		<module>config-adapter-superset</module>
 		<module>config-adapter-connection-test</module>
 	</modules>
 
@@ -52,8 +53,9 @@
 		<keycloak.version>26.0.13</keycloak.version>
 		<cloudevents.version>5.1.0</cloudevents.version>
 		<slf4j.version>2.0.20</slf4j.version>
-		<jackson.version>2.23.0</jackson.version>
+		<jackson.version>2.23.1</jackson.version>
 		<okhttp.version>5.5.1</okhttp.version>
+		<jersey.version>3.1.12</jersey.version>
 		<commons.configuration2.version>2.15.1</commons.configuration2.version>
 		<junit.version>5.14.5</junit.version>
 		<mockito.version>5.25.0</mockito.version>
@@ -65,7 +67,7 @@
 		<commons.io.version>2.22.0</commons.io.version>
 		<commons.lang.version>3.22.0</commons.lang.version>
 		<commons.compress.version>1.28.0</commons.compress.version>
-		<at.yawk.lz4.version>1.14.1</at.yawk.lz4.version>
+		<at.yawk.lz4.version>1.15.0</at.yawk.lz4.version>
 		<owasp.encoder.version>1.6.0</owasp.encoder.version>
 		<flowable.version>8.0.0</flowable.version>
 		<spring.version>7.1.0</spring.version>
@@ -79,6 +81,18 @@
 
 	<dependencyManagement>
 		<dependencies>
+			<dependency>
+				<groupId>org.glassfish.jersey</groupId>
+				<artifactId>jersey-bom</artifactId>
+				<version>${jersey.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>jakarta.ws.rs</groupId>
+				<artifactId>jakarta.ws.rs-api</artifactId>
+				<version>3.1.0</version>
+			</dependency>
 			<!-- CloudEvents -->
 			<dependency>
 				<groupId>io.cloudevents</groupId>

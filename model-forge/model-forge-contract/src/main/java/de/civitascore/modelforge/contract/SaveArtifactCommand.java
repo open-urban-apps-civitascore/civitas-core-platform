@@ -14,6 +14,9 @@ import java.util.Objects;
  * @param bumpFromVersion the artifact's existing version that {@code versionBump} counts from, for
  *                a caller that revises one particular version rather than the newest. {@code null}
  *                counts from the artifact's newest version (the default).
+ * @param alwaysAddsVersion whether the save adds a version also when the content equals that of
+ *                the version the new number counts from; {@code false} resolves such a save to
+ *                that version.
  */
 public record SaveArtifactCommand(
     ArtifactId artifactId,
@@ -21,7 +24,8 @@ public record SaveArtifactCommand(
     JsonNode content,
     VersionBump versionBump,
     String dataSet,
-    String bumpFromVersion
+    String bumpFromVersion,
+    boolean alwaysAddsVersion
 ) {
 
     public SaveArtifactCommand {
@@ -33,12 +37,12 @@ public record SaveArtifactCommand(
 
     /** Backward-compatible: save without linking the artifact into any DataSet. */
     public SaveArtifactCommand(ArtifactId artifactId, ArtifactKind kind, JsonNode content, VersionBump versionBump) {
-        this(artifactId, kind, content, versionBump, null, null);
+        this(artifactId, kind, content, versionBump, null, null, false);
     }
 
     /** Save with DataSet membership, numbering from the artifact's newest version. */
     public SaveArtifactCommand(ArtifactId artifactId, ArtifactKind kind, JsonNode content,
                                VersionBump versionBump, String dataSet) {
-        this(artifactId, kind, content, versionBump, dataSet, null);
+        this(artifactId, kind, content, versionBump, dataSet, null, false);
     }
 }

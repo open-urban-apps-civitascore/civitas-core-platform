@@ -12,17 +12,33 @@ package de.civitascore.configadapter.flowable.common;
 import java.util.Map;
 import java.util.Objects;
 
-/** Immutable container for saga failure details, used by {@link SagaResultPublisher}. */
+/**
+ * Immutable container for saga failure details, used by {@link SagaResultPublisher}.
+ *
+ * <p>{@code dashboardSyncFailed} is true when the saga had dashboards to sync and its dashboard
+ * step did not complete, so Superset does not have the current dashboards and rights.
+ */
 public record SagaFailure(
     String sagaId,
     String datasetId,
     String failedStep,
     String error,
     boolean compensated,
-    Map<String, Object> pipelineStatus) {
+    Map<String, Object> pipelineStatus,
+    boolean dashboardSyncFailed) {
   public SagaFailure(
       String sagaId, String datasetId, String failedStep, String error, boolean compensated) {
-    this(sagaId, datasetId, failedStep, error, compensated, null);
+    this(sagaId, datasetId, failedStep, error, compensated, null, false);
+  }
+
+  public SagaFailure(
+      String sagaId,
+      String datasetId,
+      String failedStep,
+      String error,
+      boolean compensated,
+      Map<String, Object> pipelineStatus) {
+    this(sagaId, datasetId, failedStep, error, compensated, pipelineStatus, false);
   }
 
   public SagaFailure {

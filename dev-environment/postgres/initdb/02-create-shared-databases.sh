@@ -24,10 +24,13 @@ SQL
 create_database keycloak "$KEYCLOAK_DB_PASSWORD" "$KEYCLOAK_DB_NAME"
 create_database sensorthings "$FROST_DB_PASSWORD" "$FROST_DB_NAME"
 create_database geoserver "$GEOSERVER_DB_PASSWORD" "$GEOSERVER_DB_NAME"
+create_database "$SUPERSET_DB_USER" "$SUPERSET_DB_PASSWORD" "$SUPERSET_DB_NAME"
 create_database "$MODEL_FORGE_DB_USER" "$MODEL_FORGE_DB_PASSWORD" "$MODEL_FORGE_DB_NAME"
 create_database "$NIFI_DEMO_DB_USER" "$NIFI_DEMO_DB_PASSWORD" "$NIFI_DEMO_DB_NAME"
+create_database "$NGSILD_DB_USER" "$NGSILD_DB_PASSWORD" "$NGSILD_DB_NAME"
 
-for database_name in "$FROST_DB_NAME" "$GEOSERVER_DB_NAME" "$NIFI_DEMO_DB_NAME"; do
+# NGSI-LD: PostGIS once in "public"; the Scorpio tenant schemas use it through the search_path.
+for database_name in "$FROST_DB_NAME" "$GEOSERVER_DB_NAME" "$NIFI_DEMO_DB_NAME" "$NGSILD_DB_NAME"; do
     psql --username "$POSTGRES_USER" --dbname "$database_name" \
         --set=ON_ERROR_STOP=1 \
         --command='CREATE EXTENSION IF NOT EXISTS postgis'

@@ -11,11 +11,11 @@ import { cls, diagram } from '@/test-support/datastructureFixtures'
 import {
   type Datastructure,
   DATASTRUCTURE_STATUS_TYPES,
-  DATASTRUCTURE_VERSION_SOURCE,
+  DATASTRUCTURE_TYPES,
+  type DatastructureType,
   type DatastructureVersion,
   type DatastructureVersionSummary,
 } from '@/types/datastructures'
-import { getDatastructureType, getDatastructureVersionType } from '@/utils/datastructures'
 
 import type { DatastructureVersionActions } from '../../../hooks/useDatastructureVersionActions'
 import { useDatastructureEditor } from '../../hooks/useDatastructureEditor'
@@ -29,15 +29,6 @@ vi.mock('next-intl', () => ({
 vi.mock('@/app/services/api/request/apiRequest', () => ({
   apiRequest: vi.fn(),
 }))
-
-vi.mock('@/utils/datastructures', async importOriginal => {
-  const actual = await importOriginal<typeof import('@/utils/datastructures')>()
-  return {
-    ...actual,
-    getDatastructureType: vi.fn(actual.getDatastructureType),
-    getDatastructureVersionType: vi.fn(actual.getDatastructureVersionType),
-  }
-})
 
 // No sink publishes a structure.
 vi.mock('@/app/services/api/published-structures/clientRequests', () => ({
@@ -56,7 +47,6 @@ const summaryOf = (id: string, version: string): DatastructureVersionSummary => 
   version,
   description: null,
   dataStructureVersionStatus: DATASTRUCTURE_STATUS_TYPES.DRAFT,
-  dataStructureVersionSource: DATASTRUCTURE_VERSION_SOURCE.OWN,
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
   dataStructureId: DATASTRUCTURE_ID,
@@ -68,13 +58,17 @@ const versionOf = (id: string): DatastructureVersion => ({
   modelName: `Model ${id}`,
   model: exportToJsonSchema(diagram(`Model ${id}`, [cls(`${id}-class`, `Class_${id}`, [])], [])),
   styles: null,
-  dataStructure: { id: DATASTRUCTURE_ID, name: 'School' },
+  dataStructure: { id: DATASTRUCTURE_ID, name: 'School', type: DATASTRUCTURE_TYPES.CUSTOM },
 })
 
-const datastructureOf = (versions: DatastructureVersionSummary[]): Datastructure => ({
+const datastructureOf = (
+  versions: DatastructureVersionSummary[],
+  type: DatastructureType = DATASTRUCTURE_TYPES.CUSTOM,
+): Datastructure => ({
   id: DATASTRUCTURE_ID,
   name: 'School',
   description: null,
+  type,
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
   dataStructureVersions: versions,
@@ -102,10 +96,11 @@ interface EditorWithHookProps {
   canDelete: boolean
   canRelease: boolean
   isSaveLocked: boolean
+  onDuplicateVersion?: (versionId: string | null) => void
 }
 
 const EditorWithHook = (props: EditorWithHookProps) => {
-  const { datastructure, isPageReadOnly, canDelete, canRelease, isSaveLocked } = props
+  const { datastructure, isPageReadOnly, canDelete, canRelease, isSaveLocked, onDuplicateVersion } = props
   const editor = useDatastructureEditor({
     datastructure,
     isEnabled: true,
@@ -122,6 +117,7 @@ const EditorWithHook = (props: EditorWithHookProps) => {
       canDelete={canDelete}
       canRelease={canRelease}
       versionActions={{ requestDeletion } as unknown as DatastructureVersionActions}
+      onDuplicateVersion={onDuplicateVersion}
     />
   )
 }
@@ -131,10 +127,17 @@ interface RenderOptions {
   canDelete?: boolean
   canRelease?: boolean
   isSaveLocked?: boolean
+  onDuplicateVersion?: (versionId: string | null) => void
 }
 
 const renderStructureDefinition = (datastructure = twoVersions, options: RenderOptions = {}) => {
-  const { isPageReadOnly = false, canDelete = true, canRelease = true, isSaveLocked = false } = options
+  const {
+    isPageReadOnly = false,
+    canDelete = true,
+    canRelease = true,
+    isSaveLocked = false,
+    onDuplicateVersion,
+  } = options
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -144,6 +147,7 @@ const renderStructureDefinition = (datastructure = twoVersions, options: RenderO
         canDelete={canDelete}
         canRelease={canRelease}
         isSaveLocked={isSaveLocked}
+        onDuplicateVersion={onDuplicateVersion}
       />
     </QueryClientProvider>,
   )
@@ -169,17 +173,58 @@ const showLoadedVersion = async () => {
   await screen.findByText('Class_v2')
 }
 
+const draftLabel = (version: string) => `editor.newVersionTab ${JSON.stringify({ version })}`
+
 const tabLabels = () => screen.getAllByText(/^Version /).map(element => element.textContent)
+
+const clickStartEmpty = async () => {
+  await userEvent.click(await screen.findByTestId('newVersionButton'))
+  await userEvent.click(await screen.findByText('startEmpty'))
+}
+
+const startEmptyVersionInModal = async () => {
+  await clickStartEmpty()
+  await userEvent.click(within(await screen.findByTestId('versionSelectionModal')).getByTestId('confirmButton'))
+}
+
+const expectModalNumbers = async (major: string, minor: string) => {
+  const modal = await screen.findByTestId('versionSelectionModal')
+  expect(
+    within(modal)
+      .getByRole('radio', { name: /^major/ })
+      .closest('label'),
+  ).toHaveTextContent(major)
+  expect(
+    within(modal)
+      .getByRole('radio', { name: /^minor/ })
+      .closest('label'),
+  ).toHaveTextContent(minor)
+}
+
+const newVersionIds = () =>
+  latestEditor.sessionManager.sessions.filter(session => latestEditor.isNewVersion(session.id)).map(({ id }) => id)
+
+const saveActiveVersion = async () => {
+  const newId = latestEditor.sessionManager.activeSessionId!
+  act(() => latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])))
+  writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '1.0.0' } })
+  await act(async () => {
+    await latestEditor.saveAllVersions()
+  })
+}
+
+const expectCreatedWith = (versionIncrement: string) =>
+  expect(writeRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ method: 'POST', data: expect.objectContaining({ versionIncrement }) }),
+  )
 
 describe('StructureDefinition', () => {
   beforeEach(() => {
-    vi.mocked(getDatastructureVersionType).mockReturnValue('CUSTOM')
-    vi.mocked(getDatastructureType).mockReturnValue('CUSTOM')
     vi.clearAllMocks()
     for (const versionId of Object.keys(pendingResponses)) delete pendingResponses[versionId]
     writeRequest.mockResolvedValue({ data: undefined })
-    vi.mocked(apiRequest).mockImplementation(({ endpoint, method }) => {
-      if (method !== 'GET') return writeRequest() as ReturnType<typeof apiRequest>
+    vi.mocked(apiRequest).mockImplementation(({ endpoint, method, data }) => {
+      if (method !== 'GET') return writeRequest({ method, endpoint, data }) as ReturnType<typeof apiRequest>
       const versionId = endpoint.split('/').at(-1)!
       return new Promise((resolve, reject) => {
         pendingResponses[versionId] = [
@@ -252,9 +297,139 @@ describe('StructureDefinition', () => {
     await userEvent.click(newVersionButton)
     await userEvent.click(await screen.findByText('startEmpty'))
 
-    expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
+    expect(await screen.findByText(draftLabel('1.0.0'))).toBeInTheDocument()
     expect(newVersionButton).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'addClass' })).toBeEnabled()
+  })
+
+  describe('version selection on "Start empty"', () => {
+    it('opens the modal with the next numbers of the saved versions and starts no tab yet', async () => {
+      renderStructureDefinition()
+
+      await clickStartEmpty()
+
+      await expectModalNumbers('3.0.0', '2.1.0')
+      expect(within(screen.getByTestId('versionSelectionModal')).getByText('newVersion.startEmpty')).toBeInTheDocument()
+      expect(newVersionIds()).toEqual([])
+    })
+
+    it('starts a new tab on "Create version" that is saved as the next minor', async () => {
+      renderStructureDefinition()
+
+      await startEmptyVersionInModal()
+
+      await waitFor(() => expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument())
+      expect(newVersionIds()).toHaveLength(1)
+      await saveActiveVersion()
+      expectCreatedWith('MINOR')
+    })
+
+    it('saves the new tab as the next major when major is selected', async () => {
+      renderStructureDefinition()
+      await clickStartEmpty()
+      const modal = await screen.findByTestId('versionSelectionModal')
+
+      await userEvent.click(within(modal).getByRole('radio', { name: /^major/ }))
+      await userEvent.click(within(modal).getByTestId('confirmButton'))
+
+      await saveActiveVersion()
+      expectCreatedWith('MAJOR')
+    })
+
+    it.each([
+      { action: 'cancel', close: () => screen.getByTestId('discardButton') },
+      { action: 'the close button', close: () => screen.getByRole('button', { name: 'Close' }) },
+    ])('starts no tab on $action and lets the page react to clicks again', async ({ close }) => {
+      renderStructureDefinition()
+      await showLoadedVersion()
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      await screen.findByText('startEmpty')
+      // A modal menu blocks the page and can keep it blocked after the dialog it opens.
+      expect(document.body.style.pointerEvents).not.toBe('none')
+      await userEvent.click(screen.getByText('startEmpty'))
+      await screen.findByTestId('versionSelectionModal')
+
+      await userEvent.click(close())
+
+      await waitFor(() => expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument())
+      expect(newVersionIds()).toEqual([])
+      expect(document.body.style.pointerEvents).not.toBe('none')
+      await userEvent.click(screen.getByText('Version 1.0.0'))
+      expect(latestEditor.sessionManager.activeSessionId).toBe('v1')
+    })
+
+    it('starts the first tab without the modal and saves it as the next major when no version is saved', async () => {
+      renderStructureDefinition(datastructureOf([]))
+
+      await clickStartEmpty()
+
+      expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument()
+      expect(newVersionIds()).toHaveLength(1)
+      await saveActiveVersion()
+      expectCreatedWith('MAJOR')
+    })
+
+    it('opens the modal for a second tab when no version is saved', async () => {
+      renderStructureDefinition(datastructureOf([]))
+      await clickStartEmpty()
+
+      await clickStartEmpty()
+
+      await expectModalNumbers('2.0.0', '1.1.0')
+      expect(newVersionIds()).toHaveLength(1)
+    })
+
+    it('opens the modal after the first save before the version list contains the created version', async () => {
+      renderStructureDefinition(datastructureOf([]))
+      await clickStartEmpty()
+      await saveActiveVersion()
+
+      await clickStartEmpty()
+
+      await expectModalNumbers('2.0.0', '1.1.0')
+    })
+
+    it.each([
+      {
+        action: 'the only new tab is discarded',
+        removeNewTabs: async () => {
+          await openTabMenu(draftLabel('1.0.0'))
+          await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
+          act(() => lastDeletionRequest().deleteLocally())
+        },
+      },
+      { action: 'all versions are reset', removeNewTabs: async () => act(() => latestEditor.resetAllVersions()) },
+    ])('starts a tab without the modal again after $action', async ({ removeNewTabs }) => {
+      renderStructureDefinition(datastructureOf([]))
+      await clickStartEmpty()
+      await removeNewTabs()
+      await waitFor(() => expect(newVersionIds()).toEqual([]))
+
+      await clickStartEmpty()
+
+      expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument()
+      expect(await screen.findByText(draftLabel('1.0.0'))).toBeInTheDocument()
+      expect(newVersionIds()).toHaveLength(1)
+    })
+
+    it.each([
+      { case: 'outside the edit mode', datastructure: twoVersions, isPageReadOnly: true },
+      { case: 'outside the edit mode without versions', datastructure: datastructureOf([]), isPageReadOnly: true },
+      {
+        case: 'for a standard data structure',
+        datastructure: datastructureOf([summaryOf('v1', '1.0.0')], DATASTRUCTURE_TYPES.STANDARD),
+        isPageReadOnly: false,
+      },
+    ])('offers no "Start empty" $case', async ({ datastructure, isPageReadOnly }) => {
+      renderStructureDefinition(datastructure, { isPageReadOnly })
+
+      await waitFor(() =>
+        expect(latestEditor.sessionManager.sessions).toHaveLength(datastructure.dataStructureVersions.length),
+      )
+
+      expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+      expect(screen.queryByText('startEmpty')).not.toBeInTheDocument()
+    })
   })
 
   // The bottom bar of a version that cannot be changed.
@@ -285,9 +460,9 @@ describe('StructureDefinition', () => {
   })
 
   it('offers no new version and only a disabled import for a standard data structure', async () => {
-    vi.mocked(getDatastructureVersionType).mockReturnValue('STANDARD')
-    vi.mocked(getDatastructureType).mockReturnValue('STANDARD')
-    renderStructureDefinition(twoVersions)
+    renderStructureDefinition(
+      datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0')], DATASTRUCTURE_TYPES.STANDARD),
+    )
     await respond('v2')
     await screen.findByText('Class_v2')
 
@@ -311,7 +486,7 @@ describe('StructureDefinition', () => {
     const download = vi.spyOn(diagramFileService, 'downloadDiagramFile').mockImplementation(() => {})
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
     await openTabMenu('Version 2.0.0')
     await userEvent.click(await screen.findByText('export.menuTitle'))
@@ -344,40 +519,41 @@ describe('StructureDefinition', () => {
   it('discards a new tab locally without a request and activates its neighbour', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    await openTabMenu('editor.newVersionTab')
+    await openTabMenu(draftLabel('2.1.0'))
     await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
     expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
     act(() => lastDeletionRequest().deleteLocally())
 
-    await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(draftLabel('2.1.0'))).not.toBeInTheDocument())
     expect(deleteRequests()).toEqual([])
     expect(latestEditor.sessionManager.activeSessionId).toBe('v2')
   })
 
-  it('names the next new tab "New version" again after "New version" was discarded', async () => {
+  it('labels the other new tab with the freed number after a new tab was discarded', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    await openTabMenu('editor.newVersionTab')
+    await openTabMenu(draftLabel('2.1.0'))
     await userEvent.click(await screen.findByText('tabMenu.discardTitle'))
     expect(lastDeletionRequest()).toMatchObject({ inUse: false, deleteLocally: expect.any(Function) })
     act(() => lastDeletionRequest().deleteLocally())
-    await waitFor(() => expect(screen.queryByText('editor.newVersionTab')).not.toBeInTheDocument())
-    act(() => latestEditor.startEmptyVersion())
 
-    expect(await screen.findByText('editor.newVersionTab')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(draftLabel('2.2.0'))).not.toBeInTheDocument())
+    expect(screen.getByText(draftLabel('2.1.0'))).toBeInTheDocument()
+    act(() => latestEditor.startEmptyVersion('MINOR'))
+    expect(await screen.findByText(draftLabel('2.2.0'))).toBeInTheDocument()
   })
 
   it('offers discard for a new tab also without the delete permission', async () => {
     renderStructureDefinition(twoVersions, { canDelete: false })
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
 
-    await openTabMenu('editor.newVersionTab')
+    await openTabMenu(draftLabel('2.1.0'))
 
     expect(await screen.findByText('tabMenu.discardTitle')).toBeInTheDocument()
     expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
@@ -399,7 +575,7 @@ describe('StructureDefinition', () => {
   it('offers no delete for a version created by the last save that the list does not contain yet', async () => {
     renderStructureDefinition()
     await showLoadedVersion()
-    act(() => latestEditor.startEmptyVersion())
+    act(() => latestEditor.startEmptyVersion('MINOR'))
     const newId = latestEditor.sessionManager.activeSessionId!
     act(() =>
       latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),
@@ -416,6 +592,100 @@ describe('StructureDefinition', () => {
     expect(screen.queryByText('tabMenu.deleteTitle')).not.toBeInTheDocument()
   })
 
+  describe('duplication', () => {
+    const onDuplicateVersion = vi.fn()
+
+    it('duplicates the latest version from "New version" and a tab from its menu', async () => {
+      renderStructureDefinition(twoVersions, { onDuplicateVersion })
+      await showLoadedVersion()
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      await userEvent.click(await screen.findByText('duplicate'))
+      expect(onDuplicateVersion).toHaveBeenLastCalledWith(null)
+
+      await openTabMenu('Version 1.0.0')
+      const items = await screen.findAllByRole('menuitem')
+      expect(items[0]).toHaveTextContent('tabMenu.duplicateTitle')
+      await userEvent.click(items[0])
+      expect(onDuplicateVersion).toHaveBeenLastCalledWith('v1')
+    })
+
+    it('offers no duplication outside the edit mode', async () => {
+      renderStructureDefinition(twoVersions, { isPageReadOnly: true, onDuplicateVersion })
+      await showLoadedVersion()
+
+      expect(screen.queryByTestId('newVersionButton')).not.toBeInTheDocument()
+      await openTabMenu('Version 2.0.0')
+      expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
+      expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+    })
+
+    it('offers no duplication without the callback', async () => {
+      renderStructureDefinition(twoVersions)
+      await showLoadedVersion()
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+      expect(await screen.findByText('startEmpty')).toBeInTheDocument()
+      expect(screen.queryByText('duplicate')).not.toBeInTheDocument()
+    })
+
+    it('shows "New version" with only duplication for a standard data structure', async () => {
+      renderStructureDefinition(
+        datastructureOf([summaryOf('v1', '1.0.0'), summaryOf('v2', '2.0.0')], DATASTRUCTURE_TYPES.STANDARD),
+        { onDuplicateVersion },
+      )
+      await showLoadedVersion()
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+
+      expect(await screen.findByText('duplicate')).toBeInTheDocument()
+      expect(screen.queryByText('startEmpty')).not.toBeInTheDocument()
+    })
+
+    it('offers no duplication in "New version" while no version is saved', async () => {
+      renderStructureDefinition(datastructureOf([]), { onDuplicateVersion })
+      await userEvent.click(await screen.findByTestId('newVersionButton'))
+      await userEvent.click(await screen.findByText('startEmpty'))
+      await screen.findByText(draftLabel('1.0.0'))
+
+      await userEvent.click(screen.getByTestId('newVersionButton'))
+
+      expect(await screen.findByText('startEmpty')).toBeInTheDocument()
+      expect(screen.queryByText('duplicate')).not.toBeInTheDocument()
+    })
+
+    it('duplicates a new tab from its menu', async () => {
+      renderStructureDefinition(twoVersions, { onDuplicateVersion })
+      await showLoadedVersion()
+      act(() => latestEditor.startEmptyVersion('MINOR'))
+      const newId = latestEditor.sessionManager.activeSessionId
+
+      await openTabMenu(draftLabel('2.1.0'))
+      await userEvent.click(await screen.findByText('tabMenu.duplicateTitle'))
+
+      expect(onDuplicateVersion).toHaveBeenLastCalledWith(newId)
+    })
+
+    it('offers no duplication of a version created by the last save that the list does not contain yet', async () => {
+      renderStructureDefinition(twoVersions, { onDuplicateVersion })
+      await showLoadedVersion()
+      act(() => latestEditor.startEmptyVersion('MINOR'))
+      const newId = latestEditor.sessionManager.activeSessionId!
+      act(() =>
+        latestEditor.sessionManager.updateSessionDiagram(newId, diagram('Model', [cls('First', 'First', [])], [])),
+      )
+      writeRequest.mockResolvedValue({ data: { ...versionOf('server-1'), version: '3.0.0' } })
+      await act(async () => {
+        await latestEditor.saveAllVersions()
+      })
+
+      await openTabMenu('Version 3.0.0')
+
+      expect(await screen.findByText('export.menuTitle')).toBeInTheDocument()
+      expect(screen.queryByText('tabMenu.duplicateTitle')).not.toBeInTheDocument()
+    })
+  })
+
   it('shows "New version" as the first element of the tab bar and starts an empty version on the left', async () => {
     renderStructureDefinition()
     await respond('v2')
@@ -425,10 +695,9 @@ describe('StructureDefinition', () => {
       newVersionButton.compareDocumentPosition(screen.getByText('Version 2.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
 
-    await userEvent.click(newVersionButton)
-    await userEvent.click(await screen.findByText('startEmpty'))
+    await startEmptyVersionInModal()
 
-    const newTab = await screen.findByText('editor.newVersionTab')
+    const newTab = await screen.findByText(draftLabel('2.1.0'))
     expect(
       newTab.compareDocumentPosition(screen.getByText('Version 2.0.0')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
@@ -444,27 +713,48 @@ describe('StructureDefinition', () => {
     await screen.findByText('Class_v2')
     expect(screen.getByTestId('bottomBar')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByTestId('newVersionButton'))
-    await userEvent.click(await screen.findByText('startEmpty'))
+    await startEmptyVersionInModal()
 
     await waitFor(() => expect(screen.queryByTestId('bottomBar')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'addEnumeration' })).toBeEnabled()
   })
 
-  it('names a second new tab "New version 2"', async () => {
+  it('labels a second new minor tab with the next minor number on the left', async () => {
     renderStructureDefinition()
     await respond('v2')
     await screen.findByText('Class_v2')
 
     for (let count = 0; count < 2; count++) {
-      await userEvent.click(screen.getByTestId('newVersionButton'))
-      await userEvent.click(await screen.findByText('startEmpty'))
+      await startEmptyVersionInModal()
     }
 
-    const secondTab = await screen.findByText('editor.newVersionTabNumbered {"number":2}')
+    const secondTab = await screen.findByText(draftLabel('2.2.0'))
     expect(
-      secondTab.compareDocumentPosition(screen.getByText('editor.newVersionTab')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      secondTab.compareDocumentPosition(screen.getByText(draftLabel('2.1.0'))) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('labels a new major tab with its number and counts it for the next opening of the modal', async () => {
+    renderStructureDefinition()
+    await clickStartEmpty()
+    const modal = await screen.findByTestId('versionSelectionModal')
+    await userEvent.click(within(modal).getByRole('radio', { name: /^major/ }))
+    await userEvent.click(within(modal).getByTestId('confirmButton'))
+
+    expect(await screen.findByText(draftLabel('3.0.0'))).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('versionSelectionModal')).not.toBeInTheDocument())
+    await clickStartEmpty()
+    const reopenedModal = await screen.findByTestId('versionSelectionModal')
+    expect(
+      within(reopenedModal)
+        .getByRole('radio', { name: /^major/ })
+        .closest('label'),
+    ).toHaveTextContent('4.0.0')
+    expect(
+      within(reopenedModal)
+        .getByRole('radio', { name: /^minor/ })
+        .closest('label'),
+    ).toHaveTextContent('3.1.0')
   })
 
   it('shows the loading state before the version tabs exist', () => {
@@ -560,7 +850,7 @@ describe('StructureDefinition', () => {
       expect(panel().getByRole('textbox')).toHaveValue('First')
     })
 
-    it('shows no origin for an individual version', async () => {
+    it('shows no origin for a version without one', async () => {
       renderStructureDefinition(releasedVersions())
       await showLoadedVersion()
 

@@ -27,6 +27,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
       KAFKA_JMX_PORT: 9094
       KAFKA_JMX_HOSTNAME: localhost
+      KAFKA_HEAP_OPTS: "-Xms256M -Xmx512M"
     # A named volume of its own: the anonymous volume of the image may still hold the data of the
     # earlier Zookeeper setup, with another cluster id, and KRaft refuses to start on it
     volumes:
@@ -80,4 +81,3 @@ networks:
   civitas-network:
     name: civitas-network
     external: true
-

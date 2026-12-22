@@ -1,6 +1,7 @@
 package de.civitascore.portal.messaging.saga;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import de.civitascore.configadapter.model.dataset.Dashboard;
 import de.civitascore.configadapter.model.dataset.DataPipeline;
 import de.civitascore.configadapter.model.saga.SagaType;
 import de.civitascore.portal.model.saga.DataSinkPayload;
@@ -29,8 +30,17 @@ import java.util.Objects;
  * pendingUnprovisionDatasinks}; DELETE removes the storage of every Data sink in {@code datasinks},
  * which then holds the pending ones too.
  *
+ * <p>{@code staticName} is the readable SQL schema of the dataset (PostGIS views, FROST dataset
+ * schema). CORE generates it once and keeps it after a rename of the dataset.
+ *
  * <p>{@code routeIds} is keyed by named-API slug so per-route infrastructure state is addressable
  * independently.
+ *
+ * <p>{@code DATASET_DASHBOARD_SYNC} carries only what the readable views and the dashboard service
+ * need: the Data sinks (the dashboard step deletes the dashboard-service datasets of a sink that is
+ * not in the list), the dashboards and the access lists. {@code DATASET_DASHBOARD_CLEANUP} carries
+ * the id of a deleted dataset and the dashboard-service ids of its dashboards; its {@code sagaId}
+ * lets the portal match the result to the cleanup it started.
  *
  * <p>{@code NON_NULL} is required because the saga orchestrator deserializes the JSON into {@code
  * Map<String, Object>} and calls {@code Map.copyOf()}, which rejects null values.
@@ -40,7 +50,9 @@ public sealed interface SagaTrigger
     permits SagaTrigger.DatasetCreate,
         SagaTrigger.DatasetUpdate,
         SagaTrigger.DatasetUnrelease,
-        SagaTrigger.DatasetDelete {
+        SagaTrigger.DatasetDelete,
+        SagaTrigger.DatasetDashboardSync,
+        SagaTrigger.DatasetDashboardCleanup {
 
   /** Dataset UUID used as the Kafka message key and for duplicate detection. */
   String datasetId();
@@ -53,6 +65,7 @@ public sealed interface SagaTrigger
       SagaType sagaType,
       String datasetId,
       String datasetName,
+      String staticName,
       String description,
       String projectId,
       List<DataSinkPayload> datasinks,
@@ -61,6 +74,10 @@ public sealed interface SagaTrigger
       List<StylePayload> styles,
       List<DataPipeline> dataPipelines,
       List<NamedApiPayload> namedApis,
+      List<Dashboard> dashboards,
+      List<String> deletedDashboardIds,
+      List<String> editorGroupIds,
+      List<String> datasetCreatorGroupIds,
       Map<String, Map<String, Object>> artifacts,
       String releasedNgsiLdSlug)
       implements SagaTrigger {
@@ -76,6 +93,7 @@ public sealed interface SagaTrigger
     public static DatasetCreate of(
         String datasetId,
         String datasetName,
+        String staticName,
         String description,
         String projectId,
         List<DataSinkPayload> datasinks,
@@ -84,12 +102,17 @@ public sealed interface SagaTrigger
         List<StylePayload> styles,
         List<DataPipeline> dataPipelines,
         List<NamedApiPayload> namedApis,
+        List<Dashboard> dashboards,
+        List<String> deletedDashboardIds,
+        List<String> editorGroupIds,
+        List<String> datasetCreatorGroupIds,
         Map<String, Map<String, Object>> artifacts,
         String releasedNgsiLdSlug) {
       return new DatasetCreate(
           SagaType.DATASET_CREATE,
           datasetId,
           datasetName,
+          staticName,
           description,
           projectId,
           datasinks,
@@ -98,6 +121,10 @@ public sealed interface SagaTrigger
           styles,
           dataPipelines,
           namedApis,
+          dashboards,
+          deletedDashboardIds,
+          editorGroupIds,
+          datasetCreatorGroupIds,
           artifacts,
           releasedNgsiLdSlug);
     }
@@ -108,6 +135,7 @@ public sealed interface SagaTrigger
       SagaType sagaType,
       String datasetId,
       String datasetName,
+      String staticName,
       String description,
       String projectId,
       Map<String, String> routeIds,
@@ -118,6 +146,10 @@ public sealed interface SagaTrigger
       List<StylePayload> styles,
       List<DataPipeline> dataPipelines,
       List<NamedApiPayload> namedApis,
+      List<Dashboard> dashboards,
+      List<String> deletedDashboardIds,
+      List<String> editorGroupIds,
+      List<String> datasetCreatorGroupIds,
       Map<String, Map<String, Object>> artifacts)
       implements SagaTrigger {
 
@@ -132,6 +164,7 @@ public sealed interface SagaTrigger
     public static DatasetUpdate of(
         String datasetId,
         String datasetName,
+        String staticName,
         String description,
         String projectId,
         Map<String, String> routeIds,
@@ -142,11 +175,16 @@ public sealed interface SagaTrigger
         List<StylePayload> styles,
         List<DataPipeline> dataPipelines,
         List<NamedApiPayload> namedApis,
+        List<Dashboard> dashboards,
+        List<String> deletedDashboardIds,
+        List<String> editorGroupIds,
+        List<String> datasetCreatorGroupIds,
         Map<String, Map<String, Object>> artifacts) {
       return new DatasetUpdate(
           SagaType.DATASET_UPDATE,
           datasetId,
           datasetName,
+          staticName,
           description,
           projectId,
           routeIds,
@@ -157,6 +195,10 @@ public sealed interface SagaTrigger
           styles,
           dataPipelines,
           namedApis,
+          dashboards,
+          deletedDashboardIds,
+          editorGroupIds,
+          datasetCreatorGroupIds,
           artifacts);
     }
   }
@@ -168,7 +210,8 @@ public sealed interface SagaTrigger
       Map<String, String> routeIds,
       String serviceId,
       List<String> pipelineIds,
-      List<NamedApiPayload> namedApis)
+      List<NamedApiPayload> namedApis,
+      List<String> dashboardIds)
       implements SagaTrigger {
 
     public DatasetUnrelease {
@@ -184,9 +227,16 @@ public sealed interface SagaTrigger
         Map<String, String> routeIds,
         String serviceId,
         List<String> pipelineIds,
-        List<NamedApiPayload> namedApis) {
+        List<NamedApiPayload> namedApis,
+        List<String> dashboardIds) {
       return new DatasetUnrelease(
-          SagaType.DATASET_UNRELEASE, datasetId, routeIds, serviceId, pipelineIds, namedApis);
+          SagaType.DATASET_UNRELEASE,
+          datasetId,
+          routeIds,
+          serviceId,
+          pipelineIds,
+          namedApis,
+          dashboardIds);
     }
   }
 
@@ -194,13 +244,15 @@ public sealed interface SagaTrigger
   record DatasetDelete(
       SagaType sagaType,
       String datasetId,
+      String staticName,
       String projectId,
       String frostBaseUrl,
       Map<String, String> routeIds,
       String serviceId,
       List<String> pipelineIds,
       List<DataSinkPayload> datasinks,
-      List<NamedApiPayload> namedApis)
+      List<NamedApiPayload> namedApis,
+      List<String> dashboardIds)
       implements SagaTrigger {
 
     public DatasetDelete {
@@ -213,23 +265,97 @@ public sealed interface SagaTrigger
 
     public static DatasetDelete of(
         String datasetId,
+        String staticName,
         String projectId,
         String frostBaseUrl,
         Map<String, String> routeIds,
         String serviceId,
         List<String> pipelineIds,
         List<DataSinkPayload> datasinks,
-        List<NamedApiPayload> namedApis) {
+        List<NamedApiPayload> namedApis,
+        List<String> dashboardIds) {
       return new DatasetDelete(
           SagaType.DATASET_DELETE,
           datasetId,
+          staticName,
           projectId,
           frostBaseUrl,
           routeIds,
           serviceId,
           pipelineIds,
           datasinks,
-          namedApis);
+          namedApis,
+          dashboardIds);
+    }
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record DatasetDashboardSync(
+      SagaType sagaType,
+      String datasetId,
+      String datasetName,
+      String staticName,
+      String projectId,
+      List<DataSinkPayload> datasinks,
+      List<Dashboard> dashboards,
+      List<String> deletedDashboardIds,
+      List<String> editorGroupIds,
+      List<String> datasetCreatorGroupIds,
+      Map<String, Map<String, Object>> artifacts)
+      implements SagaTrigger {
+
+    public DatasetDashboardSync {
+      if (sagaType != SagaType.DATASET_DASHBOARD_SYNC) {
+        throw new IllegalArgumentException(
+            "DatasetDashboardSync requires sagaType=DATASET_DASHBOARD_SYNC, got " + sagaType);
+      }
+      Objects.requireNonNull(datasetId, "datasetId");
+    }
+
+    public static DatasetDashboardSync of(
+        String datasetId,
+        String datasetName,
+        String staticName,
+        String projectId,
+        List<DataSinkPayload> datasinks,
+        List<Dashboard> dashboards,
+        List<String> deletedDashboardIds,
+        List<String> editorGroupIds,
+        List<String> datasetCreatorGroupIds,
+        Map<String, Map<String, Object>> artifacts) {
+      return new DatasetDashboardSync(
+          SagaType.DATASET_DASHBOARD_SYNC,
+          datasetId,
+          datasetName,
+          staticName,
+          projectId,
+          datasinks,
+          dashboards,
+          deletedDashboardIds,
+          editorGroupIds,
+          datasetCreatorGroupIds,
+          artifacts);
+    }
+  }
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  record DatasetDashboardCleanup(
+      SagaType sagaType, String sagaId, String datasetId, List<String> dashboardIds)
+      implements SagaTrigger {
+
+    public DatasetDashboardCleanup {
+      if (sagaType != SagaType.DATASET_DASHBOARD_CLEANUP) {
+        throw new IllegalArgumentException(
+            "DatasetDashboardCleanup requires sagaType=DATASET_DASHBOARD_CLEANUP, got " + sagaType);
+      }
+      Objects.requireNonNull(sagaId, "sagaId");
+      Objects.requireNonNull(datasetId, "datasetId");
+    }
+
+    public static DatasetDashboardCleanup of(
+        String sagaId, String datasetId, List<String> dashboardIds) {
+      return new DatasetDashboardCleanup(
+          SagaType.DATASET_DASHBOARD_CLEANUP, sagaId, datasetId, dashboardIds);
     }
   }
 }

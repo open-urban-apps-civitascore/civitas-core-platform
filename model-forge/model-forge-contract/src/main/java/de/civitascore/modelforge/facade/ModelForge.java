@@ -6,6 +6,7 @@ import de.civitascore.modelforge.contract.ArtifactSearchQuery;
 import de.civitascore.modelforge.contract.ArtifactSummary;
 import de.civitascore.modelforge.contract.ArtifactView;
 import de.civitascore.modelforge.contract.ArtifactWriteResult;
+import de.civitascore.modelforge.contract.CopyIntoDataStructureCommand;
 import de.civitascore.modelforge.contract.CopyVersionCommand;
 import de.civitascore.modelforge.contract.CreateArtifactCommand;
 import de.civitascore.modelforge.contract.DependencyClosureView;
@@ -30,7 +31,9 @@ import de.civitascore.modelforge.contract.ValidationResult;
 import de.civitascore.modelforge.contract.XRepositoryHit;
 import de.civitascore.modelforge.contract.XRepositorySearchQuery;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -97,6 +100,27 @@ public interface ModelForge {
      * current version — and a versioned URN — reads exactly that version. See {@link ArtifactId}.
      */
     Optional<ArtifactView> getArtifact(ArtifactId artifactId);
+
+    /**
+     * Reads the authored content of many artifacts: one call in place of a {@link #getArtifact} per
+     * id. The rule per id is exactly {@code getArtifact(id)}. The result is keyed by the caller's
+     * own ids, verbatim; an id the registry does not hold has no entry. Null ids are ignored and an
+     * empty input yields an empty result.
+     *
+     * <p>This default calls {@link #getArtifact} per id; an implementation that can read in one
+     * registry query overrides it.
+     */
+    default Map<ArtifactId, ArtifactView> getArtifacts(Collection<ArtifactId> artifactIds) {
+        Map<ArtifactId, ArtifactView> views = new LinkedHashMap<>();
+        if (artifactIds != null) {
+            for (ArtifactId artifactId : artifactIds) {
+                if (artifactId != null && !views.containsKey(artifactId)) {
+                    getArtifact(artifactId).ifPresent(view -> views.put(artifactId, view));
+                }
+            }
+        }
+        return views;
+    }
 
     /**
      * Bundled view: dependencies embedded under {@code $defs}. The query's {@link ArtifactId}
@@ -258,17 +282,19 @@ public interface ModelForge {
 
     /**
      * Copies one version of an artifact to a new version, with its content, every stored format and
-     * its References unchanged, and makes the copy current. A Versioned URN names the source
-     * version; a logical URN or {@code :latest} copies the current one. The new version is built
-     * from the stored rows, so a caller never reads content out and writes it back — a round trip
-     * that would drop the References the content does not spell out.
+     * its References unchanged, and makes the copy current when it is the highest version. A
+     * Versioned URN names the source version; a logical URN or {@code :latest} copies the current
+     * one. The new version is built from the stored rows, so a caller never reads content out and
+     * writes it back — a round trip that would drop the References the content does not spell out.
      *
-     * <p>The copy is numbered at the next MAJOR version above the highest version the artifact holds,
-     * whichever version is the source: copying 1.0.0 while 2.0.0 exists gives 3.0.0 with the
-     * content of 1.0.0.
+     * <p>A MAJOR copy is numbered at the next major above the highest version the artifact holds,
+     * whichever version is the source: copying 1.0.0 while 1.1.0 and 2.0.0 exist gives 3.0.0 with
+     * the content of 1.0.0. A MINOR copy is numbered at the next minor above the highest version in
+     * the major of {@link CopyVersionCommand#bumpFromVersion()}, by default the source's: the same
+     * copy as a MINOR gives 1.2.0, and 2.0.0 stays current.
      *
-     * <p>This <em>always</em> mints a version, unlike every other write, which returns the existing
-     * pin when the content is byte-identical. Carrying unchanged content forward is the whole point.
+     * <p>This <em>always</em> mints a version, also when the content is byte-identical to a stored
+     * one. Carrying unchanged content forward is the whole point.
      *
      * <p>When the grouping version with the same number as the source Element holds that Element as
      * a member, the grouping version is copied together with it, atomically and to the same new
@@ -279,10 +305,52 @@ public interface ModelForge {
      *
      * @throws IllegalArgumentException when the artifact is unknown, holds no version to copy, or
      *     does not hold the requested version
+     * @throws ValidationFailedException when a MINOR copy counts in a major that holds no version,
+     *     or names an Element copied together with its grouping
      * @throws de.civitascore.modelforge.contract.RegistryConflictException when a version the copy
      *     needs exists already; nothing is written
      */
     ArtifactWriteResult copyVersion(CopyVersionCommand command);
+
+    /**
+     * Copies one version of a DataStructure as version {@code 1.0.0} of the new DataStructure with
+     * the command's {@code dataStructureId}, whose {@code title} is the command's title. The source
+     * does not change.
+     *
+     * <p>An Element is own when the source minted it: its UUID derives from the source's UUID and a
+     * {@code $defs} key of any source version. The copy holds every own Element the version lists,
+     * and every own Element reached from one of them through {@code $ref} or
+     * {@code x-core-ref.type}, at any depth. Each becomes exactly one new Element at version
+     * {@code 1.0.0}, with the content of its source version, whose UUID derives from the new UUID
+     * and the key the new DataStructure lists it under: the first key in document order that lists
+     * it in the source version, or, when the version does not list it, the key it was minted under,
+     * as an added {@code $defs} entry. Every entry that listed it, aliases included, names the copy.
+     * Every {@code $ref} and {@code x-core-ref.type} naming an own Element, the root {@code $ref}
+     * included, keeps its form: a logical URN names the copy logically, the source version names the
+     * copy at {@code 1.0.0}. Every other member stays a reference to the same versioned URN, and every
+     * other {@code $ref} must resolve in its authored form before anything is written.
+     * {@code x-ui-styles} and the {@code $defs} keys are kept.
+     *
+     * <p>A source stored as one root Element counts the Elements of its grouping as own. A root that
+     * holds a {@code $defs} library is copied as that library: its inline members become new
+     * Elements of the copy, without their {@code $id}. A root with a shape of its own is copied as
+     * a member that the root {@code $ref} names, listed under its title, or under {@code Root}
+     * without one, with a numeric suffix when the source holds a member under that key; its
+     * {@code x-ui-styles} move to the new DataStructure.
+     *
+     * <p>Takes the write lock of the source, then that of the new DataStructure, and holds both
+     * until the surrounding transaction ends. Joins a surrounding transaction; the dependency graph
+     * takes the copy over once it commits.
+     *
+     * @return the Versioned URN of the new DataStructure as root, and every copied Element
+     * @throws IllegalArgumentException when the registry does not hold the source version or an own
+     *     Element version at the moment the copy reads it, or already holds the new DataStructure
+     * @throws ValidationFailedException when the source references an own Element at
+     *     another version, at {@code latest}, at two versions, or under a key the copy cannot keep,
+     *     or the copy fails import validation. A reference whose target the registry does not hold
+     *     carries the code {@link Diagnostic#UNRESOLVED_REFERENCE}
+     */
+    ImportResult copyIntoDataStructure(CopyIntoDataStructureCommand command);
 
     // ── Delete ───────────────────────────────────────────────────────────────
 
@@ -342,38 +410,38 @@ public interface ModelForge {
     List<String> deletionBlockers(ArtifactId artifactId);
 
     /**
-     * Deletes the version line a pinned id names: every version whose major is the pin's, as one
-     * unit. The current version moves to the highest version left. A member version that only the
-     * line holds goes with it, and so does a member left with no version; one another version
-     * still holds stays. An Element's line also takes the versions of its own grouping, the Data
-     * Structure of the same UUID, that hold one of the line's versions. When the line holds every
-     * version, the artifact goes as {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes
-     * it with cascade and without force.
+     * Deletes the one version a pinned id names. Other versions stay. The current version moves to
+     * the highest version left. A member version that only the deleted version holds goes with it,
+     * and so does a member left with no version; one another version still holds stays. An
+     * Element's version also takes the versions of its own grouping, the Data Structure of the same
+     * UUID, that hold it. When it is the artifact's only version, the artifact goes as
+     * {@link #deleteArtifact(ArtifactId, boolean, boolean)} deletes it with cascade and without
+     * force.
      *
-     * <p>A deleted version's number is assigned again when no higher version remains, and an
-     * artifact stored again after the whole artifact is gone starts at 1.0.0; an import that names
-     * an explicit version is stored with it as given. A no-op when the registry holds no such
-     * artifact or line.
+     * <p>A deleted major's number is assigned again when no higher version remains, a deleted
+     * minor's when no higher version remains in its major. An artifact stored again after the whole
+     * artifact is gone starts at 1.0.0; an import that names an explicit version is stored with it
+     * as given. A no-op when the registry holds no such artifact or version.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      * @throws de.civitascore.modelforge.contract.ArtifactInUseException when
-     *     {@link #versionLineDeletionBlockers} names anything; nothing is deleted then
+     *     {@link #versionDeletionBlockers} names anything; nothing is deleted then
      */
-    void deleteVersionLine(ArtifactId pinnedVersion);
+    void deleteVersion(ArtifactId pinnedVersion);
 
     /**
-     * What stands in the way of {@link #deleteVersionLine}: whatever references any version the
+     * What stands in the way of {@link #deleteVersion}: whatever references any version the
      * delete removes. A referrer counts with its current version and with every version that can
      * still be in use: any version of an Element or Data Structure, and a version a reference pins.
      * A reference that names no version holds every version and so blocks. A referrer the same
      * delete removes does not count. An unpinned reference from an Element of any version of the
      * same Data Structure does not block while another version of its target survives; explicit
      * pins from surviving versions do. Data Set memberships do not count. Empty when nothing stands
-     * in the way or the registry holds no such line.
+     * in the way or the registry holds no such version.
      *
      * @throws IllegalArgumentException when the id is logical or {@code :latest}
      */
-    List<String> versionLineDeletionBlockers(ArtifactId pinnedVersion);
+    List<String> versionDeletionBlockers(ArtifactId pinnedVersion);
 
     // ── DataSet membership ─────────────────────────────────────────────────────
 

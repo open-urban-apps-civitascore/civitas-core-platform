@@ -9,17 +9,26 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { API_CALL_SECTIONS, HTTP_METHODS } from '@/const/connectors'
 import { cn } from '@/lib/utils'
 import { DatasourceFormDraft } from '@/types/datasources'
-import { ApiCallSection, HttpApiCallsForm } from '@/types/httpApiCalls'
+import { ApiCallSection, HttpApiCallForm, HttpApiCallsForm } from '@/types/httpApiCalls'
 import { formatPathWithQuery } from '@/utils/connectors'
 
 import { DataChangingTestModal } from '../connector-tab/connection-test/DataChangingTestModal'
 import { useConnectionTest } from '../connector-tab/connection-test/useConnectionTest'
 import { ApiCallDataStructure } from './ApiCallDataStructure'
+import { ApiCallEntries } from './ApiCallEntries'
 import { ApiCallHeader } from './ApiCallHeader'
 import { ApiCallPagination } from './ApiCallPagination'
 import { ApiCallRequest } from './ApiCallRequest'
 import { ApiCallResponse } from './ApiCallResponse'
 import { useApiCallDataStructureVersion } from './useApiCallDataStructureVersion'
+
+// Form fields of each section with inputs; an error in one of them marks the section.
+const SECTION_FIELDS = {
+  request: ['method', 'path', 'name', 'queryParameters', 'headers', 'body'],
+  entries: ['entriesPath'],
+  dataStructure: ['dataStructureVersionId'],
+  pagination: ['pagination'],
+} as const satisfies Partial<Record<ApiCallSection, readonly (keyof HttpApiCallForm)[]>>
 
 interface ApiCallItemProps {
   form: UseFormReturn<HttpApiCallsForm>
@@ -76,6 +85,8 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
   const displayName = apiCall?.name || t('unnamed')
   const pathWithQuery = formatPathWithQuery(apiCall?.path ?? '', apiCall?.queryParameters ?? [])
   const hasError = !!get(form.formState.errors, apiCallPath)
+  const hasSectionError = (section: keyof typeof SECTION_FIELDS) =>
+    SECTION_FIELDS[section].some(field => !!get(form.formState.errors, `${apiCallPath}.${field}`))
   const ownDataStructure = useApiCallDataStructureVersion(dataStructureId, apiCall?.dataStructureVersionId)
   const test = useConnectionTest({
     // The connection test reads the whole connector; HttpApiCallsForm types only its HTTP part.
@@ -88,6 +99,7 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
   })
   const httpStatus = test.status.result?.httpStatus
   const isRequestOpen = !collapsedSections.has('request')
+  const isEntriesOpen = !collapsedSections.has('entries')
   const isDataStructureOpen = !collapsedSections.has('dataStructure')
   const isPaginationOpen = !collapsedSections.has('pagination')
   const isResponseOpen = !collapsedSections.has('response')
@@ -231,7 +243,17 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
           index={index}
           isOpen={isRequestOpen}
           isDisabled={isDisabled}
+          hasError={hasSectionError('request')}
           onOpenChange={isOpen => handleSectionOpenChange('request', isOpen)}
+        />
+
+        <ApiCallEntries
+          form={form}
+          index={index}
+          isOpen={isEntriesOpen}
+          isDisabled={isDisabled}
+          hasError={hasSectionError('entries')}
+          onOpenChange={isOpen => handleSectionOpenChange('entries', isOpen)}
         />
 
         <ApiCallDataStructure
@@ -239,6 +261,7 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
           index={index}
           isOpen={isDataStructureOpen}
           isDisabled={isDisabled}
+          hasError={hasSectionError('dataStructure')}
           datasourceTitle={datasourceTitle}
           dataStructureId={dataStructureId}
           defaultDataStructureName={dataStructureName}
@@ -251,6 +274,7 @@ export const ApiCallItem = (props: ApiCallItemProps) => {
           index={index}
           isOpen={isPaginationOpen}
           isDisabled={isDisabled}
+          hasError={hasSectionError('pagination')}
           onOpenChange={isOpen => handleSectionOpenChange('pagination', isOpen)}
         />
 

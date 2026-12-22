@@ -16,8 +16,8 @@ params:path {
 
 body:json {
   {
-    "dataSinkType": "FROST",
-    "configuration": { "port": "ThingTree" }
+    "name": "Sensordaten-Speicher",
+    "dataSinkType": "FROST"
   }
 }
 
@@ -27,7 +27,8 @@ script:post-response {
   }
 
   if (res.body && res.body.configurationUrn) {
-    bru.setVar('sagaDataSinkConfigurationUrn', res.body.configurationUrn);
+    // A sink node names the storage by its current definition.
+    bru.setVar('sagaDataSinkConfigurationUrn', res.body.configurationUrn.replace(/:[^:]+$/, ':latest'));
   }
 }
 
@@ -54,7 +55,7 @@ docs {
 
   **Expected Response:** 201 Created, body contains `id` and `dataSinkType: "FROST"`.
 
-  **Post-condition:** Save `sagaDataSinkId` from `body.id` (referenced by the pipeline in step 5, made inactive by the Pipeline delete in step 15a).
+  **Post-condition:** Save `sagaDataSinkId` from `body.id` (referenced by the pipeline in step 5, deleted directly in step 15a).
 
   **System Impact:**
 

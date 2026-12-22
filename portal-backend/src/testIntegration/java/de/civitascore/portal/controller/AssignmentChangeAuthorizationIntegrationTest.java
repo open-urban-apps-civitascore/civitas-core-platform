@@ -20,9 +20,11 @@ import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.DataStructureRepository;
+import de.civitascore.portal.repository.DataStructureVersionRepository;
 import de.civitascore.portal.security.AllowedScopesFilter;
 import de.civitascore.portal.service.AssignmentService;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -41,6 +43,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 @DisplayName("Assignment changes in data entity bodies")
 class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrationTest {
@@ -51,6 +54,8 @@ class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrati
   @Autowired private DataPoolRepository dataPoolRepository;
   @Autowired private DataSourceRepository dataSourceRepository;
   @Autowired private DataStructureRepository dataStructureRepository;
+  @Autowired private DataStructureVersionRepository dataStructureVersionRepository;
+  @Autowired private javax.sql.DataSource dataSource;
 
   private String accessToken;
   private String callerExternalId;
@@ -318,6 +323,47 @@ class AssignmentChangeAuthorizationIntegrationTest extends BaseKeycloakIntegrati
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     BaseDataEntity created = createdNamed(route, "delegated").orElseThrow();
     assertThat(stored(route.scopeType, created)).containsExactly(steward);
+  }
+
+  @Test
+  void createFromVersion_withAnAssignmentTheCallerMayNotGrant_isRefusedAndWritesNothing() {
+    Group caller = portalData.groupOf(callerExternalId);
+    portalData.assignment(caller, portalData.role(RoleDefault.DATA_STEWARD));
+    ResponseEntity<String> source = create(CreateRoute.DATASTRUCTURE, "source", Set.of());
+    UUID sourceId = dataStructureRepository.findByName("source").orElseThrow().getId();
+    UUID sourceVersionId =
+        dataStructureVersionRepository
+            .findAllByDataStructure_IdIn(List.of(sourceId))
+            .getFirst()
+            .getId();
+    long modelArtifacts = modelArtifactCount();
+    Map<String, Object> body = new HashMap<>();
+    body.put("name", "escalated copy");
+    body.put("description", "created in test");
+    body.put("assignments", Set.of(new GroupRole(caller, portalData.role(RoleDefault.DATA_OWNER))));
+
+    ResponseEntity<String> response =
+        send(
+            "/datastructures/"
+                + sourceId
+                + "/versions/"
+                + sourceVersionId
+                + "/duplicate-as-datastructure",
+            HttpMethod.POST,
+            new HttpEntity<>(body, headers()),
+            String.class);
+
+    assertThat(source.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(dataStructureRepository.findByName("escalated copy")).isEmpty();
+    assertThat(modelArtifactCount()).isEqualTo(modelArtifacts);
+  }
+
+  private long modelArtifactCount() {
+    return JdbcClient.create(dataSource)
+        .sql("SELECT count(*) FROM model_forge.artifact")
+        .query(Long.class)
+        .single();
   }
 
   private ResponseEntity<String> create(

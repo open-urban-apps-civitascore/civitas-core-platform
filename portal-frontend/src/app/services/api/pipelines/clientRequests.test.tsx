@@ -1,18 +1,37 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
+import { renderHook, waitFor } from '@testing-library/react'
 import { PropsWithChildren } from 'react'
 import { vi } from 'vitest'
 
 import { PipelinePayload } from '@/app/(main)/datasets/[datasetId]/data-flow/pipeline-editor/_types'
 
-import { apiRequest } from '../request/apiRequest'
-import { useCreatePipeline, useDeletePipeline, useUpdatePipeline } from './clientRequests'
+import { apiRequest, apiRequestAllPages } from '../request/apiRequest'
+import { useCreatePipeline, useDeletePipeline, useGetPipelines, useUpdatePipeline } from './clientRequests'
 
 vi.mock('../request/apiRequest', () => ({
   apiRequest: vi.fn(),
+  apiRequestAllPages: vi.fn(),
 }))
 
 const payload = {} as PipelinePayload
+
+describe('useGetPipelines', () => {
+  it('loads every page of the dataset pipelines', async () => {
+    vi.mocked(apiRequestAllPages).mockResolvedValue({ data: [], totalElements: 0, totalPages: 1 })
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        {children}
+      </QueryClientProvider>
+    )
+
+    const { result } = renderHook(() => useGetPipelines('dataset-1'), { wrapper })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(apiRequestAllPages).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: '/datasets/dataset-1/pipelines' }),
+    )
+  })
+})
 
 describe('pipeline mutations', () => {
   let queryClient: QueryClient
@@ -61,31 +80,5 @@ describe('pipeline mutations', () => {
 
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['datasets'] })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['layers'] })
-  })
-
-  it('sends confirmDataLoss as a query param on delete', async () => {
-    const { result } = renderHook(() => useDeletePipeline('dataset-1'), { wrapper })
-
-    await result.current.mutateAsync({ pipelineId: 'pipeline-1', isDataLossConfirmed: true })
-
-    const params = vi.mocked(apiRequest).mock.calls[0][0].params
-    expect(params?.get('confirmDataLoss')).toBe('true')
-  })
-
-  it('sends confirmDataLoss as a query param on update', async () => {
-    const { result } = renderHook(() => useUpdatePipeline('dataset-1'), { wrapper })
-
-    await result.current.mutateAsync({ pipelineId: 'pipeline-1', data: payload, isDataLossConfirmed: true })
-
-    const params = vi.mocked(apiRequest).mock.calls[0][0].params
-    expect(params?.get('confirmDataLoss')).toBe('true')
-  })
-
-  it('sends no query params without confirmDataLoss', async () => {
-    const { result } = renderHook(() => useDeletePipeline('dataset-1'), { wrapper })
-
-    await result.current.mutateAsync({ pipelineId: 'pipeline-1' })
-
-    expect(vi.mocked(apiRequest).mock.calls[0][0].params).toBeUndefined()
   })
 })

@@ -22,9 +22,14 @@ body:json {
     "model": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "title": "StudentDatabaseModel1",
-      "type": "object",
-      "properties": {
-        "attribut": { "type": "string" }
+      "$ref": "#/$defs/Student",
+      "$defs": {
+        "Student": {
+          "type": "object",
+          "properties": {
+            "attribut": { "type": "string" }
+          }
+        }
       }
     },
     "styles": {}
@@ -43,12 +48,17 @@ tests {
   test("Status code is 200", function() {
     expect(res.getStatus()).to.equal(200);
   });
+  test("Saving the model keeps the version number", function() {
+    expect(res.body.version).to.equal("1.0.0");
+  });
 }
 
 docs {
-  **Precondition:** `dataStructureId` and `dataStructureVersionId` are set.
+  **Precondition:** `dataStructureId` and `dataStructureVersionId` (version 1.0.0) are set.
 
-  **Expected Response:** 200 OK, body reflects updated values.
+  **Expected Response:** 200 OK, body reflects updated values. The request stores the model of the
+  version under its number; a `model` that is absent keeps the stored model, `{}` empties it. A
+  model with content is a `$defs` library.
 
   **System Impact:**
 

@@ -9,15 +9,13 @@ import { toast } from 'sonner'
 import { useDeletePipeline } from '@/app/services/api/pipelines/clientRequests'
 import { ActivityBadge } from '@/components/activity-badge/ActivityBadge'
 import { GuardedLink } from '@/components/guarded-link/GuardedLink'
-import { RemovalConfirmModal } from '@/components/modals/removal-confirm-modal/RemovalConfirmModal'
+import { WarningModal } from '@/components/modals/warning-modal/WarningModal'
 import { BasicTooltip } from '@/components/tooltip/Tooltip'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { useDataSinkRemovalState } from '@/hooks/use-data-sink-removal-state'
-import { useRemovalConfirmation } from '@/hooks/use-removal-confirmation'
+import { useConfirmation } from '@/hooks/use-confirmation'
 import { PipelineBasicInfo } from '@/types/datasets'
-import { deletesStoredData, planPipelineDelete } from '@/utils/dataSinkRemoval'
 import { formatDate } from '@/utils/formatDate'
 
 interface PipelineCardProps {
@@ -32,8 +30,7 @@ export const PipelineCard = ({ datasetId, pipeline, badges, canDelete }: Pipelin
   const locale = useLocale()
   const router = useRouter()
   const deletePipeline = useDeletePipeline(datasetId)
-  const { confirmRemoval, sendConfirmingRemoval, dialog: removalDialog } = useRemovalConfirmation()
-  const { removalState } = useDataSinkRemovalState(datasetId)
+  const { confirm: confirmDelete, dialog: deleteDialog } = useConfirmation()
   const [isDeleteRunning, setIsDeleteRunning] = useState(false)
 
   const hasError = pipeline.runtimeStatus?.state === 'ERROR'
@@ -43,17 +40,11 @@ export const PipelineCard = ({ datasetId, pipeline, badges, canDelete }: Pipelin
   const editorUrl = `/datasets/${datasetId}/data-flow/pipeline-editor?pipeline=${pipeline.id}`
 
   const handleDelete = async () => {
-    if (!removalState) return
+    const isConfirmed = await confirmDelete()
+    if (!isConfirmed) return
     setIsDeleteRunning(true)
     try {
-      const removal = planPipelineDelete(removalState, pipeline.id)
-      const isConfirmed = await confirmRemoval(removal)
-      if (!isConfirmed) return
-      const isDeleted = await sendConfirmingRemoval(
-        isDataLossConfirmed => deletePipeline.mutateAsync({ pipelineId: pipeline.id, isDataLossConfirmed }),
-        deletesStoredData(removal),
-      )
-      if (!isDeleted) return
+      await deletePipeline.mutateAsync({ pipelineId: pipeline.id })
       toast.success(t('messages.deleteSuccess'))
       router.refresh()
     } catch {
@@ -102,7 +93,7 @@ export const PipelineCard = ({ datasetId, pipeline, badges, canDelete }: Pipelin
               {canDelete && (
                 <DropdownMenuItem
                   variant="destructive"
-                  disabled={isDeleteRunning || !removalState}
+                  disabled={isDeleteRunning}
                   onClick={e => {
                     e.stopPropagation()
                     handleDelete()
@@ -164,11 +155,16 @@ export const PipelineCard = ({ datasetId, pipeline, badges, canDelete }: Pipelin
         )}
       </GuardedLink>
 
-      <RemovalConfirmModal
-        dialog={removalDialog}
+      <WarningModal
+        open={deleteDialog.open}
+        onOpenChange={isOpen => {
+          if (!isOpen) deleteDialog.onCancel()
+        }}
         title={t('deleteConfirm.title')}
         description={t('deleteConfirm.description', { name: pipeline.name })}
         confirmButtonTitle={t('deleteConfirm.confirm')}
+        onConfirm={deleteDialog.onConfirm}
+        onDiscard={deleteDialog.onCancel}
       />
     </>
   )

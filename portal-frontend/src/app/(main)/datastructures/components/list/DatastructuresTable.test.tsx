@@ -38,7 +38,7 @@ const mockDatastructures: DatastructuresListData[] = [
     description: 'Schema for customer data',
     status: null,
     type: 'CUSTOM',
-    origin: { kind: 'INDIVIDUAL' },
+    origin: null,
     versionNumber: '1.0.0',
     versions: [],
   },
@@ -47,8 +47,8 @@ const mockDatastructures: DatastructuresListData[] = [
     name: 'Order Schema',
     description: 'Schema for order data',
     status: null,
-    type: null,
-    origin: null,
+    type: 'STANDARD',
+    origin: 'Smart Data Models',
     versionNumber: null,
     versions: [],
   },
@@ -56,7 +56,6 @@ const mockDatastructures: DatastructuresListData[] = [
 
 const defaultProps = {
   datastructures: mockDatastructures,
-  isDuplicating: false,
   rowCount: 2,
   pageIndex: 0,
   pageSize: 10,
@@ -99,14 +98,30 @@ describe('DatastructuresTable', () => {
     expect(screen.getByRole('table')).toBeDefined()
   })
 
-  it('shows the type and the origin of a data structure and leaves them empty without versions', () => {
+  it('shows the type of a data structure, and a dash for a missing origin', () => {
     renderTable()
 
-    expect(screen.getByRole('columnheader', { name: /^Typ/ })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: /^Herkunft/ })).toBeInTheDocument()
     const [first, second] = screen.getAllByRole('row').slice(1)
-    expect(within(first).getAllByText('Individuell')).toHaveLength(2)
-    expect(within(second).queryByText('Individuell')).not.toBeInTheDocument()
+    expect(within(first).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Individuell$/)
+    expect(within(first).getByText('-')).toBeInTheDocument()
+    expect(within(second).getByTestId('datastructureTypeBadge')).toHaveTextContent(/^Standard$/)
+    expect(within(second).getByText('Smart Data Models')).toBeInTheDocument()
+  })
+
+  it('shows the type badge on the data structure row only, not on its version rows', () => {
+    const [datastructure] = mockDatastructures
+    renderTable({
+      ...defaultProps,
+      datastructures: [{ ...datastructure, versions: [createVersion('11')] }],
+      rowCount: 1,
+    })
+
+    expandRow(screen.getAllByRole('row')[1])
+
+    const [, topLevelRow, subRow] = screen.getAllByRole('row')
+    expect(within(topLevelRow).getByTestId('datastructureTypeBadge')).toBeInTheDocument()
+    expect(within(subRow).queryByTestId('datastructureTypeBadge')).not.toBeInTheDocument()
   })
 
   it('renders rows correctly', () => {
@@ -351,10 +366,9 @@ describe('DatastructuresTable', () => {
     const DATASTRUCTURE_ID = mockDatastructures[0].id
     const VERSION_ID = '00000000-0000-0000-0000-000000000099'
 
-    const renderWithVersion = (isDuplicating = false) => {
+    const renderWithVersion = () => {
       renderTable({
         ...defaultProps,
-        isDuplicating,
         datastructures: [{ ...mockDatastructures[0], versions: [createVersion('99')] }],
         rowCount: 1,
       })
@@ -420,17 +434,34 @@ describe('DatastructuresTable', () => {
       expect(defaultProps.onDuplicateVersionClick).toHaveBeenCalledWith(DATASTRUCTURE_ID, VERSION_ID)
     })
 
-    it('disables duplication of a version row while a copy is being made', async () => {
+    it('hides duplication on a version row of a standard data structure', () => {
+      mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE], 'DATASTRUCTURE', mockDatastructures[1].id)
+      renderTable({
+        ...defaultProps,
+        datastructures: [{ ...mockDatastructures[1], versions: [createVersion('98', { type: null })] }],
+        rowCount: 1,
+      })
+      expandRow(screen.getAllByRole('row')[1])
+
+      expect(screen.getAllByRole('row')).toHaveLength(3)
+      expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
+    })
+
+    it('offers duplication on a version row of a standard data structure with only the CREATE permission', async () => {
       const user = userEvent.setup()
-      mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_UPDATE], 'DATASTRUCTURE', DATASTRUCTURE_ID)
-      renderWithVersion(true)
+      mockCurrentUser([PERMISSION_NAMES.DATASTRUCTURE_CREATE])
+      renderTable({
+        ...defaultProps,
+        datastructures: [{ ...mockDatastructures[1], versions: [createVersion('98', { type: null })] }],
+        rowCount: 1,
+      })
+      expandRow(screen.getAllByRole('row')[1])
 
-      await user.click(screen.getByRole('button', { name: 'Open menu' }))
-      const duplicateItem = await screen.findByRole('menuitem', { name: 'Version duplizieren' })
-      expect(duplicateItem).toHaveAttribute('aria-disabled', 'true')
-      await user.click(duplicateItem)
+      const [, topLevelRow, subRow] = screen.getAllByRole('row')
+      expect(within(topLevelRow).queryByRole('button', { name: 'Open menu' })).toBeNull()
+      await user.click(within(subRow).getByRole('button', { name: 'Open menu' }))
 
-      expect(defaultProps.onDuplicateVersionClick).not.toHaveBeenCalled()
+      expect(await screen.findByText('Version duplizieren')).toBeInTheDocument()
     })
   })
 })

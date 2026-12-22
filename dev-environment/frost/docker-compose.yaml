@@ -1,7 +1,7 @@
 name: frost_allinone
 services:
   web:
-    image: fraunhoferiosb/frost-server-http:2.8.2@sha256:22e96a1be140a5d8d942fb70f8ae63a5f0f1dddde6a3b40fabad845679713ef7
+    image: fraunhoferiosb/frost-server-http:2.8.3@sha256:5f4f791fe46fce545a280b3c267567553687fb8e81b062aab21abff3e051acb6
     mem_limit: 1g
     platform: linux/amd64
     container_name: civitas-frost
@@ -31,6 +31,52 @@ services:
     ports:
       - 1883:1883
       - 8085:8080
+    healthcheck:
+      # FROST creates its schema during startup. Gate scoped-view creation on the API being ready.
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/FROST-Server/v1.1/ >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      - civitas-network
+
+
+  # Create the scoped views and least-privilege role used by Trino's frost catalog.
+  frost-migrations:
+    image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    mem_limit: 256m
+    container_name: civitas-frost-migrations
+    restart: "no"
+    environment:
+      - FROST_DB_PASSWORD=${FROST_DB_PASSWORD:-changeme-generate-a-strong-password}
+      - FROST_DB_NAME=${FROST_DB_NAME:-sensorthings}
+      - FROST_TRINO_READER_PASSWORD=${FROST_TRINO_READER_PASSWORD:-dev-only-frost-trino-reader-password}
+      - FROST_DB_MIGRATION_USER=${FROST_DB_MIGRATION_USER:-admin}
+      - FROST_DB_MIGRATION_PASSWORD=${FROST_DB_MIGRATION_PASSWORD:-admin}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        attempt=0
+        until PGPASSWORD="$$FROST_DB_MIGRATION_PASSWORD" psql -v ON_ERROR_STOP=1 \
+            -h postgis-dev-env -U "$$FROST_DB_MIGRATION_USER" -d "$$FROST_DB_NAME" \
+            -v frost_trino_reader_password="$$FROST_TRINO_READER_PASSWORD" \
+            -f /migrations/01-create-scoped-views.sql; do
+          attempt=$$((attempt + 1))
+          if [ "$$attempt" -ge 10 ]; then
+            echo "frost-migrations: giving up after $$attempt attempts" >&2
+            exit 1
+          fi
+          echo "frost-migrations: attempt $$attempt failed, retrying in 3s..." >&2
+          sleep 3
+        done
+    volumes:
+      - ./migrations:/migrations:ro
+    depends_on:
+      web:
+        condition: service_healthy
     networks:
       - civitas-network
 

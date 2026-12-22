@@ -23,8 +23,10 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.input.DataSetOwnedInputDTO;
+import de.civitascore.portal.model.input.DataStructureVersionCreateInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionMetaInputDTO;
+import de.civitascore.portal.model.input.DataStructureVersionNumberInputDTO;
 import de.civitascore.portal.service.DataSetOwnedService;
 import de.civitascore.portal.service.DataStructureVersionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -185,13 +187,13 @@ class ControllerConventionsTest {
         "findOwned, create, update, updateReleasedMeta, release, unrelease, duplicate or delete"
             + " with the data structure id, or toMetaInput(version)",
         signature("findOwned", UUID.class, UUID.class),
-        signature("create", UUID.class, DataStructureVersionInputDTO.class),
+        signature("create", UUID.class, DataStructureVersionCreateInputDTO.class),
         signature("update", UUID.class, UUID.class, DataStructureVersionInputDTO.class),
         signature(
             "updateReleasedMeta", UUID.class, UUID.class, DataStructureVersionMetaInputDTO.class),
         signature("release", UUID.class, UUID.class),
         signature("unrelease", UUID.class, UUID.class),
-        signature("duplicate", UUID.class, UUID.class),
+        signature("duplicate", UUID.class, UUID.class, DataStructureVersionNumberInputDTO.class),
         signature("delete", UUID.class, UUID.class),
         signature("toMetaInput", DataStructureVersion.class));
   }

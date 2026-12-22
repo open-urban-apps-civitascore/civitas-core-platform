@@ -10,11 +10,13 @@ import {
   SortingState,
   useReactTable,
 } from '@tanstack/react-table'
+import { ArrowLeft } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { useEffect, useState } from 'react'
 
 import { useGetDatastructures } from '@/app/services/api/datastructures/clientRequests'
 import { ActionButtons } from '@/components/action-buttons/ActionButtons'
+import { DatastructureTypeBadge } from '@/components/datastructure-type-badge/DatastructureTypeBadge'
 import { LoadingSpinner } from '@/components/loading-spinner/LoadingSpinner'
 import { SearchHeader } from '@/components/search-area/SearchArea'
 import { StatusBadge } from '@/components/status/status-badge/StatusBadge'
@@ -22,11 +24,12 @@ import { VersionStatusCounts } from '@/components/status/version-status-counts/V
 import { DataTable } from '@/components/table/DataTable'
 import { ExpanderCell } from '@/components/table/expander-cell/ExpanderCell'
 import { SortableTableHeader } from '@/components/table/sortable-table-header/SortableTableHeader'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useQueryParams } from '@/hooks/use-query-params'
 import { DatastructuresListData } from '@/types/datastructures'
-import { datastructureVersionOriginLabel, mapDatastructuresApiToListData } from '@/utils/datastructures'
+import { mapDatastructuresApiToListData } from '@/utils/datastructures'
 import { isPageIndexHigherThanTotalPages, resolveUpdater } from '@/utils/table'
 
 export interface SelectedDatastructureVersion {
@@ -44,6 +47,8 @@ interface DataModelImportModalProps extends DialogProps {
   // Texts for a caller that picks a version instead of importing a model.
   title?: string
   confirmButtonTitle?: string
+  /** Shows a back arrow before the title that closes the modal. */
+  isBackShown?: boolean
 }
 
 export const DataModelImportModal = (props: DataModelImportModalProps) => {
@@ -57,11 +62,11 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
     canRemoveSelection = true,
     title,
     confirmButtonTitle,
+    isBackShown = false,
   } = props
   const t = useTranslations('datasources.dataModel.importModal')
   const tCommon = useTranslations('common')
   const tDatastructures = useTranslations('datastructures')
-  const tVersion = useTranslations('datastructureVersions')
   const [pageIndex, setPageIndex] = useState(0)
   const [pageSize, setPageSize] = useState(10)
   const [sorting, setSorting] = useState<SortingState>([])
@@ -148,7 +153,10 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
           </div>
         ) : (
           <ExpanderCell row={row} className="font-medium">
-            {row.original.name}
+            <span className="flex items-center gap-2">
+              <span className="truncate">{row.original.name}</span>
+              {row.original.type && <DatastructureTypeBadge type={row.original.type} />}
+            </span>
           </ExpanderCell>
         ),
       meta: {
@@ -168,25 +176,9 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
         },
       },
     }),
-    columnHelper.accessor('type', {
-      header: tDatastructures('tableHeaders.type'),
-      cell: info => {
-        const type = info.getValue()
-        return type ? tVersion(`type.${type}`) : '-'
-      },
-      meta: {
-        style: {
-          width: '10%',
-          minWidth: '100px',
-        },
-      },
-    }),
     columnHelper.accessor('origin', {
       header: tDatastructures('tableHeaders.origin'),
-      cell: info => {
-        const origin = info.getValue()
-        return origin ? datastructureVersionOriginLabel(origin, tVersion) : '-'
-      },
+      cell: info => info.getValue() ?? '-',
       meta: {
         style: {
           width: '10%',
@@ -275,7 +267,21 @@ export const DataModelImportModal = (props: DataModelImportModalProps) => {
         className="block sm:max-w-[95%] sm:w-[95%] md:max-w-[1061px] h-[80%] max-h-[743px]  [--title-height:64px] [--button-height:60px]"
       >
         <DialogHeader>
-          <DialogTitle>{title ?? t('title')}</DialogTitle>
+          <div className="flex items-center gap-3">
+            {isBackShown && (
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                aria-label={tCommon('actions.back')}
+                onClick={() => onOpenChange(false)}
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            )}
+            <DialogTitle>{title ?? t('title')}</DialogTitle>
+          </div>
           <DialogDescription>{t('to', { name: datasourceTitle })}</DialogDescription>
         </DialogHeader>
         <SearchHeader

@@ -61,7 +61,7 @@ class MqttSourceStageTest {
   }
 
   private static GraphNode sourceNode() {
-    return new GraphNode("n-source", "source", null, null, null, null, null);
+    return new GraphNode("n-source", "source", null, null, null, null, null, null);
   }
 
   private static Datasource mqttSource() {

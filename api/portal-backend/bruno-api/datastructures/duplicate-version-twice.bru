@@ -6,13 +6,19 @@ meta {
 
 post {
   url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate
-  body: none
+  body: json
   auth: inherit
 }
 
 params:path {
   dataStructureId: {{dataStructureId}}
   versionId: {{dataStructureVersionId}}
+}
+
+body:json {
+  {
+    "versionIncrement": "MINOR"
+  }
 }
 
 tests {
@@ -22,6 +28,9 @@ tests {
   test("Second duplicate is distinct from the first (bru var duplicatedVersionId)", function() {
     expect(res.body.id).to.not.equal(bru.getVar("duplicatedVersionId"));
   });
+  test("A minor copy stays in the source's major", function() {
+    expect(res.body.version).to.match(/^1\.[1-9][0-9]*\.0$/);
+  });
 }
 
 docs {
@@ -29,10 +38,9 @@ docs {
   and "Duplicate Data Structure Version" already ran once against the same source (it sets
   `duplicatedVersionId`).
 
-  **Expected Response:** 201 Created, a version distinct from the first duplicate. The registry
-  copies the stored source version instead of storing its content again, so the content-hash
-  dedup of a normal write cannot hand back the number of the first duplicate. Each copy gets the
-  next major after the highest version.
+  **Expected Response:** 201 Created, a version distinct from the first duplicate. With
+  `versionIncrement` MINOR the copy gets the next minor in the source's major, for example 1.1.0
+  for a source 1.0.0.
 
   **System Impact:**
 

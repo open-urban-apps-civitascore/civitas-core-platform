@@ -12,6 +12,17 @@ export class AuthError extends Error {
   }
 }
 
+/** Thrown when the backend answers with an error status other than 401. */
+export class ServerFetchError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ServerFetchError'
+    this.status = status
+  }
+}
+
 /**
  * Server-side fetch utility for direct backend communication
  * Reads the access token directly from the encrypted JWT cookie via getToken().
@@ -132,7 +143,7 @@ export const serverFetch = async <TResponse>({
     }
 
     if (!response.ok) {
-      throw new Error(`Backend responded with status ${response.status}`)
+      throw new ServerFetchError(`Backend responded with status ${response.status}`, response.status)
     }
 
     const res = await response.json()

@@ -3,7 +3,8 @@
 # daemon (.dind) and the docker CLI (.docker-cli).
 #
 #   . .gitlab/ci/scripts/api-test-stack.sh
-#   api_test_up                 # build, start, wait, seed APISIX and the NiFi parameter context
+#   api_test_up                 # build, start, wait, seed APISIX, the NiFi parameter context and
+#                               # the FROST views for Trino
 #   api_test_compose exec ...   # docker compose against the stack
 #   api_test_collect_logs       # service logs into *-logs.txt, for the artifacts
 #   api_test_down               # in after_script
@@ -84,10 +85,12 @@ api_test_up() {
   api_test_compose run --rm apisix-seed
   # Provision the NiFi parameter context the MQTT-TLS flows resolve their truststore password from
   api_test_compose run --rm nifi-parameter-contexts
+  # Create the Trino reader role and the scoped views in the FROST database (FROST must be healthy)
+  api_test_compose run --rm trino-frost-bootstrap
 }
 
 api_test_collect_logs() {
-  services="portal-backend config-adapter connection-tester keycloak kafka apisix frost nifi wiremock"
+  services="portal-backend config-adapter connection-tester keycloak kafka apisix frost nifi wiremock superset trino"
   if [ "${API_TEST_NGSILD:-false}" = "true" ]; then
     services="$services scorpio ngsild-contexts"
   fi

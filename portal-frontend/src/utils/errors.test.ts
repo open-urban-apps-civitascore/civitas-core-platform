@@ -8,22 +8,31 @@ import {
   getCqlFilterApiError,
   isDatapoolScopeViolationError,
   isDatasetPoolChangedError,
+  isDataSinkLinkedByPipelineError,
   isDatastructureNotAvailableError,
+  isModelMissingError,
+  isModelReferenceNotAvailableError,
   isModelRootMissingError,
   isNameConflictError,
+  isNgsiLdEntityTypeInvalidError,
   isNotDraftError,
   isNotFoundError,
   isPermissionsError,
   isPipelineClosureInvalidError,
+  isRegistryUnavailableError,
+  isReleaseBlockedError,
+  isRemovalNotConfirmedError,
   isResourceInUseError,
   isSagaInFlightError,
+  isSinkNodeReleaseInvalidError,
   isStoredSecretRefusedError,
-  isTableNameConflictError,
-  isUnconfirmedDataLossError,
+  isTableSelectedBySinkNodeError,
+  isUniqueConstraintViolationError,
   ngsiLdCoreTermEntityType,
-  ngsiLdEntityTypeOfVersionConflict,
+  ngsiLdEntityTypeTaken,
+  takenTableName,
   toConnectionTestProblem,
-  unconfirmedRemoval,
+  unconfirmedTableNames,
   unreachableModelMembers,
 } from './errors'
 
@@ -107,68 +116,39 @@ describe('isDatapoolScopeViolationError', () => {
   })
 })
 
-const TABLE_NAME_CONFLICT_ON_CREATE =
-  "Another POSTGIS DataSink of this dataset already uses tableName 'shared_table'; they would share one physical table"
+describe('ngsiLdEntityTypeTaken', () => {
+  const TAKEN = "This Data storage already has the entity type 'WeatherObserved'"
+  const UNIQUE = 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'
 
-const TABLE_NAME_CONFLICT_ON_UPDATE =
-  "This DataSink's tableName 'T_ONE' is already used by another POSTGIS DataSink of this dataset; rename it to change this sink"
-
-describe('isTableNameConflictError', () => {
-  it('returns true when a new data storage uses a table name that is already taken', () => {
-    const error = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(isTableNameConflictError(error)).toBe(true)
+  it('gives the entity type when the NGSI-LD Data storage already has it', () => {
+    expect(ngsiLdEntityTypeTaken(mockApiError(409, TAKEN, UNIQUE))).toBe('WeatherObserved')
   })
 
-  it('returns true when a saved data storage is renamed to a table name that is already taken', () => {
-    const error = mockApiError(409, TABLE_NAME_CONFLICT_ON_UPDATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(isTableNameConflictError(error)).toBe(true)
-  })
-
-  it('returns false when two pipelines have the same name', () => {
-    const error = mockApiError(
-      409,
-      "Pipeline with name 'Test' and datasetId 'ds-1' already exists",
-      'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION',
-    )
-    expect(isTableNameConflictError(error)).toBe(false)
-  })
-
-  it('returns false for a 409 error without a type field', () => {
-    const error = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE)
-    expect(isTableNameConflictError(error)).toBe(false)
-  })
-
-  it('returns false for non-409 status codes', () => {
-    const error = mockApiError(400, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(isTableNameConflictError(error)).toBe(false)
-  })
-
-  it('returns false for non-axios errors', () => {
-    expect(isTableNameConflictError(new Error('plain error'))).toBe(false)
+  it('gives null for another unique-constraint message, another status or another error type', () => {
+    expect(
+      ngsiLdEntityTypeTaken(mockApiError(409, 'This dataset already has a NGSI_LD Data storage', UNIQUE)),
+    ).toBeNull()
+    expect(ngsiLdEntityTypeTaken(mockApiError(400, TAKEN, UNIQUE))).toBeNull()
+    expect(ngsiLdEntityTypeTaken(mockApiError(409, TAKEN, 'urn:civitas:error:RESOURCE_IN_USE'))).toBeNull()
+    expect(ngsiLdEntityTypeTaken(new Error(TAKEN))).toBeNull()
   })
 })
 
-describe('ngsiLdEntityTypeOfVersionConflict', () => {
-  // The message of the backend for decision D6 (DataSinkService.validateOneVersionPerNgsiLdEntityType)
-  const VERSION_CONFLICT =
-    "Another NGSI_LD DataSink of this dataset uses entityType 'WeatherObserved' with another data structure" +
-    ' version. All NGSI_LD DataSinks of one entity type must use the same data structure version'
+describe('isNgsiLdEntityTypeInvalidError', () => {
+  const INVALID =
+    'entityType must start with a letter and contain only letters, digits and underscores, at most 63 characters'
+  const INVALID_INPUT = 'urn:civitas:error:INVALID_INPUT'
 
-  it('gives the entity type when another NGSI-LD Data storage uses another data structure version', () => {
-    const error = mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(ngsiLdEntityTypeOfVersionConflict(error)).toBe('WeatherObserved')
+  it('recognises a refused entity type name', () => {
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(400, INVALID, INVALID_INPUT))).toBe(true)
   })
 
-  it('gives null for a table name conflict, another status or another error type', () => {
-    const tableName = mockApiError(409, TABLE_NAME_CONFLICT_ON_CREATE, 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION')
-    expect(ngsiLdEntityTypeOfVersionConflict(tableName)).toBeNull()
-    expect(
-      ngsiLdEntityTypeOfVersionConflict(mockApiError(400, VERSION_CONFLICT, 'urn:civitas:error:INVALID_INPUT')),
-    ).toBeNull()
-    expect(
-      ngsiLdEntityTypeOfVersionConflict(mockApiError(409, VERSION_CONFLICT, 'urn:civitas:error:RESOURCE_IN_USE')),
-    ).toBeNull()
-    expect(ngsiLdEntityTypeOfVersionConflict(new Error(VERSION_CONFLICT))).toBeNull()
+  it('ignores another input error, status or error type', () => {
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(400, "entityType 'Feature' is a term", INVALID_INPUT))).toBe(
+      false,
+    )
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(409, INVALID, INVALID_INPUT))).toBe(false)
+    expect(isNgsiLdEntityTypeInvalidError(mockApiError(400, INVALID, 'urn:civitas:error:RESOURCE_IN_USE'))).toBe(false)
   })
 })
 
@@ -380,6 +360,47 @@ const REMOVAL_NOT_CONFIRMED = 'urn:civitas:error:REMOVAL_NOT_CONFIRMED'
 const UNCONFIRMED_REMOVAL_DETAIL =
   'Removing this deletes stored data, Layers or APIs; set confirmDataLoss=true to proceed'
 
+describe('isDataSinkLinkedByPipelineError', () => {
+  it('detects a storage that a pipeline still links', () => {
+    const error = mockApiError(
+      409,
+      'Cannot delete Data sink 00000000-0000-4000-8000-000000000001: remove it from its Pipelines first',
+      RESOURCE_IN_USE,
+    )
+    expect(isDataSinkLinkedByPipelineError(error)).toBe(true)
+  })
+
+  it('ignores a storage that is already scheduled for deletion', () => {
+    const error = mockApiError(
+      409,
+      'The Data storage is already scheduled for deletion at the next release',
+      RESOURCE_IN_USE,
+    )
+    expect(isDataSinkLinkedByPipelineError(error)).toBe(false)
+  })
+})
+
+describe('isTableSelectedBySinkNodeError', () => {
+  it('detects a table that a sink node of a pipeline still selects', () => {
+    const error = mockApiError(
+      409,
+      'Cannot remove table roads: a sink node selects it; remove it from its Pipelines first',
+      RESOURCE_IN_USE,
+    )
+    expect(isTableSelectedBySinkNodeError(error)).toBe(true)
+  })
+
+  it('ignores other conflicts with a table', () => {
+    const provisioned = mockApiError(
+      409,
+      'The table is provisioned; its name and Data structure version can no longer change. Add a new table instead',
+      RESOURCE_IN_USE,
+    )
+    expect(isTableSelectedBySinkNodeError(provisioned)).toBe(false)
+    expect(isTableSelectedBySinkNodeError(mockApiError(500, 'a sink node selects it'))).toBe(false)
+  })
+})
+
 describe('isResourceInUseError', () => {
   it('returns true when a style is still referenced by layers', () => {
     const error = mockApiError(409, 'Style is referenced by one or more Layers', RESOURCE_IN_USE)
@@ -434,62 +455,96 @@ describe('isResourceInUseError', () => {
   })
 })
 
-describe('isUnconfirmedDataLossError', () => {
+describe('isRemovalNotConfirmedError', () => {
   it('returns true for a 409 unconfirmed removal', () => {
     const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED)
-    expect(isUnconfirmedDataLossError(error)).toBe(true)
+    expect(isRemovalNotConfirmedError(error)).toBe(true)
   })
 
   it('returns false for a resource in use, even when its detail names confirmDataLoss', () => {
     const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, RESOURCE_IN_USE)
-    expect(isUnconfirmedDataLossError(error)).toBe(false)
+    expect(isRemovalNotConfirmedError(error)).toBe(false)
   })
 
   it('returns false for a 409 error without a type field', () => {
     const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL)
-    expect(isUnconfirmedDataLossError(error)).toBe(false)
+    expect(isRemovalNotConfirmedError(error)).toBe(false)
   })
 
   it('returns false for non-409 status codes', () => {
     const error = mockApiError(400, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED)
-    expect(isUnconfirmedDataLossError(error)).toBe(false)
+    expect(isRemovalNotConfirmedError(error)).toBe(false)
   })
 
   it('returns false for non-axios errors', () => {
-    expect(isUnconfirmedDataLossError(new Error('plain error'))).toBe(false)
+    expect(isRemovalNotConfirmedError(new Error('plain error'))).toBe(false)
   })
 })
 
-describe('unconfirmedRemoval', () => {
-  const DATA_SINK = { id: 'sink-1', dataSinkType: 'POSTGIS', provisioned: true }
-  const LAYER = { id: 'layer-1', layerName: 'roads', title: null }
-  const API = { id: 'api-1', slug: 'maps', name: 'Maps', standard: 'OWS' }
+const UNIQUE_CONSTRAINT_VIOLATION = 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'
+const REGISTRY_UNAVAILABLE = 'urn:civitas:error:REGISTRY_UNAVAILABLE'
 
-  it('returns the removal the backend lists', () => {
-    const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED, {
-      removal: { dataSinks: [DATA_SINK], layers: [LAYER], apis: [API] },
-    })
-    expect(unconfirmedRemoval(error)).toEqual({ dataSinks: [DATA_SINK], layers: [LAYER], apis: [API] })
+describe('isUniqueConstraintViolationError', () => {
+  it('returns true for a 409 unique constraint violation', () => {
+    const error = mockApiError(409, 'Version 2.1.0 already exists', UNIQUE_CONSTRAINT_VIOLATION)
+    expect(isUniqueConstraintViolationError(error)).toBe(true)
   })
 
-  it('drops malformed entries and missing lists', () => {
-    const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED, {
-      removal: { dataSinks: [DATA_SINK, { id: 7 }, null], layers: 'roads' },
-    })
-    expect(unconfirmedRemoval(error)).toEqual({ dataSinks: [DATA_SINK], layers: [], apis: [] })
+  it.each([
+    ['a 409 error with a different type', mockApiError(409, 'still referenced', RESOURCE_IN_USE)],
+    ['another status', mockApiError(400, 'Version 2.1.0 already exists', UNIQUE_CONSTRAINT_VIOLATION)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isUniqueConstraintViolationError(error)).toBe(false)
+  })
+})
+
+describe('isRegistryUnavailableError', () => {
+  it('returns true for a 503 registry unavailable error', () => {
+    const error = mockApiError(503, 'The model registry is currently unavailable', REGISTRY_UNAVAILABLE)
+    expect(isRegistryUnavailableError(error)).toBe(true)
   })
 
-  it('returns an empty removal when the backend lists none', () => {
-    const error = mockApiError(409, UNCONFIRMED_REMOVAL_DETAIL, REMOVAL_NOT_CONFIRMED)
-    expect(unconfirmedRemoval(error)).toEqual({ dataSinks: [], layers: [], apis: [] })
+  it.each([
+    ['a 503 error with a different type', mockApiError(503, 'Unavailable', 'urn:civitas:error:SOME_OTHER_ERROR')],
+    ['another status', mockApiError(500, 'The model registry is currently unavailable', REGISTRY_UNAVAILABLE)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isRegistryUnavailableError(error)).toBe(false)
+  })
+})
+
+const MODEL_REFERENCE_NOT_AVAILABLE = 'urn:civitas:error:MODEL_REFERENCE_NOT_AVAILABLE'
+
+describe('isModelReferenceNotAvailableError', () => {
+  it('returns true for a 400 refused reference', () => {
+    const error = mockApiError(400, 'MODEL_REFERENCE_NOT_AVAILABLE', MODEL_REFERENCE_NOT_AVAILABLE)
+    expect(isModelReferenceNotAvailableError(error)).toBe(true)
   })
 
-  it('returns null for any other error', () => {
-    const error = mockApiError(409, 'DataSink is referenced by one or more Layers', RESOURCE_IN_USE, {
-      removal: { dataSinks: [DATA_SINK] },
-    })
-    expect(unconfirmedRemoval(error)).toBeNull()
-    expect(unconfirmedRemoval(new Error('plain error'))).toBeNull()
+  it.each([
+    ['a 400 error with a different type', mockApiError(400, 'Invalid', 'urn:civitas:error:INVALID_INPUT')],
+    ['another status', mockApiError(409, 'MODEL_REFERENCE_NOT_AVAILABLE', MODEL_REFERENCE_NOT_AVAILABLE)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isModelReferenceNotAvailableError(error)).toBe(false)
+  })
+})
+
+const MODEL_MISSING = 'urn:civitas:error:MODEL_MISSING'
+
+describe('isModelMissingError', () => {
+  it('returns true for a 409 missing model', () => {
+    const error = mockApiError(409, 'MODEL_MISSING', MODEL_MISSING)
+    expect(isModelMissingError(error)).toBe(true)
+  })
+
+  it.each([
+    ['a 409 error with a different type', mockApiError(409, 'Conflict', 'urn:civitas:error:RESOURCE_IN_USE')],
+    ['another status', mockApiError(400, 'MODEL_MISSING', MODEL_MISSING)],
+    ['an error without a response', new Error('request failed')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isModelMissingError(error)).toBe(false)
   })
 })
 
@@ -509,6 +564,66 @@ describe('isPipelineClosureInvalidError', () => {
   it('returns false for another status carrying the same type', () => {
     const error = mockApiError(409, 'Pipeline closure validation failed', PIPELINE_CLOSURE_INVALID)
     expect(isPipelineClosureInvalidError(error)).toBe(false)
+  })
+})
+
+const SINK_NODE_RELEASE_DETAIL =
+  "The table 'roads' of the Geospatial Data storage uses a data structure version that is not AVAILABLE." +
+  ' Complete the sink nodes and release the data structure versions before the release'
+
+describe('isSinkNodeReleaseInvalidError', () => {
+  it('returns true for a 400 sink node refusal at release', () => {
+    const error = mockApiError(400, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:INVALID_INPUT')
+    expect(isSinkNodeReleaseInvalidError(error)).toBe(true)
+  })
+
+  it.each([
+    [
+      'another invalid input',
+      mockApiError(400, 'DataSet can only be released from READY status', 'urn:civitas:error:INVALID_INPUT'),
+    ],
+    ['another type', mockApiError(400, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:MODEL_ROOT_MISSING')],
+    ['another status', mockApiError(409, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:INVALID_INPUT')],
+  ])('returns false for %s', (_case, error) => {
+    expect(isSinkNodeReleaseInvalidError(error)).toBe(false)
+  })
+})
+
+describe('isReleaseBlockedError', () => {
+  it.each([
+    ['a closure rejection', mockApiError(422, 'closure', PIPELINE_CLOSURE_INVALID)],
+    ['a sink node refusal', mockApiError(400, SINK_NODE_RELEASE_DETAIL, 'urn:civitas:error:INVALID_INPUT')],
+  ])('returns true for %s', (_case, error) => {
+    expect(isReleaseBlockedError(error)).toBe(true)
+  })
+
+  it('returns false for any other error', () => {
+    expect(isReleaseBlockedError(mockApiError(500, 'Boom'))).toBe(false)
+  })
+})
+
+describe('unconfirmedTableNames', () => {
+  const REMOVAL_NOT_CONFIRMED = 'urn:civitas:error:REMOVAL_NOT_CONFIRMED'
+
+  it('returns the names of the tables whose data loss needs a confirmation', () => {
+    const error = mockApiError(409, 'Confirm', REMOVAL_NOT_CONFIRMED, {
+      removal: {
+        tables: [
+          { id: 't-1', name: 'roads' },
+          { id: 't-2', name: 'lakes' },
+        ],
+      },
+    })
+    expect(unconfirmedTableNames(error)).toEqual(['roads', 'lakes'])
+  })
+
+  it.each([
+    ['a refusal without tables', mockApiError(409, 'Confirm', REMOVAL_NOT_CONFIRMED, { removal: { tables: [] } })],
+    ['a refusal without a removal', mockApiError(409, 'Confirm', REMOVAL_NOT_CONFIRMED)],
+    ['another conflict', mockApiError(409, 'In use', 'urn:civitas:error:RESOURCE_IN_USE')],
+    ['an error without a response', new Error('request failed')],
+  ])('returns no names for %s', (_case, error) => {
+    expect(unconfirmedTableNames(error)).toEqual([])
   })
 })
 
@@ -615,5 +730,37 @@ describe('getCqlFilterApiError', () => {
     ['an error that is not an axios error', new Error('plain error')],
   ])('returns null for %s', (_case, error) => {
     expect(getCqlFilterApiError(error)).toBeNull()
+  })
+})
+
+describe('takenTableName', () => {
+  const INVALID_INPUT = 'urn:civitas:error:INVALID_INPUT'
+  const UNIQUE = 'urn:civitas:error:UNIQUE_CONSTRAINT_VIOLATION'
+
+  it('gives the name that two tables of the list share', () => {
+    expect(takenTableName(mockApiError(400, "Two tables of the list are named 'stations'", INVALID_INPUT))).toBe(
+      'stations',
+    )
+  })
+
+  it('gives the name that the dataset already has', () => {
+    expect(takenTableName(mockApiError(409, "This dataset already has a table 'stations'", UNIQUE))).toBe('stations')
+  })
+
+  it('gives the name of a table scheduled for deletion', () => {
+    const detail =
+      "A table 'stations' of this dataset is scheduled for deletion; choose another name or release the dataset first"
+    expect(takenTableName(mockApiError(409, detail, UNIQUE))).toBe('stations')
+  })
+
+  it('gives null for another error', () => {
+    expect(takenTableName(mockApiError(409, 'This dataset already has a POSTGIS Data storage', UNIQUE))).toBeNull()
+    expect(takenTableName(mockApiError(400, "entityType 'Feature' is a term", INVALID_INPUT))).toBeNull()
+    expect(
+      takenTableName(
+        mockApiError(409, "This dataset already has a table 'stations'", 'urn:civitas:error:RESOURCE_IN_USE'),
+      ),
+    ).toBeNull()
+    expect(takenTableName(new Error('boom'))).toBeNull()
   })
 })

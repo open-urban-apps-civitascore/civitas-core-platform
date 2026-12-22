@@ -44,13 +44,17 @@ no_clean_arg=""
 # Optional infra services (default: start them). These are Kafka-decoupled from the modeling
 # path (frontend → APISIX → backend → Keycloak/Postgres/Kafka), so they
 # can be skipped when you only need to model DataStructures/Datasets/Pipelines and don't deploy.
-# Turned off by --no-frost/--no-geoserver/--no-nifi, or all at once (plus config-adapter) by --modeling.
+# Turned off by --no-frost/--no-geoserver/--no-nifi/--no-trino/--no-superset, or all at once (plus
+# config-adapter) by --modeling.
 START_FROST=true
 START_GEOSERVER=true
 START_NIFI=true
 # NGSI-LD stack (Scorpio broker and its PostGIS database); off with --no-ngsild.
 START_NGSILD=true
-# Model Forge Admin UI — the registry console (dev-environment/apps: model-forge-admin-ui on :8092,
+# Trino (SQL query layer) and Superset (dashboards) are independent stacks. Both start by default.
+START_TRINO=true
+START_SUPERSET=true
+# Model Forge Admin UI — the registry console (dev-environment/apps: model-forge-admin-ui on :8094,
 # pointed at portal-backend's model_forge schema). Part of the MODELING path (it inspects/edits what
 # modeling creates), so it stays ON under --modeling; turn it off with --no-admin-ui.
 START_ADMIN_UI=true
@@ -86,12 +90,15 @@ usage() {
     echo "  --no-geoserver                   Do not start GeoServer"
     echo "  --no-nifi                        Do not start Apache NiFi"
     echo "  --no-ngsild                      Do not start the NGSI-LD stack (Scorpio)"
+    echo "  --no-trino                       Do not start Trino"
+    echo "  --no-superset                    Do not start Superset"
     echo "  --no-config-adapter              Do not start the Config Adapter"
-    echo "  --no-admin-ui                    Do not start the Model Forge Admin UI (:8092)"
+    echo "  --no-admin-ui                    Do not start the Model Forge Admin UI (:8094)"
     echo "  --pgadmin                        Also start pgAdmin (optional DB console, :5050)"
-    echo "  --modeling                       Modeling-only: skip config-adapter, NiFi, FROST and"
-    echo "                                   GeoServer (the deployment side). They are Kafka-decoupled,"
-    echo "                                   so modeling DataStructures/Datasets/Pipelines still works."
+    echo "  --modeling                       Modeling-only: skip config-adapter, NiFi, FROST,"
+    echo "                                   GeoServer, Trino and Superset (the deployment side). They"
+    echo "                                   are Kafka-decoupled, so modeling DataStructures/Datasets/"
+    echo "                                   Pipelines still works."
     echo "  -h, --help                       Show this help message"
     echo
     echo "Examples:"
@@ -125,13 +132,15 @@ while [ $# -gt 0 ]; do
         --no-geoserver) START_GEOSERVER=false ;;
         --no-nifi)      START_NIFI=false ;;
         --no-ngsild)    START_NGSILD=false ;;
+        --no-trino)     START_TRINO=false ;;
+        --no-superset)  START_SUPERSET=false ;;
         --no-admin-ui)  START_ADMIN_UI=false ;;
         --pgadmin)      START_PGADMIN=true ;;
         --modeling)
             # Modeling-only: skip the deployment side. Only default the config-adapter to "none"
             # so an explicit --config-adapter=... still wins.
             [ -z "$config_adapter_arg" ] && config_adapter_arg="0"
-            START_FROST=false; START_GEOSERVER=false; START_NIFI=false; START_NGSILD=false ;;
+            START_FROST=false; START_GEOSERVER=false; START_NIFI=false; START_NGSILD=false; START_TRINO=false; START_SUPERSET=false ;;
         --backend=*)
             val="${1#*=}"
             case "$val" in
@@ -328,7 +337,7 @@ mvn_in_container() {
         -e "MAVEN_CONFIG=${CP}var/maven/.m2" \
         -e "MAVEN_OPTS=${MAVEN_CONTAINER_OPTS:--Xms256m -Xmx1280m -XX:MaxMetaspaceSize=384m}" \
         -w "${CP}project/$rel_path" \
-        maven:3.9-eclipse-temurin-25 \
+        maven:3.10.2-eclipse-temurin-25@sha256:fdb6138e3d3600784c9e5f540d34d89c5c7c6074f80f611abd2c6025d9b81ef7 \
         sh -c "
             chown -R $host_uid:$host_gid /var/maven/.m2 && \
             exec setpriv --reuid=$host_uid --regid=$host_gid --clear-groups \
@@ -536,14 +545,17 @@ skipped_infra=""
 [ "$START_FROST" = "true" ]     || skipped_infra="$skipped_infra FROST"
 [ "$START_GEOSERVER" = "true" ] || skipped_infra="$skipped_infra GeoServer"
 [ "$START_NIFI" = "true" ]      || skipped_infra="$skipped_infra NiFi"
+[ "$START_TRINO" = "true" ]     || skipped_infra="$skipped_infra Trino"
+[ "$START_SUPERSET" = "true" ]  || skipped_infra="$skipped_infra Superset"
 [ "$START_ADMIN_UI" = "true" ]  || skipped_infra="$skipped_infra Admin-UI"
 [ -n "$skipped_infra" ] && echo "  Skipped infra:  $skipped_infra"
-[ "$START_ADMIN_UI" = "true" ]  && echo "  Model Forge Admin UI: http://localhost:8092"
+[ "$START_ADMIN_UI" = "true" ]  && echo "  Model Forge Admin UI: http://localhost:8094"
 [ "$START_PGADMIN" = "true" ]   && echo "  pgAdmin:              http://localhost:5050 (admin@civitas.com / admin)"
 echo "------------------------------------------------------"
 echo
 
 DEV_VERSION="1.0.0-dev"
+BACKEND_MODULE_VERSIONS=("-Dconfig-adapter.version=$DEV_VERSION" "-Dportal-model.version=$DEV_VERSION" "-Dmodel-forge.version=$DEV_VERSION")
 
 # ---- Phase 3: Infrastructure Startup --------------------------------
 
@@ -555,16 +567,19 @@ docker network create civitas-network 2>/dev/null && \
 echo
 echo "Starting infrastructure services..."
 echo "  - Kafka (KRaft) + Kafka UI"
-echo "  - Shared PostgreSQL/PostGIS + Flyway migrations"
+echo "  - Shared PostgreSQL/PostGIS (all service databases) + Flyway migrations"
 echo "  - Keycloak"
 echo "  - APISIX + etcd"
 echo "  - OPA + AuthZ Repository"
 echo "  - FROST Server"
 echo "  - Apache NiFi"
+echo "  - Trino"
+echo "  - Superset"
 echo
 
-# Load service DB settings before starting the shared PostGIS server.
-for env_dir in frost geoserver; do
+# The shared PostGIS server provisions the databases and roles used by these stacks.
+# Seed the example env files before starting it so custom passwords stay consistent.
+for env_dir in frost geoserver trino superset; do
     if [ ! -f "$SCRIPT_DIR/$env_dir/.env" ] && [ -f "$SCRIPT_DIR/$env_dir/.env.example" ]; then
         cp "$SCRIPT_DIR/$env_dir/.env.example" "$SCRIPT_DIR/$env_dir/.env"
         echo "  Created $env_dir/.env from .env.example"
@@ -581,6 +596,8 @@ cd "$SCRIPT_DIR/postgres"
 $DOCKER_COMPOSE \
     --env-file "$SCRIPT_DIR/frost/.env" \
     --env-file "$SCRIPT_DIR/geoserver/.env" \
+    --env-file "$SCRIPT_DIR/superset/.env" \
+    --env-file "$SCRIPT_DIR/trino/.env" \
     up -d --remove-orphans
 echo "  PostgreSQL started"
 
@@ -659,8 +676,59 @@ if [ "$FLOWABLE_DB_READY" = false ]; then
     exit 1
 fi
 
+# Trino reads PostGIS with postgis_trino_reader, not with GeoServer's account. The init script
+# creates the role only on a fresh volume; it is idempotent, so run it at each start. This covers
+# volumes from before the role and a changed POSTGIS_TRINO_READER_PASSWORD.
+echo "  Ensuring the Trino reader role for PostGIS exists..."
+if docker exec postgis-dev-env sh /docker-entrypoint-initdb.d/03-create-postgis-trino-reader.sh >/dev/null; then
+    echo "  Trino reader role for PostGIS ready"
+else
+    echo "  WARNING: Could not set up postgis_trino_reader; Trino will not read PostGIS data."
+fi
+
+# The init script creates all service databases after the server becomes reachable.
+# Wait for the last one so later services never race database provisioning.
+echo "  Waiting for shared service databases..."
+for database_name in keycloak sensorthings geoserver superset model_forge_admin nifi_demo; do
+    DATABASE_READY=false
+    for i in $(seq 1 30); do
+        if docker exec postgis-dev-env psql -U admin -d portal_backend -tAc \
+            "SELECT 1 FROM pg_database WHERE datname='$database_name'" 2>/dev/null | grep -q 1; then
+            DATABASE_READY=true
+            break
+        fi
+        sleep 1
+    done
+    if [ "$DATABASE_READY" = false ]; then
+        echo "  ERROR: Shared database '$database_name' was not created."
+        echo "         Check: cd dev-environment/postgres && docker compose logs postgis-dev-env"
+        exit 1
+    fi
+done
+
+# The migrations include Java classes, so Flyway compiles portal-backend. Install the modules it
+# compiles against from this checkout first; without them Maven takes stale SNAPSHOTs from the cache.
+echo "Building Java artifacts (containerized Maven)..."
+if ! mvn_build "$SCRIPT_DIR/../portal-model" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -q; then
+    echo "ERROR: Portal Model build failed"
+    exit 1
+fi
+echo "  Portal Model built"
+if ! mvn_build "$SCRIPT_DIR/../config-adapter" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Pdist -q; then
+    echo "ERROR: Config Adapter build failed"
+    exit 1
+fi
+echo "  Config Adapter built"
+# Also the source of the Admin UI fat JAR: the reactor build packages core-model-forge-admin-ui.
+if ! mvn_build "$SCRIPT_DIR/../model-forge" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Dspotless.check.skip=true -Dspotbugs.skip=true -q; then
+    echo "ERROR: Model Forge build failed"
+    exit 1
+fi
+echo "  Model Forge built"
+
 echo "  Running database migrations..."
 if mvn_in_container "$SCRIPT_DIR/../portal-backend" \
+    "${BACKEND_MODULE_VERSIONS[@]}" \
     -Dflyway.url=jdbc:postgresql://postgis-dev-env:5432/portal_backend \
     -Dflyway.user=admin \
     -Dflyway.password=admin \
@@ -692,10 +760,6 @@ fi
 # Build AuthZ Repository JAR (required by its Dockerfile)
 # Uses containerized Maven (JDK 25) so the host doesn't need Java 25 installed.
 echo "Building AuthZ Repository..."
-if ! mvn_build "$SCRIPT_DIR/../portal-model" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -q; then
-    echo "ERROR: Portal Model build failed"
-    exit 1
-fi
 if ! mvn_build "$SCRIPT_DIR/../authz/repository" $MVN_CLEAN package -DskipTests -DskipITs -Dportal-model.version=$DEV_VERSION -q; then
     echo "ERROR: AuthZ Repository build failed"
     exit 1
@@ -810,6 +874,41 @@ else
     echo "  Skipping Apache NiFi (--no-nifi/--modeling)"
 fi
 
+# Trino and Superset were one Compose project (trino-superset) before. Remove its containers once,
+# so the two new projects can use the same container names.
+old_dashboard_containers=$(docker ps -aq --filter label=com.docker.compose.project=trino-superset)
+if [ -n "$old_dashboard_containers" ]; then
+    docker rm -f $old_dashboard_containers >/dev/null
+    echo "  Removed the containers of the old trino-superset stack"
+fi
+
+# Trino and Superset are independent: each starts on its own and does not wait for the other.
+# Superset shows dashboard data only while Trino runs.
+if [ "$START_TRINO" = "true" ]; then
+    cd "$SCRIPT_DIR/trino"
+    if $DOCKER_COMPOSE up -d --no-build trino; then
+        echo "  Trino started"
+    else
+        echo "  WARNING: Trino failed to start"
+        echo "           SQL access and dashboard data will not work."
+    fi
+else
+    echo "  Skipping Trino (--no-trino/--modeling)"
+fi
+
+if [ "$START_SUPERSET" = "true" ]; then
+    cd "$SCRIPT_DIR/superset"
+    # Use the CIVITAS Superset image pinned in this Compose file.
+    if $DOCKER_COMPOSE up -d --no-build superset; then
+        echo "  Superset started"
+    else
+        echo "  WARNING: Superset failed to start"
+        echo "           Dashboards will not work."
+    fi
+else
+    echo "  Skipping Superset (--no-superset/--modeling)"
+fi
+
 cd "$SCRIPT_DIR"
 
 echo
@@ -861,7 +960,10 @@ wait_for_service "AuthZ Repository" "http://localhost:8091/actuator/health" 120
 
 # macOS: disable Keycloak https requirement on master realm on macos
 if [ "$OS_TYPE" = "Darwin" ]; then
-    docker exec -it civitas-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin
+    # The container-local kcadm cache can be left incomplete when an earlier
+    # non-interactive startup was interrupted. Recreate it for this short-lived CLI call.
+    docker exec civitas-keycloak rm -f /opt/keycloak/.keycloak/kcadm.config
+    docker exec civitas-keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin
     docker exec civitas-keycloak /opt/keycloak/bin/kcadm.sh update realms/master -s sslRequired=NONE
 fi
 
@@ -879,24 +981,47 @@ docker rm -f civitas-connection-tester 2>/dev/null || true
 docker rm -f civitas-portal-backend 2>/dev/null || true
 docker rm -f civitas-portal-frontend 2>/dev/null || true
 docker rm -f civitas-service-gateway 2>/dev/null || true
+docker rm -f civitas-model-forge-admin-ui 2>/dev/null || true
 sleep 1
 
-# Now kill any remaining non-Docker processes on these ports (8087 = connection tester health
-# port in cmd mode; 8092 = Model Forge Admin UI, which local-demo.md/vertical-slice.sh also run
-# by hand outside Docker)
-for port in 8087 8088 8089 3000 8092; do
-    if [ "$OS_TYPE" = "Darwin" ]; then
-        pid=$(lsof -ti :"$port" 2>/dev/null | head -1)
+# PIDs of the processes that listen on a TCP port. Processes with only a client connection to the
+# port are not in the list.
+listening_pids() {
+    if command -v lsof >/dev/null 2>&1; then
+        lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null
+    elif command -v ss >/dev/null 2>&1; then
+        ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2
     else
-        pid=$(fuser "$port/tcp" 2>/dev/null | awk '{print $1}')
+        echo "  WARNING: lsof and ss are missing; cannot check port $1 for leftover processes" >&2
     fi
-    if [ -n "$pid" ]; then
-        echo "  Killing leftover process on port $port (PID $pid)"
-        kill "$pid" 2>/dev/null
-        sleep 1
-        # Force-kill if still alive
-        kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+}
+
+# Kill remaining non-Docker processes on application ports. 8092 belongs to Superset.
+# Kill only Java and Node processes (the processes this script starts). Other processes, for
+# example the port forwarder of a Docker engine, stay alive: killing them stops the engine.
+for port in 8087 8088 8089 3000 8094; do
+    if docker ps --filter "publish=$port" --format '{{.ID}}' 2>/dev/null | grep -q .; then
+        echo "  Port $port is published by a Docker container; leaving it alone"
+        continue
     fi
+    for pid in $(listening_pids "$port" | sort -u); do
+        # The program is the first word of the command line (Node can rename its main thread,
+        # so the comm name is not enough). "next dev" sets its title to "next-server (vX)".
+        name=$(ps -p "$pid" -o args= 2>/dev/null || true)
+        name=${name%% *}
+        case "${name##*/}" in
+            java|node|next-server)
+                echo "  Killing leftover process on port $port (PID $pid, ${name##*/})"
+                kill "$pid" 2>/dev/null
+                sleep 1
+                # Force-kill if still alive
+                kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+                ;;
+            *)
+                echo "  WARNING: Port $port is in use by PID $pid (${name:-unknown}); not killed. Stop it yourself if the start fails."
+                ;;
+        esac
+    done
 done
 echo
 
@@ -906,34 +1031,6 @@ echo
 # start containers via docker compose. No local Java 25 required.
 if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$START_ADMIN_UI" = "true" ] || [ "$START_PGADMIN" = "true" ]; then
     echo "Building Java artifacts for Docker images (containerized Maven)..."
-
-    # portal-model is a dependency for both services
-    if ! mvn_build "$SCRIPT_DIR/../portal-model" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -q; then
-        echo "ERROR: Portal Model build failed"
-        exit 1
-    fi
-    echo "  Portal Model built"
-
-    # Config Adapter JAR (needed by config-adapter Dockerfile)
-    if [ "$config_adapter_option" = "1" ]; then
-        if ! mvn_build "$SCRIPT_DIR/../config-adapter" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Pdist -q; then
-            echo "ERROR: Config Adapter build failed"
-            exit 1
-        fi
-        echo "  Config Adapter JAR built"
-    fi
-
-    # Model Forge is the source of the Admin UI fat JAR (the reactor build packages
-    # core-model-forge-admin-ui too) and of the core-model-forge-* artifacts portal-backend
-    # compiles against, so build it into the container Maven cache before the image build.
-    # Only the Java jars are needed.
-    if [ "$backend_option" = "1" ] || [ "$START_ADMIN_UI" = "true" ]; then
-        if ! mvn_build "$SCRIPT_DIR/../model-forge" $MVN_CLEAN install -DskipTests -DskipITs -Drevision=$DEV_VERSION -Dspotless.check.skip=true -Dspotbugs.skip=true -q; then
-            echo "ERROR: Model Forge build failed"
-            exit 1
-        fi
-        echo "  Model Forge built"
-    fi
 
     # The Admin UI image copies the fat JAR straight out of target/, and both ways that can go
     # wrong surface as a confusing COPY error: no JAR at all (--skip-build never runs the build
@@ -957,7 +1054,7 @@ if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$STAR
 
     # Portal Backend JAR (needed by portal-backend Dockerfile)
     if [ "$backend_option" = "1" ]; then
-        if ! mvn_build "$SCRIPT_DIR/../portal-backend" $MVN_CLEAN package -DskipTests -DskipITs -Dconfig-adapter.version=$DEV_VERSION -Dportal-model.version=$DEV_VERSION -Dmodel-forge.version=$DEV_VERSION -q; then
+        if ! mvn_build "$SCRIPT_DIR/../portal-backend" $MVN_CLEAN package -DskipTests -DskipITs "${BACKEND_MODULE_VERSIONS[@]}" -q; then
             echo "ERROR: Portal Backend build failed"
             exit 1
         fi
@@ -985,7 +1082,31 @@ if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$STAR
         COMPOSE_SERVICES="$COMPOSE_SERVICES pgadmin"
     fi
 
-    $DOCKER_COMPOSE --env-file "$SCRIPT_DIR/geoserver/.env" up -d $COMPOSE_BUILD $COMPOSE_SERVICES
+    # Portal Backend initialization publishes user/group sync events and waits for their
+    # Config Adapter results. Start the adapter first so a cold start cannot time out those
+    # requests while Flowable and its Kafka consumers are still initializing.
+    if [ "$config_adapter_option" = "1" ] && [ "$backend_option" = "1" ]; then
+        echo "Starting Config Adapter before Portal Backend..."
+        $DOCKER_COMPOSE --env-file "$SCRIPT_DIR/trino/.env" --env-file "$SCRIPT_DIR/superset/.env" --env-file "$SCRIPT_DIR/geoserver/.env" up -d $COMPOSE_BUILD config-adapter
+
+        CONFIG_ADAPTER_READY=false
+        for i in $(seq 1 90); do
+            adapter_health=$(docker inspect civitas-config-adapter --format '{{.State.Health.Status}}' 2>/dev/null || true)
+            if [ "$adapter_health" = "healthy" ]; then
+                CONFIG_ADAPTER_READY=true
+                break
+            fi
+            sleep 2
+        done
+        if [ "$CONFIG_ADAPTER_READY" = false ]; then
+            echo "ERROR: Config Adapter did not become healthy before Portal Backend startup."
+            echo "       Check: docker compose -f apps/docker-compose.yml logs config-adapter"
+            exit 1
+        fi
+        echo "  Config Adapter is ready for Portal Backend initialization"
+    fi
+
+    $DOCKER_COMPOSE --env-file "$SCRIPT_DIR/trino/.env" --env-file "$SCRIPT_DIR/superset/.env" --env-file "$SCRIPT_DIR/geoserver/.env" up -d $COMPOSE_BUILD $COMPOSE_SERVICES
     echo "  Application containers started: $COMPOSE_SERVICES"
     echo
 fi
@@ -1119,7 +1240,7 @@ export GEOSERVER_ADMIN_USER=admin
 export GEOSERVER_ADMIN_PASSWORD=geoserver
 # GeoServer datastore connection: the adapter only relays these to GeoServer via REST; the
 # GeoServer CONTAINER opens the actual DB connection over the docker network, so this must be
-# the container name + internal port (NOT localhost / the host-published 5432, which from inside
+# the container name + internal port (NOT localhost / the host-published port, which from inside
 # the GeoServer container would point at GeoServer itself). Var name is GEOSERVER_POSTGIS_DATABASE
 # (dots->underscores of geoserver.postgis.database), matching apps/docker-compose.yml.
 export GEOSERVER_POSTGIS_HOST=postgis-dev-env
@@ -1292,7 +1413,7 @@ if [ "$START_ADMIN_UI" = "true" ]; then
     echo "Waiting for Model Forge Admin UI to be healthy..."
     ADMIN_UI_READY=false
     for i in $(seq 1 60); do
-        if curl -s -f "http://localhost:8092/" >/dev/null 2>&1; then
+        if curl -s -f "http://localhost:8094/" >/dev/null 2>&1; then
             echo "  Model Forge Admin UI is ready"
             ADMIN_UI_READY=true
             break
@@ -1486,7 +1607,7 @@ echo "  FROST Server:     http://localhost:8085/FROST-Server/v1.1 (HTTP)"
 echo "  FROST MQTT:       mqtt://localhost:1883"
 echo "  GeoServer Admin:  http://localhost:8082/geoserver/web (admin / geoserver)"
 echo "  GeoServer OWS:    http://localhost:9080/geoserver/{workspace}/ows (via APISIX)"
-echo "  GeoServer PostGIS: localhost:5432  db=geoserver  user=geoserver  (see geoserver/.env)"
+echo "  Shared PostGIS:    localhost:5432  (GeoServer DB: geoserver / geoserver)"
 echo "  APISIX Gateway:   http://localhost:9080"
 echo "  APISIX Admin API: http://localhost:9180"
 echo "  Apache NiFi:      https://localhost:8443/nifi (login via Keycloak / OIDC)"

@@ -142,6 +142,7 @@ Rules (tenant-wide = TENANT or unscoped assignment; it also satisfies every pool
 | `POST /v1/datasets` | `DATASET_CREATE` on the body's `datapoolId`; tenant-wide when it is null or absent |
 | `POST /v1/datasets/{id}/move` `{"datapoolId": B}` | `DATASET_UPDATE` on the dataset (route permission), plus `DATASET_RELEASE` if it is AVAILABLE; `DATAPOOL_UPDATE` on the stored pool A unless the dataset has none; `DATASET_CREATE` on B, tenant-wide when B is null. |
 | `POST`/`PUT`/`PATCH /v1/datasources[/{id}]`, `PATCH …/released/meta` | `DATAPOOL_READ` on every pool in `datapoolScope.datapoolIds`, no condition when the list is absent or null; and `DATASTRUCTURE_READ` on the data structure of `dataStructureVersionId`, unless it is null, absent or the version the data source already has; and `DATASTRUCTURE_READ` on the data structure of every `connector.apiCalls[].dataStructureVersionId`, also an unchanged one, no condition when `apiCalls` is absent |
+| `POST /v1/datastructures/{id}/versions/{id}/duplicate-as-datastructure` | `DATASTRUCTURE_READ` on the source data structure (route permission); `DATASTRUCTURE_CREATE` tenant-wide. The rule reads no request fact, so a missing or unusable header does not deny it. |
 
 A dataset's pool is set on create and changed only by a move; the edit routes accept only the current pool. A move counts as "delete here, create there": leaving a pool needs the right to manage it, arriving needs the same right as a create there.
 
@@ -251,9 +252,21 @@ curl -X POST http://localhost:8181/v1/data/civitas/authz/decision \
 - **Fail-secure defaults**: Unknown backends/endpoints/paths → deny
 - **No filesystem access**: `data.backends[key]` is in-memory lookup, not file read
 - **Locked OPA API**: OPA runs with `--authorization=basic`, and `policy/system_authz.rego` allows
-  only `POST /v1/data/civitas/authz/decision` (no query parameters) and `GET /health`. Every other
+  only `POST` on the documents in `decision_paths` (the gateway decisions, the Trino decisions
+  `civitas/trino/allow` and `civitas/trino/row_filters/result`, the Superset rules of
+  `civitas/superset`; no query parameters) and `GET /health`. Every other
   request, including any write to policies or data, gets 401. A new decision document needs an
   entry in `decision_paths`, or its caller gets 401
+- **Trino bypass of the config adapter**: `policy/trino.rego` gives the Superset service account
+  of the config adapter (OPA config key `trino_local_admin_user`, default
+  `civitas-config-adapter`) the metadata of all Dataset schemas in the catalogs `geodata` and
+  `sensordata`, also before a reader has a right. It needs this to register the Superset datasets
+  of a new Dataset. The bypass has no access to other catalogs (for example `system`) or other
+  schemas (for example `public`). It may run a `SELECT` on a Dataset table, because Superset runs
+  the SQL of a virtual (FROST) dataset to find its columns, but the row filter `false` gives it no
+  rows. The name must be the same as `superset.service.username` of the config adapter. To disable
+  the bypass, set `"trino_local_admin_user": ""` in the OPA config (`data.config`); the config
+  adapter then cannot register Superset datasets before a reader right exists
 
 ## Key Files Reference
 
@@ -262,7 +275,7 @@ curl -X POST http://localhost:8181/v1/data/civitas/authz/decision \
 | `policy/main.rego` | Entry point, produces `{allowed: bool, reason: string}` |
 | `policy/permission_eval.rego` | Checks if user has required permission(s) — supports AND-permission sets |
 | `policy/request_facts.rego` | Decodes `x-civitas-request-facts`; fails secure on anything but status ok |
-| `policy/facts_rules.rego` | Rules on request facts: dataset create and move, data source pool scope |
+| `policy/facts_rules.rego` | Rules that narrow a route's permission: dataset create and move, data source pool scope and data structures, data structure copy into a new data structure |
 | `policy/resource_mapping.rego` | Identifies backend, dispatches to provider |
 | `lib/authz_repository.rego` | `lookup(base_url, id)` against the AuthZ Repository, used by the dataset and data structure fetchers |
 | `lib/genericrestmapper.rego` | Path validation, `/version/resource/{id}` matching |

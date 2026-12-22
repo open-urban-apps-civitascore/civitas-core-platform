@@ -16,16 +16,24 @@ import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.modelregistry.PayloadKind;
+import de.civitascore.portal.repository.AssignmentRepository;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSetRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.security.AllowedScopes;
 import de.civitascore.portal.security.dto.PrincipalUserDetails;
+import de.civitascore.portal.service.DashboardModelStore;
+import de.civitascore.portal.service.DataSetStaticNames;
+import de.civitascore.portal.service.DataSinkDefinitions;
 import de.civitascore.portal.service.NgsiLdContextService;
+import de.civitascore.portal.service.initializer.DataSetStaticNameBackfill;
 import de.civitascore.portal.service.validation.PipelineClosureValidator;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +66,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private ModelRegistryGateway modelRegistryGateway;
   @Autowired private DataSetRepository dataSetRepository;
   @Autowired private DataSinkRepository dataSinkRepository;
+  @Autowired private DashboardRepository dashboardRepository;
+  @Autowired private AssignmentRepository assignmentRepository;
   @Autowired private ObjectMapper objectMapper;
   @Autowired private SagaProperties sagaProperties;
   @Autowired private PipelineClosureValidationProperties closureProperties;
@@ -65,6 +75,7 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
   @Autowired private PipelineClosureValidator pipelineClosureValidator;
   @Autowired private AllowedScopes allowedScopes;
   @Autowired private NgsiLdContextService ngsiLdContextService;
+  @Autowired private DataSinkDefinitions dataSinkDefinitions;
 
   @AfterEach
   void cleanup() {
@@ -99,9 +110,14 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             objectMapper,
             sagaProperties,
             dataSinkRepository,
+            dashboardRepository,
+            assignmentRepository,
             modelRegistryGateway,
+            new DashboardModelStore(modelRegistryGateway, dashboardRepository),
             closureProperties,
-            ngsiLdContextService);
+            ngsiLdContextService,
+            new DataSetStaticNames(dataSetRepository, modelRegistryGateway),
+            dataSinkDefinitions);
     transactionTemplate.executeWithoutResult(status ->
         publisher.publishCreateRequested(dataSetRepository.findById(dataSetId).orElseThrow()));
     return objectMapper.readTree(trigger.getValue());
@@ -145,10 +161,19 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     return refs;
   }
 
+  private static boolean hasArtifactOf(JsonNode artifacts, String ref) {
+    String logical = ref.substring(0, ref.lastIndexOf(':'));
+    for (String key : artifacts.propertyNames()) {
+      if (key.startsWith(logical + ":")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @Test
-  @DisplayName(
-      "an NGSI_LD sink of an AVAILABLE version carries the @context that the builder returns (C13)")
-  void ngsiLdSink_ofAvailableVersion_carriesTheBuiltContext() {
+  @DisplayName("an entity type of an NGSI_LD storage carries the @context that the builder returns")
+  void ngsiLdEntityType_ofAvailableVersion_carriesTheBuiltContext() {
     DataStructureVersion version =
         portalData.attachModel(
             portalData.dataStructureVersion(
@@ -157,9 +182,29 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             portalData.dataStructureVersionModel("WeatherObserved"));
     DataSet dataSet = portalData.dataSet();
     Pipeline pipeline = portalData.pipeline(dataSet);
-    portalData.attachSinkConfiguration(
-        portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.NGSI_LD)),
-        Map.of("element", version.getModelUrn(), "entityType", "WeatherObserved"));
+    DataSink storage =
+        portalData.attachSinkConfiguration(
+            portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.NGSI_LD)),
+            Map.of());
+    DataSinkEntityType weather =
+        portalData.entityType(storage, "WeatherObserved", version.getModelUrn());
+    portalData.attachPipelineDefinition(
+        pipeline,
+        Map.of(
+            "nodes",
+            List.of(
+                Map.of(
+                    "id",
+                    "sink",
+                    "kind",
+                    "sink",
+                    "sinkRef",
+                    storage.getConfigurationLogicalUrn() + ":latest",
+                    "entityTypeId",
+                    weather.getId().toString())),
+            "edges",
+            List.of()),
+        null);
     String contextId = version.getModelUrn() + ":WeatherObserved";
 
     JsonNode sink = publishCreate(dataSet.getId()).get("datasinks").get(0);
@@ -194,9 +239,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
                 "element", reading.getModelUrn()));
     Pipeline pipeline = portalData.pipeline(dataSet, b -> b.dataSources(Set.of(dataSource)));
     DataSink sink =
-        portalData.attachSinkConfiguration(
-            portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS)),
-            Map.of("tableName", "observations", "element", observation.getModelUrn()));
+        portalData.dataSink(dataSet, pipeline, s -> s.setDataSinkType(DataSinkType.POSTGIS));
+    DataSinkTable observations = portalData.table(sink, "observations", observation.getModelUrn());
     String mapping =
         modelRegistryGateway
             .storePayload(
@@ -218,7 +262,15 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
             List.of(
                 node("src", "source", "sourceRef", pinnedSource),
                 node("map", "mapping", "mappingRef", mapping),
-                node("sink", "sink", "sinkRef", sink.getConfigurationUrn())),
+                Map.of(
+                    "id",
+                    "sink",
+                    "kind",
+                    "sink",
+                    "sinkRef",
+                    sink.getConfigurationLogicalUrn() + ":latest",
+                    "tableId",
+                    observations.getId().toString())),
             "edges",
             List.of(edge("e1", "src", "map"), edge("e2", "map", "sink"))),
         null);
@@ -239,7 +291,8 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(currentSource)
         .as("a later configuration overwrites the one version")
         .isEqualTo(pinnedSource);
-    assertThat(nodeRefs(entry)).hasSize(3).allMatch(artifacts::has);
+    // A sink node names its storage by ':latest'; the adapter finds it through the same artifact.
+    assertThat(nodeRefs(entry)).hasSize(3).allMatch(ref -> hasArtifactOf(artifacts, ref));
     assertThat(entry.get("dataSourceIds").get(0).asString()).isEqualTo(currentSource);
     assertThat(artifacts.has(currentSource)).isTrue();
     for (JsonNode artifact : artifacts) {
@@ -303,5 +356,49 @@ class DataSetSagaPublisherIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(currentSource).isEqualTo(firstSource);
     assertThat(List.copyOf(artifacts.propertyNames()))
         .containsExactlyInAnyOrder(currentSource, released.getModelUrn());
+  }
+
+  @Test
+  @DisplayName("the static name is stored with the first trigger and survives a rename")
+  void publishCreateRequested_datasetRenamed_keepsTheStaticName() {
+    DataSet dataSet = portalData.dataSet(b -> b.name("Temperature Readings"));
+    String expected =
+        de.civitascore.portal.model.dataset.DatasetSchemaNames.fromDataset(
+            "Temperature Readings", dataSet.getId());
+
+    assertThat(publishCreate(dataSet.getId()).path("staticName").asText()).isEqualTo(expected);
+    assertThat(dataSetRepository.findStaticName(dataSet.getId())).contains(expected);
+    assertThat(manifestStaticName(dataSet)).isEqualTo(expected);
+
+    transactionTemplate.executeWithoutResult(status -> {
+      DataSet stored = dataSetRepository.findById(dataSet.getId()).orElseThrow();
+      stored.setName("Renamed Readings");
+      dataSetRepository.save(stored);
+    });
+
+    assertThat(publishCreate(dataSet.getId()).path("staticName").asText()).isEqualTo(expected);
+  }
+
+  @Test
+  @DisplayName("the start of the backend gives a dataset without a static name its name")
+  void run_datasetWithoutStaticName_assignsTheName() {
+    DataSet dataSet = portalData.dataSet(b -> b.name("Old Readings"));
+    String expected =
+        de.civitascore.portal.model.dataset.DatasetSchemaNames.fromDataset(
+            "Old Readings", dataSet.getId());
+    assertThat(dataSetRepository.findStaticName(dataSet.getId())).isEmpty();
+
+    new DataSetStaticNameBackfill(
+            dataSetRepository, new DataSetStaticNames(dataSetRepository, modelRegistryGateway))
+        .run(null);
+
+    assertThat(dataSetRepository.findStaticName(dataSet.getId())).contains(expected);
+    assertThat(manifestStaticName(dataSet)).isEqualTo(expected);
+  }
+
+  private Object manifestStaticName(DataSet dataSet) {
+    String manifest =
+        dataSetRepository.findById(dataSet.getId()).orElseThrow().getManifestLogicalUrn();
+    return modelRegistryGateway.fetchPayload(manifest).orElseThrow().content().get("staticName");
   }
 }

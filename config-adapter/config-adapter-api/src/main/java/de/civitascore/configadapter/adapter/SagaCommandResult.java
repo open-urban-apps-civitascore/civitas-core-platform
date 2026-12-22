@@ -48,6 +48,23 @@ public record SagaCommandResult(
         "STEP_COMPLETED", sagaId, stepId, resultData, compensationData, null);
   }
 
+  /** Result-data marker for a transient failure worth retrying (see {@link #retryable()}). */
+  public static final String RETRYABLE_KEY = "retryable";
+
+  /**
+   * A failure caused by a transient condition (5xx, rate limit, expired session, network error).
+   * The orchestrator may retry the step; any other failure is final.
+   */
+  public static SagaCommandResult retryableFailure(String sagaId, String stepId, String error) {
+    return new SagaCommandResult(
+        "STEP_FAILED", sagaId, stepId, Map.of(RETRYABLE_KEY, true), Map.of(), error);
+  }
+
+  /** Whether this failure was marked as transient by the handler. */
+  public boolean retryable() {
+    return resultData != null && Boolean.TRUE.equals(resultData.get(RETRYABLE_KEY));
+  }
+
   public static SagaCommandResult failure(String sagaId, String stepId, String error) {
     return new SagaCommandResult("STEP_FAILED", sagaId, stepId, Map.of(), Map.of(), error);
   }

@@ -9,7 +9,6 @@ import de.civitascore.portal.problem.Problems;
 import de.civitascore.portal.repository.specification.PipelineSpec;
 import de.civitascore.portal.service.PipelineService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -29,7 +28,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
@@ -85,26 +83,19 @@ public class PipelineController {
   @PutMapping("/{pipelineId}")
   @Operation(
       summary = "Replace a pipeline",
-      description =
-          "A DataSink that loses its last Pipeline through this update is removed with its Layers,"
-              + " and with the APIs it is the last backing DataSink of.")
+      description = "A Data storage left out of dataSinkIds stays with the Dataset.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.DATASET_NOT_EDITABLE,
     ProblemType.SAGA_IN_FLIGHT,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
     ProblemType.DATASOURCE_SCOPE_VIOLATION,
-    ProblemType.REMOVAL_NOT_CONFIRMED,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public PipelineOutputDTO updatePipeline(
       @PathVariable UUID dataSetId,
       @PathVariable UUID pipelineId,
-      @Valid @RequestBody PipelineInputDTO input,
-      @Parameter(description = DataSinkController.CONFIRM_DATA_LOSS_DESCRIPTION)
-          @RequestParam(defaultValue = "false")
-          boolean confirmDataLoss) {
-    input.setConfirmDataLoss(confirmDataLoss);
+      @Valid @RequestBody PipelineInputDTO input) {
     return pipelineAssembler.toOutput(pipelineService.update(dataSetId, pipelineId, input));
   }
 
@@ -113,28 +104,20 @@ public class PipelineController {
       summary = "Partially update a pipeline",
       description =
           JsonMergePatch.OPERATION_DESCRIPTION
-              + " A DataSink that loses its last Pipeline through this update is removed with its"
-              + " Layers, and with the APIs it is the last backing DataSink of.")
+              + " A Data storage left out of dataSinkIds stays with the Dataset.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.DATASET_NOT_EDITABLE,
     ProblemType.SAGA_IN_FLIGHT,
     ProblemType.UNIQUE_CONSTRAINT_VIOLATION,
     ProblemType.DATASOURCE_SCOPE_VIOLATION,
-    ProblemType.REMOVAL_NOT_CONFIRMED,
     ProblemType.REGISTRY_UNAVAILABLE
   })
   public PipelineOutputDTO patchPipeline(
-      @PathVariable UUID dataSetId,
-      @PathVariable UUID pipelineId,
-      @RequestBody JsonNode updates,
-      @Parameter(description = DataSinkController.CONFIRM_DATA_LOSS_DESCRIPTION)
-          @RequestParam(defaultValue = "false")
-          boolean confirmDataLoss) {
+      @PathVariable UUID dataSetId, @PathVariable UUID pipelineId, @RequestBody JsonNode updates) {
     PipelineInputDTO current =
         pipelineAssembler.toInput(pipelineService.findOwned(dataSetId, pipelineId));
     PipelineInputDTO patched = jsonMergePatch.apply(current, updates, pipelineId);
-    patched.setConfirmDataLoss(confirmDataLoss);
     return pipelineAssembler.toOutput(pipelineService.update(dataSetId, pipelineId, patched));
   }
 
@@ -142,22 +125,14 @@ public class PipelineController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   @Operation(
       summary = "Delete a pipeline",
-      description =
-          "A DataSink whose last Pipeline this is is removed with its Layers, and with the APIs it"
-              + " is the last backing DataSink of.")
+      description = "Its Data storages stay with the Dataset.")
   @Problems({
     ProblemType.NOT_FOUND,
     ProblemType.DATASET_NOT_EDITABLE,
     ProblemType.SAGA_IN_FLIGHT,
-    ProblemType.REMOVAL_NOT_CONFIRMED,
     ProblemType.REGISTRY_UNAVAILABLE
   })
-  public void deletePipeline(
-      @PathVariable UUID dataSetId,
-      @PathVariable UUID pipelineId,
-      @Parameter(description = DataSinkController.CONFIRM_DATA_LOSS_DESCRIPTION)
-          @RequestParam(defaultValue = "false")
-          boolean confirmDataLoss) {
-    pipelineService.delete(dataSetId, pipelineId, confirmDataLoss);
+  public void deletePipeline(@PathVariable UUID dataSetId, @PathVariable UUID pipelineId) {
+    pipelineService.delete(dataSetId, pipelineId);
   }
 }

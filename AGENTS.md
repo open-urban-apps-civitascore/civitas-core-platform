@@ -22,11 +22,14 @@ together, and only in versions that work together. Thus, interfaces between our
 components do not need backward compatibility. Change component versions only
 at release.
 
-## Sprint Priorities (23.10.–12.11.2026)
+## Sprint Priorities (04.12.–24.12.2026)
 Sprint goal:
-- Deliver second half of the NGSI Integration including reading and writing with the API, serving context and managing subscriptions
-- allow referencing Data structures and importing Smart Data Models as Data structures
-- Enable other HTTP methods and multiple API call for the HTTP/REST connector
+- Release a patch version with updated components to fix vulnerabilities
+- Enable reusing Data storages on Dataset level
+- Allow referencing Data structures and importing Smart Data Models as Data structures
+
+Remark:
+This is the second-to-last sprint before the project continues to be developed exclusively through external open-source contributions. Please keep this in mind when making process and design decisions.
 
 **Everything else can generally wait.** Don't start work outside the sprint
 goal, don't refactor beyond the task, don't tidy up on the side. When in doubt,
@@ -73,7 +76,7 @@ propose rather than start.
 | UI texts, user documentation, issues, release notes | [Terminology & Conventions](./shared-context/guidelines/terminology-and-naming.md) |
 | Merge requests, code review, code comments, dependencies, AI tools and agent configuration | [AI Usage Policy](./shared-context/guidelines/ai-usage-policy-purpose-and-responsibility.md) · [Collaboration](./shared-context/guidelines/ai-usage-policy-collaboration.md) · [Quality & Review](./shared-context/guidelines/ai-usage-policy-quality-and-review.md) · [Security Guardrails](./shared-context/guidelines/ai-usage-policy-security-and-exceptions.md) |
 | Container images | [Secure Container Image Guidelines](./shared-context/guidelines/container-image-guidelines.md) |
-| Deployment, Helm, cluster | [Deployment Requirements](./shared-context/guidelines/deployment-requirements.md) |
+| Deployment, Helm, cluster | [Deployment Requirements](./shared-context/guidelines/deployment-requirements.md) · [Deployment Principles](./shared-context/guidelines/deployment-principles.md) |
 | Authorization, permissions, roles | [Authorization Data Model](./shared-context/guidelines/authorization-data-model.md) |
 | Architecture | [Architecture Principles](./shared-context/guidelines/architecture-principles.md) · [Security Architecture Principles](./shared-context/guidelines/security-architecture-principles.md) · [Security Properties](./shared-context/guidelines/security-properties.md) · [tr-03187-level1.md](./shared-context/tr-03187-level1.md) · [valid ADRs](https://docs.core.civitasconnect.digital/docs_v2/next/Architecture/architecture-decisions/valid-adr/) |
 

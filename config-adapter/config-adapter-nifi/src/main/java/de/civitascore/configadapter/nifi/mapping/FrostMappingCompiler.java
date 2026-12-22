@@ -11,14 +11,15 @@ package de.civitascore.configadapter.nifi.mapping;
 
 import de.civitascore.configadapter.exception.FatalAdapterException;
 import de.civitascore.configadapter.model.AdapterErrorCode;
-import de.civitascore.configadapter.nifi.mapping.RecordPathCompiler.UpdateRecordProperty;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaEntity;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaJsonType;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.StaTarget;
 import de.civitascore.configadapter.nifi.mapping.StaTargetCatalog.TargetKind;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConstNode;
 import de.civitascore.configadapter.nifi.mapping.ValueNode.ConvertNode;
+import de.civitascore.configadapter.nifi.mapping.ValueNode.CopyNode;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -30,9 +31,9 @@ import java.util.stream.Collectors;
 
 /**
  * Compiles a FROST-targeted {@link MappingConfig} — record-anchored paths of a Thing-shaped target
- * structure — into (a) flat {@code UpdateRecord} properties, one intermediate root-level record
- * field per mapped path, and (b) a {@link FrostPortPlan}: the one body of the selected port and
- * create-body templates the sink's linear find-or-create chain consumes.
+ * structure — into (a) a mapping onto flat fields, one intermediate root-level record field per
+ * mapped path, and (b) a {@link FrostPortPlan}: the one body of the selected port and create-body
+ * templates the sink's linear find-or-create chain consumes.
  *
  * <p>Validation is mandatory here, not left to the runtime error sink: the saga/API path bypasses
  * the editor's validation, and a mapping missing a match key would deploy a flow that routes every
@@ -53,14 +54,31 @@ import java.util.stream.Collectors;
 public class FrostMappingCompiler {
 
   /**
-   * Flat keys must be valid as RecordPath/Avro field, JsonPath segment, attribute and EL ref. The
-   * leaf part exists for readability only — the index prefix guarantees uniqueness — so it is
-   * capped to keep the generated attribute names short in the NiFi UI; the exact bound is
-   * arbitrary.
+   * Flat keys must be valid as Avro field, JsonPath segment, attribute and EL ref. The leaf part
+   * exists for readability only — the index prefix guarantees uniqueness — so it is capped to keep
+   * the generated attribute names short in the NiFi UI; the exact bound is arbitrary.
    */
   private static final int MAX_LEAF_LENGTH = 40;
 
-  private final RecordPathCompiler recordPathCompiler;
+  /**
+   * The JSON literal of each value type a copy can declare, as a NiFi {@code matches} pattern (a
+   * full match). Character classes in place of backslashes keep the pattern free of EL escapes.
+   */
+  private static final String NUMBER_PATTERN = "-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][-+]?[0-9]+)?";
+
+  private static final String BOOLEAN_PATTERN = "true|false";
+
+  private static final Map<CopyValueType, String> JSON_LITERAL_PATTERNS =
+      new EnumMap<>(
+          Map.of(
+              CopyValueType.INTEGER,
+              "-?(0|[1-9][0-9]*)",
+              CopyValueType.NUMBER,
+              NUMBER_PATTERN,
+              CopyValueType.BOOLEAN,
+              BOOLEAN_PATTERN,
+              CopyValueType.ANY,
+              NUMBER_PATTERN + "|" + BOOLEAN_PATTERN));
 
   /**
    * One attribute of an entity's schema-derived {@code properties} bag: a {@link KeyAttribute} (the
@@ -232,28 +250,12 @@ public class FrostMappingCompiler {
   }
 
   /**
-   * The two halves of one compilation: the flat mapping properties (for the UpdateRecord chain) and
-   * the entity plan (for the sink's find-or-create chain).
+   * The halves of one compilation: the mapping onto the flat fields, and the entity plan (for the
+   * sink's find-or-create chain).
+   *
+   * @param flatMapping the mapping's rules, each retargeted to its flat field
    */
-  public record FrostCompilation(
-      List<UpdateRecordProperty> flatProperties, FrostPortPlan plan, ForkPlan fork) {
-    public FrostCompilation {
-      flatProperties = List.copyOf(flatProperties);
-    }
-
-    /**
-     * The flat properties paired with the fan-out they were compiled against. Handing the two out
-     * separately invites a caller to wrap the properties alone and lose the fork, which deploys a
-     * flow that quietly does not fan out.
-     */
-    public CompiledMapping mapping() {
-      return new CompiledMapping(flatProperties, fork);
-    }
-  }
-
-  public FrostMappingCompiler(RecordPathCompiler recordPathCompiler) {
-    this.recordPathCompiler = recordPathCompiler;
-  }
+  public record FrostCompilation(MappingConfig flatMapping, FrostPortPlan plan) {}
 
   /**
    * Compiles the mapping.
@@ -261,7 +263,7 @@ public class FrostMappingCompiler {
    * @param mapping the parsed mapping with record-anchored target paths
    * @param properties the target structure's per-entity {@code properties} bag (attributes + match
    *     key)
-   * @return the flat properties and the entity plan
+   * @return the flat mapping and the entity plan
    * @throws FatalAdapterException if a target path is outside the catalog, a touched entity misses
    *     its match key or maps its create set partially, or a constant is {@code null}
    */
@@ -274,29 +276,20 @@ public class FrostMappingCompiler {
     requirePortReferences(normalizedMapping, port);
 
     Map<String, String> flatKeyByPath = new LinkedHashMap<>();
-    ForkPlan fork = ForkPlan.forMapping(normalizedMapping, false);
-    List<UpdateRecordProperty> flatProperties = new ArrayList<>();
+    Map<String, ValueNode> flatFields = new LinkedHashMap<>();
     int index = 0;
-    for (String path : normalizedMapping.fields().keySet()) {
-      flatKeyByPath.put(path, "sta_" + index + "_" + leafOf(path));
+    for (Map.Entry<String, ValueNode> field : normalizedMapping.fields().entrySet()) {
+      String flatKey = "sta_" + index + "_" + leafOf(field.getKey());
+      flatKeyByPath.put(field.getKey(), flatKey);
+      flatFields.put("$." + flatKey, field.getValue());
       index++;
     }
 
-    // Every target is compiled into a flat sta_* field below, so no target keeps an array level:
-    // the declared Locations[]/Datastreams[]/Observations[] selectors are entity-tier markers, not
-    // arrays to preserve.
-    for (Map.Entry<String, ValueNode> field : normalizedMapping.fields().entrySet()) {
-      flatProperties.add(
-          recordPathCompiler.compileField(
-              "/" + flatKeyByPath.get(field.getKey()), field.getValue(), fork));
-    }
-
     return new FrostCompilation(
-        flatProperties,
+        new MappingConfig(mapping.source(), null, flatFields),
         new FrostPortPlan(
             List.copyOf(flatKeyByPath.values()),
-            renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)),
-        fork);
+            renderPortBody(port, normalizedMapping, properties, flatKeyByPath, targetsByPath)));
   }
 
   /**
@@ -971,6 +964,11 @@ public class FrostMappingCompiler {
     if (target.type() == StaJsonType.ANY && inferredUnquoted(node)) {
       return "${" + flatKey + ":isEmpty():ifElse('null', ${" + flatKey + "})}";
     }
+    if (target.type() == StaJsonType.ANY
+        && node instanceof CopyNode copy
+        && copy.valueType() != null) {
+      return typedCopyPlaceholder(flatKey, JSON_LITERAL_PATTERNS.get(copy.valueType()));
+    }
     if (target.kind() != TargetKind.OPTIONAL) {
       return "\"${" + flatKey + ":escapeJson()}\"";
     }
@@ -979,6 +977,26 @@ public class FrostMappingCompiler {
         + ":isEmpty():ifElse('null', ${"
         + flatKey
         + ":escapeJson():prepend('\"'):append('\"')})}";
+  }
+
+  /**
+   * The placeholder of a copy that declares its JSON type. The attribute holds the value as text,
+   * so the value is written without quotes only when it is a JSON literal of that type: a source
+   * value that breaks its declared type (for example {@code "abc"} in a Number field) still gives
+   * valid JSON, as a string. An empty value gives {@code null}.
+   */
+  private static String typedCopyPlaceholder(String flatKey, String pattern) {
+    return "${"
+        + flatKey
+        + ":isEmpty():ifElse('null', ${"
+        + flatKey
+        + ":matches('"
+        + pattern
+        + "'):ifElse(${"
+        + flatKey
+        + "}, ${"
+        + flatKey
+        + ":escapeJson():prepend('\"'):append('\"')})})}";
   }
 
   /**

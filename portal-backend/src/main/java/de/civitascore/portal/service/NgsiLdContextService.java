@@ -8,15 +8,14 @@ import de.civitascore.portal.model.embedded.DataSinkState;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DataStructureVersionStatus;
 import de.civitascore.portal.model.entity.DataSet;
-import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.output.NamedApiOutputDTO;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataStructureVersionRepository;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -74,6 +73,7 @@ public class NgsiLdContextService {
   private final ModelRegistryGateway modelRegistryGateway;
   private final DataStructureVersionRepository dataStructureVersionRepository;
   private final DataSinkRepository dataSinkRepository;
+  private final DataSinkDefinitions dataSinkDefinitions;
 
   /**
    * An entity type of a dataset and the data structure version that defines it.
@@ -104,22 +104,22 @@ public class NgsiLdContextService {
   }
 
   /**
-   * The entity types of the NGSI_LD sinks of a dataset, each with the data structure version that
-   * defines it. Several sinks can have the same element and entity type; such a pair occurs only
-   * once.
+   * The entity types of the dataset's NGSI_LD Data storage, each with the data structure version
+   * that defines it.
    *
    * @param dataSet the dataset
-   * @return the pairs, in the order of the sinks; empty when the dataset has no NGSI_LD sink with
-   *     an element and an entity type
+   * @return the pairs, sorted by entity type; empty when the dataset has no NGSI_LD Data storage
+   *     with entity types
    */
   public List<ContextType> contextTypes(DataSet dataSet) {
     return dataSinkRepository
         .findByDataSetIdAndState(dataSet.getId(), DataSinkState.ACTIVE)
         .stream()
         .filter(sink -> sink.getDataSinkType() == DataSinkType.NGSI_LD)
-        .map(this::contextType)
-        .filter(Objects::nonNull)
+        .flatMap(sink -> dataSinkDefinitions.entityTypesOf(sink).stream())
+        .map(type -> new ContextType(type.element(), type.entityType()))
         .distinct()
+        .sorted(Comparator.comparing(ContextType::entityType))
         .toList();
   }
 
@@ -146,22 +146,6 @@ public class NgsiLdContextService {
                     + NgsiLdContextId.of(type.element(), type.entityType()),
                 type.entityType()))
         .toList();
-  }
-
-  private ContextType contextType(DataSink sink) {
-    if (sink.getConfigurationUrn() == null) {
-      return null;
-    }
-    Map<String, Object> configuration =
-        modelRegistryGateway
-            .fetchPayload(sink.getConfigurationUrn())
-            .map(ModelRegistryGateway.RegistryDocument::content)
-            .orElse(Map.of());
-    if (!(configuration.get("element") instanceof String element)
-        || !(configuration.get("entityType") instanceof String entityType)) {
-      return null;
-    }
-    return new ContextType(element, entityType);
   }
 
   /**

@@ -20,6 +20,7 @@ Multi-module framework that consumes CloudEvents describing desired configuratio
 | `config-adapter-nifi` | Translates the engine-neutral pipeline graph into a NiFi flow and deploys it over the NiFi REST API | `nifi` (saga only) | [README](config-adapter-nifi/README.md) |
 | `config-adapter-postgis` | Tables, schemas, database roles and schema grants via DDL over JDBC | `postgis` (adapter, saga) | [README](config-adapter-postgis/README.md) |
 | `config-adapter-ngsild` | NGSI-LD storage per dataset in its own Scorpio tenant: broker check, `@context` documents, removal of entities and subscriptions, deletion of subscriptions that are no longer allowed | `ngsild` (saga only) | [README](config-adapter-ngsild/README.md) |
+| `config-adapter-superset` | Superset datasets on the readable PostGIS and FROST schemas, dashboard shells and their access lists via the Superset REST API | `superset` (saga only) | [README](config-adapter-superset/README.md) |
 | `config-adapter-connection-test` | Tests whether a data source answers to the portal's connector values, with its own SQL, MQTT and HTTP clients. Not an adapter or saga handler: runs as a workload of its own (`ConnectionTestApplication`) | — | [README](config-adapter-connection-test/README.md) |
 | `config-adapter-examples` | `dummylog` adapter, which logs the events it receives; adapter skeleton and test fixture | `dummylog` (adapter) | — |
 
@@ -65,7 +66,7 @@ An adapter reads its topics from `<adapterName>.topics`. Every entry is validate
 
 ### Error codes
 
-Codes are banded: `1xxx` validation (fatal), `2xxx` connectivity (retryable), `3xxx` adapter-specific with one band per adapter — `30xx` Keycloak, `31xx` APISIX, `32xx` FROST, `34xx` GeoServer, `35xx` PostGIS, `36xx` NiFi — and `9xxx` framework-level: unexpected failures plus `9004` configuration errors.
+Codes are banded: `1xxx` validation (fatal), `2xxx` connectivity (retryable), `3xxx` adapter-specific with one band per adapter — `30xx` Keycloak, `31xx` APISIX, `32xx` FROST, `34xx` GeoServer, `35xx` PostGIS, `36xx` NiFi, `37xx` Superset — and `9xxx` framework-level: unexpected failures plus `9004` configuration errors.
 
 **The exception type decides retry, not the code.** A retryable exception type drives the backoff loop and a fatal one goes straight to the dead-letter queue. The `retryable` flag each code carries is metadata for the reader and the result event; nothing dispatches on it. Each code also carries an internal log template, which stays in the logs and out of the result event.
 

@@ -1,0 +1,71 @@
+meta {
+  name: 3a. Save Target DataStructure Model (geometry)
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataStructureId: {{pgTargetDataStructureId}}
+  versionId: {{pgTargetVersionId}}
+}
+
+body:json {
+  {
+    "description": "Target version with GeoJSON Point geometry (GEOMETRY(POINT,4326) column)",
+    "modelName": "GeoSensorTarget",
+    "model": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "GeoSensorTarget",
+      "$ref": "#/$defs/GeoSensorTarget",
+      "$defs": {
+        "GeoSensorTarget": {
+          "type": "object",
+          "properties": {
+            "stationid": { "type": "string" },
+            "geo": { "$ref": "https://geojson.org/schema/Point.json" }
+          },
+          "required": ["stationid"]
+        }
+      }
+    },
+    "styles": {}
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.modelUrn) {
+    bru.setVar('pgTargetModelUrn', res.body.modelUrn);
+  }
+}
+
+tests {
+  test("Model saved", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Keeps version 1.0.0", function() {
+    expect(res.body.version).to.equal("1.0.0");
+  });
+}
+
+docs {
+  **PostGIS saga step 3a** — Precondition: `pgTargetDataStructureId` and `pgTargetVersionId` are set (step 3).
+
+  Saves the model of version 1.0.0, which the Data structure create added empty. The `geo` property `$ref`s `https://geojson.org/schema/Point.json`; without a `crs` hint the PostGIS adapter defaults the geometry column SRID to 4326, producing `GEOMETRY(POINT,4326)`. `stationid` becomes a text column. This is the schema the POSTGIS DataSink's table is derived from.
+
+  **Expected Response:** 200 OK, body contains `modelUrn`. The version keeps its number.
+
+  **Post-condition:** Saves `pgTargetModelUrn` from `body.modelUrn` (the DataSink `element` in step 6 and the mapping `target` in step 6c).
+
+  **System Impact**
+
+  | System | Expected Change |
+  |---|---|
+  | Backend | The version's model stored in the model registry under its existing number |
+}

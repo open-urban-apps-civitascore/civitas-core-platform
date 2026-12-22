@@ -21,6 +21,7 @@
    - [Security Permit Paths](#27-security-permit-paths)
    - [Group-Member Backfill (one-shot)](#28-group-member-backfill-one-shot)
    - [Dataset Staging & Release](#29-dataset-staging--release)
+   - [Dashboard Sync Retry](#210-dashboard-sync-retry)
 3. [Seed Data Profile (init)](#3-seed-data-profile-init)
 4. [Local Development Only](#4-local-development-only)
    - [Local Defaults](#41-local-defaults)
@@ -305,6 +306,22 @@ Before a dataset is released, the backend walks out from each of its pipelines o
 | `DATASET_CLOSUREVALIDATION_MAXDEPTH` | `10` | Reference hops the walk follows out from a pipeline. A flow reaching further is **refused**, not passed unchecked — everything past the bound goes unexamined |
 
 Raise it only when real models legitimately nest deeper: observed flows reach two to three hops, so the default leaves roughly threefold headroom. Lowering it below what a deployment's models need makes those datasets unreleasable, with a 422 naming the offending pipelines and the log recording that the bound cut the walk short. The walk visits each artifact once and terminates on reference cycles, but resolves every unpinned reference against the registry, so raising the bound does add reads.
+
+---
+
+### 2.10 Dashboard Sync Retry
+
+A dataset saga or a dashboard sync saga can fail to bring the dashboards and the dashboard rights of a dataset to the dashboard service, for example during a short outage of Superset or Trino. The backend then retries the sync with exponential backoff: the wait before retry *n* is `initial-delay × multiplier^(n-1)`, at most `max-delay`. After `max-attempts` retries it stops and logs a `WARN` (`Dashboard sync for dataset … failed … times in a row; no more retries`). The next change of the dataset, of its dashboards or of the dashboard rights starts again from zero. The visualization API shows the state per dashboard: `syncFailed`, `syncError`, `syncAttempts` and `nextSyncAttemptAt`.
+
+All replicas run the job. Each retry locks the dataset row and starts a saga only when no saga of the dataset is in flight, so a retry starts once.
+
+| Property / Env Var | Default | Description |
+|---|---|---|
+| `SAGA_DASHBOARD_SYNC_RETRY_POLL_INTERVAL` | `PT30S` | How often the job looks for datasets whose retry is due |
+| `SAGA_DASHBOARD_SYNC_RETRY_INITIAL_DELAY` | `PT1M` | Wait before the first retry |
+| `SAGA_DASHBOARD_SYNC_RETRY_MULTIPLIER` | `2.0` | Factor of the wait from one retry to the next (at least 1.0) |
+| `SAGA_DASHBOARD_SYNC_RETRY_MAX_DELAY` | `PT30M` | Longest wait before a retry |
+| `SAGA_DASHBOARD_SYNC_RETRY_MAX_ATTEMPTS` | `10` | Retries after the first failed sync; `0` turns the retry off |
 
 ---
 

@@ -2,6 +2,7 @@ import {
   CONNECTOR_TYPES,
   EMPTY_CURSOR_PAGINATION,
   EMPTY_LIMIT_OFFSET_PAGINATION,
+  EMPTY_NEXT_LINK_PAGINATION,
   EMPTY_PAGINATION,
 } from '@/const/connectors'
 import { DataSourceDraftSchema } from '@/generated/core'
@@ -10,6 +11,8 @@ import {
   CURSOR_PAGINATION_FORM,
   LIMIT_OFFSET_PAGINATION_API,
   LIMIT_OFFSET_PAGINATION_FORM,
+  NEXT_LINK_PAGINATION_API,
+  NEXT_LINK_PAGINATION_FORM,
   PAGINATION_API,
   PAGINATION_FORM,
 } from '@/test-support/paginationFixtures'
@@ -724,6 +727,41 @@ describe('HTTP API call schemas', () => {
     )
   })
 
+  it.each(['$.data', '$.result.items', "$['items']", '$.data[0]'])('accepts the entries path %s', entriesPath => {
+    expect(issues(HttpLooseSchema, [{ ...API_CALL, entriesPath }])).toEqual([])
+    expect(issues(HttpStrictSchema, [{ ...API_CALL, entriesPath }])).toEqual([])
+  })
+
+  it.each(['$.data[*].items', 'next_cursor', '$', '$..id'])(
+    'rejects the entries path %s in a draft and a release',
+    entriesPath => {
+      const invalidEntriesPath = expect.objectContaining({
+        path: [0, 'entriesPath'],
+        message: 'datasources.errors.invalidEntriesPath',
+      })
+      expect(issues(HttpLooseSchema, [{ ...API_CALL, entriesPath }])).toContainEqual(invalidEntriesPath)
+      expect(issues(HttpStrictSchema, [{ ...API_CALL, entriesPath }])).toContainEqual(invalidEntriesPath)
+    },
+  )
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('limits the entries path to 255 characters in the %s schema', (_name, schema) => {
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(253)}` }])).toEqual([])
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$['${'a'.repeat(249)}😀']` }])).toEqual([])
+    expect(issues(schema, [{ ...API_CALL, entriesPath: `$.${'a'.repeat(254)}` }])).toEqual([
+      expect.objectContaining({ path: [0, 'entriesPath'], message: 'datasources.errors.jsonPathTooLong' }),
+    ])
+  })
+
+  it.each([
+    ['loose', HttpLooseSchema],
+    ['strict', HttpStrictSchema],
+  ] as const)('accepts an empty entries path in the %s schema', (_name, schema) => {
+    expect(issues(schema, [{ ...API_CALL, entriesPath: '' }])).toEqual([])
+  })
+
   it.each([
     ['loose', HttpLooseSchema],
     ['strict', HttpStrictSchema],
@@ -858,6 +896,23 @@ describe('HTTP API call schemas', () => {
     })
   })
 
+  it('maps the path to entries from the API to the form, an absent or null one as empty', () => {
+    const result = ConnectorApiToFormSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { name: 'with path', path: '/stations', entriesPath: '$.data' },
+          { name: 'null path', path: '/stations', entriesPath: null },
+          { name: 'no path', path: '/stations' },
+        ],
+      },
+    })
+
+    expect(result.configuration).toMatchObject({
+      apiCalls: [{ entriesPath: '$.data' }, { entriesPath: '' }, { entriesPath: '' }],
+    })
+  })
+
   it('rejects an API call with an unknown method, so a save cannot change it to GET', () => {
     const result = ConnectorApiToFormSchema.safeParse({
       connectorType: CONNECTOR_TYPES.HTTP,
@@ -905,7 +960,7 @@ describe('HTTP API call schemas', () => {
     expect(result).toEqual({
       connectorType: CONNECTOR_TYPES.HTTP,
       authentication: { type: 'NONE' },
-      apiCalls: [{ ...API_CALL, headers: [HEADER], pagination: PAGINATION_API }],
+      apiCalls: [{ ...API_CALL, headers: [HEADER], entriesPath: null, pagination: PAGINATION_API }],
     })
   })
 
@@ -1016,6 +1071,23 @@ describe('HTTP API call schemas', () => {
     })
 
     expect(result).toMatchObject({ apiCalls: [{ pagination: null }] })
+  })
+
+  it('sends the path to entries and maps an empty or absent one to null', () => {
+    const result = ConnectorFormToApiSchema.parse({
+      connectorType: CONNECTOR_TYPES.HTTP,
+      configuration: {
+        apiCalls: [
+          { ...API_CALL, name: 'With path', entriesPath: '$.data' },
+          { ...API_CALL, name: 'Empty path', entriesPath: '' },
+          { ...API_CALL, name: 'No path' },
+        ],
+      },
+    })
+
+    expect(result).toMatchObject({
+      apiCalls: [{ entriesPath: '$.data' }, { entriesPath: null }, { entriesPath: null }],
+    })
   })
 
   describe('pagination', () => {
@@ -1131,6 +1203,114 @@ describe('HTTP API call schemas', () => {
     })
   })
 
+  describe('next link pagination', () => {
+    it.each([
+      ['$.links.next', 50],
+      ['$._links.next.href', null],
+      ["$['@odata.nextLink']", 1],
+      ["$['@iot.nextLink']", 10],
+      ['$.custom.next', 20],
+    ])('loads the stored path %s without losing it', (nextLinkPath, maxLinks) => {
+      const result = ConnectorApiToFormSchema.parse({
+        connectorType: 'HTTP',
+        configuration: { apiCalls: [{ pagination: { type: 'NEXT_LINK', nextLinkPath, maxLinks } }] },
+      })
+      expect(result.configuration).toMatchObject({
+        apiCalls: [
+          {
+            pagination: {
+              isEnabled: true,
+              type: 'NEXT_LINK',
+              nextLinkPath,
+              maxLinks: maxLinks == null ? '' : String(maxLinks),
+            },
+          },
+        ],
+      })
+    })
+
+    it('maps empty API fields to empty form values', () => {
+      const result = ConnectorApiToFormSchema.parse({
+        connectorType: 'HTTP',
+        configuration: { apiCalls: [{ pagination: { type: 'NEXT_LINK', nextLinkPath: null, maxLinks: null } }] },
+      })
+      expect(result.configuration).toMatchObject({
+        apiCalls: [{ pagination: { ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true } }],
+      })
+    })
+
+    it('sends only the next link fields', () => {
+      const result = ConnectorFormToApiSchema.parse({
+        connectorType: 'HTTP',
+        configuration: {
+          apiCalls: [{ ...API_CALL, pagination: { ...PAGINATION_FORM, ...NEXT_LINK_PAGINATION_FORM } }],
+        },
+      })
+      expect(result).toMatchObject({ apiCalls: [expect.objectContaining({ pagination: NEXT_LINK_PAGINATION_API })] })
+    })
+
+    it('sends empty fields as null', () => {
+      const result = ConnectorFormToApiSchema.parse({
+        connectorType: 'HTTP',
+        configuration: { apiCalls: [{ ...API_CALL, pagination: { ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true } }] },
+      })
+      expect(result).toMatchObject({
+        apiCalls: [{ pagination: { type: 'NEXT_LINK', nextLinkPath: null, maxLinks: null } }],
+      })
+    })
+
+    it('requires a next link path for release', () => {
+      const apiCall = { ...API_CALL, pagination: { ...EMPTY_NEXT_LINK_PAGINATION, isEnabled: true } }
+      expect(issues(HttpLooseSchema, [apiCall])).toEqual([])
+      expect(issues(HttpStrictSchema, [apiCall])).toEqual([
+        expect.objectContaining({ path: [0, 'pagination', 'nextLinkPath'], message: 'common.errors.required' }),
+      ])
+    })
+
+    it.each(['$.links.next', '$._links.next.href', "$['@odata.nextLink']", "$['@iot.nextLink']", '$.custom.next'])(
+      'accepts the path %s for release',
+      nextLinkPath => {
+        expect(
+          issues(HttpStrictSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, nextLinkPath } }]),
+        ).toEqual([])
+      },
+    )
+
+    it.each(['0', '-1', '1.5', 'abc', '1e3'])('rejects max links %s', maxLinks => {
+      expect(
+        issues(HttpLooseSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks } }]),
+      ).toEqual([
+        expect.objectContaining({ path: [0, 'pagination', 'maxLinks'], message: 'datasources.errors.limitInteger' }),
+      ])
+    })
+
+    it('rejects max links above the maximum', () => {
+      expect(
+        issues(HttpLooseSchema, [
+          { ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks: '2147483648' } },
+        ]),
+      ).toEqual([
+        expect.objectContaining({ path: [0, 'pagination', 'maxLinks'], message: 'datasources.errors.pageNumberMax' }),
+      ])
+    })
+
+    it.each(['', '1', '50', '2147483647'])('accepts max links %s', maxLinks => {
+      expect(
+        issues(HttpStrictSchema, [{ ...API_CALL, pagination: { ...NEXT_LINK_PAGINATION_FORM, maxLinks } }]),
+      ).toEqual([])
+    })
+
+    it('ignores disabled fields and sends null', () => {
+      const apiCall = {
+        ...API_CALL,
+        pagination: { ...NEXT_LINK_PAGINATION_FORM, isEnabled: false, nextLinkPath: 'invalid', maxLinks: '-1' },
+      }
+      expect(issues(HttpStrictSchema, [apiCall])).toEqual([])
+      const result = ConnectorFormToApiSchema.parse({ connectorType: 'HTTP', configuration: { apiCalls: [apiCall] } })
+      expect(result).toMatchObject({ apiCalls: [{ pagination: null }] })
+    })
+  })
+
   describe('cursor pagination', () => {
     const withCursor = (pagination: Partial<HttpCursorPaginationForm>, apiCall: Partial<HttpApiCallForm> = {}) => ({
       ...API_CALL,
@@ -1215,6 +1395,13 @@ describe('HTTP API call schemas', () => {
 
     it.each(['$.next_cursor', '$.data[0].id', "$['next cursor']"])('accepts the cursor path %s', cursorPath => {
       expect(issues(HttpLooseSchema, [withCursor({ cursorPath })])).toEqual([])
+    })
+
+    it('limits the cursor path to 255 characters', () => {
+      expect(issues(HttpLooseSchema, [withCursor({ cursorPath: `$.${'a'.repeat(253)}` })])).toEqual([])
+      expect(issues(HttpLooseSchema, [withCursor({ cursorPath: `$.${'a'.repeat(254)}` })])).toEqual([
+        issue('cursorPath', 'datasources.errors.jsonPathTooLong'),
+      ])
     })
 
     it.each(['cursorPath', 'cursorParameter'])('requires %s for release', field => {
@@ -1556,6 +1743,13 @@ describe('HTTP API call schemas', () => {
         expect(issues(HttpLooseSchema, [withLimitOffset({ countPath })])).toEqual([])
       },
     )
+
+    it('limits the count path to 255 characters', () => {
+      expect(issues(HttpLooseSchema, [withLimitOffset({ countPath: `$.${'a'.repeat(253)}` })])).toEqual([])
+      expect(issues(HttpLooseSchema, [withLimitOffset({ countPath: `$.${'a'.repeat(254)}` })])).toEqual([
+        issue('countPath', 'datasources.errors.jsonPathTooLong'),
+      ])
+    })
 
     it.each([
       ['offset parameter', 'offsetParameter', { offsetParameter: 'offset' }, 'offset'],

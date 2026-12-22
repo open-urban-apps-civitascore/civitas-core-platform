@@ -1,30 +1,37 @@
 package de.civitascore.portal.model.input;
 
-import de.civitascore.portal.model.datasink.FrostConfiguration;
-import de.civitascore.portal.model.datasink.NgsiLdConfiguration;
-import de.civitascore.portal.model.datasink.PostgisConfiguration;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import java.util.Map;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
-/** Input DTO for creating and updating DataSink resources. */
+/** Input DTO for creating and replacing a Data storage of a Dataset. */
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class DataSinkInputDTO extends DataSetOwnedInputDTO {
 
-  @NotNull private DataSinkType dataSinkType;
+  @Schema(description = "The name of the Data storage.", example = "Geodaten-Speicher")
+  @NotBlank(message = "Name is required") private String name;
 
-  @NotNull @Schema(oneOf = {PostgisConfiguration.class, FrostConfiguration.class, NgsiLdConfiguration.class})
-  private Map<String, Object> configuration;
+  @Schema(description = "An optional description of the Data storage.")
+  private String description;
 
   @Schema(
       description =
-          "Acknowledges that this update rebuilds the sink's table and discards all stored data."
-              + " Required (true) when tableName or the referenced element changes on a"
-              + " provisioned sink, and when the entityType of a provisioned NGSI_LD sink changes;"
-              + " ignored otherwise.")
-  private boolean confirmDataLoss;
+          "The type of the Data storage. A Dataset has at most one Data storage per type,"
+              + " including one that is scheduled for deletion.")
+  @NotNull private DataSinkType dataSinkType;
+
+  @Schema(
+      description =
+          "The tables or entity types of the Data storage. Absent means none; a replace sends the"
+              + " whole list.")
+  @Valid private DataSinkConfigurationInputDTO configuration;
+
+  /** Taken from the {@code confirmDataLoss} query parameter, never from the body. */
+  @JsonIgnore private boolean confirmDataLoss;
 }

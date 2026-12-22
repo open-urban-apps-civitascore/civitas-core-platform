@@ -1,0 +1,69 @@
+meta {
+  name: Create Data Structure From Version
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{baseUrl}}/datastructures/:dataStructureId/versions/:versionId/duplicate-as-datastructure
+  body: json
+  auth: inherit
+}
+
+params:path {
+  dataStructureId: {{dataStructureId}}
+  versionId: {{dataStructureVersionId}}
+}
+
+body:json {
+  {
+    "name": "Copied Sensor Data Structure",
+    "description": "Copy of a sensor data structure version",
+    "assignments": []
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.id) {
+    bru.setVar('copiedDataStructureId', res.body.id);
+  }
+}
+
+tests {
+  test("Status code is 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+  test("Location names the new data structure", function() {
+    expect(res.getHeader('location')).to.match(new RegExp('/datastructures/' + res.body.id + '$'));
+  });
+  test("Has one DRAFT version 1.0.0", function() {
+    expect(res.body.dataStructureVersions).to.have.lengthOf(1);
+    const version = res.body.dataStructureVersions[0];
+    expect(version.version).to.equal("1.0.0");
+    expect(version.dataStructureVersionStatus).to.equal("DRAFT");
+  });
+  test("Takes the type of the source data structure", function() {
+    expect(res.body.type).to.equal("CUSTOM");
+  });
+}
+
+docs {
+  **Precondition:** `dataStructureId` and `dataStructureVersionId` are set. The caller has
+  DATASTRUCTURE_READ on the data structure and DATASTRUCTURE_CREATE tenant-wide.
+
+  **Expected Response:** 201 Created, body contains `id` and one DRAFT version 1.0.0 whose model is
+  a copy of the source version. The Elements the source minted are copied under the new data
+  structure; references to other data structures stay. A version that does not belong to the data
+  structure answers 404; a reference the caller may not use answers 400 with type
+  `MODEL_REFERENCE_NOT_AVAILABLE`.
+
+  **Post-condition:** Save `copiedDataStructureId` from `body.id`.
+
+  **System Impact:**
+
+  | Layer | Impact | Status |
+  |---|---|---|
+  | Backend | DataStructure and version records created; the model and its own Elements copied in the model registry | --- |
+  | Config Adapter | --- | --- |
+  | External System | --- | --- |
+}

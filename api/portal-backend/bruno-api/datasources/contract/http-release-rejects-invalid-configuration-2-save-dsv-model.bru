@@ -1,0 +1,44 @@
+meta {
+  name: Contract HTTP — release rejects invalid config (2/6 save DSV model)
+  type: http
+  seq: 115
+}
+
+put {
+  url: {{baseUrl}}/datastructures/{{setupDataStructureId}}/versions/{{contractHttpReleaseInvalidDsvId}}
+  body: json
+  auth: inherit
+}
+
+
+body:json {
+  {
+    "description": "DSV for http-release-rejects-invalid-configuration",
+    "modelName": "ContractHttpReleaseInvalid",
+    "model": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "ContractHttpReleaseInvalid",
+      "$ref": "#/$defs/ContractHttpReleaseInvalid",
+      "$defs": {
+        "ContractHttpReleaseInvalid": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" }
+          }
+        }
+      }
+    },
+    "styles": {}
+  }
+}
+
+tests {
+  test("DSV model saved (200)", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Saves a model with a single root into the DSV created empty in step 1,
+  so that step 3 can release it.
+}

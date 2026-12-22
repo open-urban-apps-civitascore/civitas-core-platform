@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, File, Plus } from 'lucide-react'
+import { ChevronDown, Copy, File, Plus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 
 import { MenuItemWithSubtitle } from '@/components/menu-item-with-subtitle/MenuItemWithSubtitle'
@@ -9,15 +9,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 
 interface NewVersionMenuProps {
   isDisabled: boolean
-  onStartEmptyVersion: () => void
+  onDuplicate?: () => void
+  onStartEmptyVersion?: () => void
 }
 
 export const NewVersionMenu = (props: NewVersionMenuProps) => {
-  const { isDisabled, onStartEmptyVersion } = props
+  const { isDisabled, onDuplicate, onStartEmptyVersion } = props
   const t = useTranslations('datastructureEditor.newVersion')
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
           type="button"
@@ -37,12 +38,22 @@ export const NewVersionMenu = (props: NewVersionMenuProps) => {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
-        <MenuItemWithSubtitle
-          icon={File}
-          title={t('startEmpty')}
-          subtitle={t('startEmptySubtitle')}
-          onSelect={onStartEmptyVersion}
-        />
+        {onDuplicate && (
+          <MenuItemWithSubtitle
+            icon={Copy}
+            title={t('duplicate')}
+            subtitle={t('duplicateSubtitle')}
+            onSelect={onDuplicate}
+          />
+        )}
+        {onStartEmptyVersion && (
+          <MenuItemWithSubtitle
+            icon={File}
+            title={t('startEmpty')}
+            subtitle={t('startEmptySubtitle')}
+            onSelect={onStartEmptyVersion}
+          />
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

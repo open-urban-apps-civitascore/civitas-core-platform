@@ -4,6 +4,7 @@ import type { PortStatus } from '@/components/node-editor'
 import type { PortType, TransformNodeData } from '@/components/node-editor/types'
 
 import type { FieldNode } from './_types'
+import { fieldTypesCompatible, isGeometryType } from './_types'
 import { findUnconnectedTransformNodes, SOURCE_NODE_ID, TARGET_NODE_ID } from './compile'
 import { resolveCoveredLeaf } from './schema/fieldTree'
 import { mappingRegistry } from './transforms'
@@ -31,24 +32,53 @@ export interface PortInfo {
    * types instead of equal to the to `sub`.
    */
   accepts?: readonly string[]
+  /**
+   * Output-only: the subtypes a value can have when there is more than one (a source field with
+   * JSON Schema `anyOf`). Every one of them must fit the input.
+   */
+  anyOf?: readonly string[]
+}
+
+/** The port of a source or target field. A target with `anyOf` accepts each of its types. */
+export const fieldPortInfo = (field: FieldNode, role: 'source' | 'target'): PortInfo => {
+  // `sub` is the concrete field type (incl. geometry names like 'Point') so the exact subtype
+  // check matches Point↔Point and blocks Point↔Polygon.
+  const info: PortInfo = { type: field.portType, sub: field.type }
+  if (!field.anyOf) return info
+  return role === 'source' ? { ...info, anyOf: field.anyOf } : { ...info, accepts: field.anyOf }
 }
 
 export type EndpointInfo = (nodeId: string, handleId: string) => PortInfo | null
 
 /**
  * Two ports are compatible when:
- * Both must share the port category (scalar / geometry / array / object)
- * For scalar and geometry the subtype decides, first matching rule wins:
- *  1. `to.accepts` is set → `from.sub` must be one of them (numeric inputs take str/int/number).
- *  2. both sides carry a `sub` → the two must be equal (int↔int, Point↔Point).
- *  3. either has no `sub` → compatible (`toString`, `concat`); every output carries one.
+ * Both must share the port category (scalar / geometry / array / object), except that a target with
+ * `accepts` (a field with JSON Schema `anyOf`) takes a scalar and a geometry port. A source with
+ * `anyOf` has the category of each of its subtypes, so each must fit the category of `to`, in any
+ * order of the subtypes
+ * For scalar and geometry the subtype decides, first matching rule wins. The subtypes of `from` are
+ * its `anyOf`, else its `sub`:
+ *  1. `to.accepts` is set → `from` must have subtypes, and each must be one of them (numeric inputs
+ *     take str/int/number, an `anyOf` target takes each of its types).
+ *  2. `to` carries a `sub` → each subtype of `from` must equal it (int↔int, Point↔Point).
+ *  3. either has no subtype → compatible (`toString`, `concat`); every output carries one.
  */
+/** The port category of a subtype of a scalar or geometry port. */
+const valueCategoryOf = (sub: string): PortType => (isGeometryType(sub) ? 'geometry' : 'scalar')
+
 export const portsCompatible = (from: PortInfo | null, to: PortInfo | null): boolean => {
   if (!from || !to) return false
-  if (from.type !== to.type) return false
+  // A target with `anyOf` can take a scalar and a geometry; its accepted types decide below.
+  const isValuePort = (type: PortType) => type === 'scalar' || type === 'geometry'
+  const canCrossValuePorts = !!to.accepts && isValuePort(from.type) && isValuePort(to.type)
+  if (from.anyOf && !canCrossValuePorts) {
+    if (!from.anyOf.every(sub => valueCategoryOf(sub) === to.type)) return false
+  } else if (from.type !== to.type && !canCrossValuePorts) return false
   if (from.type === 'scalar' || from.type === 'geometry') {
-    if (to.accepts) return !!from.sub && to.accepts.includes(from.sub)
-    if (from.sub && to.sub && from.sub !== to.sub) return false
+    const fromSubs = from.anyOf ?? (from.sub ? [from.sub] : [])
+    const accepts = to.accepts
+    if (accepts) return fromSubs.length > 0 && fromSubs.every(sub => accepts.includes(sub))
+    if (to.sub) return fromSubs.every(sub => sub === to.sub)
   }
   return true
 }
@@ -178,7 +208,7 @@ export const computeStatus = (
     // Directly connected target port.
     if (edge) {
       const src = endpointInfo(edge.source, edge.sourceHandle ?? '')
-      const isMismatch = !!src && !portsCompatible(src, { type: field.portType, sub: field.type })
+      const isMismatch = !!src && !portsCompatible(src, fieldPortInfo(field, 'target'))
 
       targetPortStatus[path] = isMismatch ? 'mismatch' : 'mapped'
 
@@ -197,7 +227,7 @@ export const computeStatus = (
       const counterpart = resolveCoveredLeaf(ancestorSource, names)
       // Geometries are first-class types (Point, Polygon, …), so exact-type equality
       // already enforces Point↔Point and rejects Point↔Polygon.
-      if (counterpart && counterpart.type === field.type) {
+      if (counterpart && fieldTypesCompatible(counterpart, field)) {
         targetPortStatus[path] = 'mapped'
         if (isLeaf) mapped++
         return

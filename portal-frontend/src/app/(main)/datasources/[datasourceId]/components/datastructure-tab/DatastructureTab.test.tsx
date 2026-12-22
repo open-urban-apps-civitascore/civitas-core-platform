@@ -146,11 +146,10 @@ const mockVersion: DatastructureVersion = {
   version: '2',
   description: null,
   dataStructureVersionStatus: 'AVAILABLE',
-  dataStructureVersionSource: 'OWN',
   modelName: null,
   model: null,
   styles: null,
-  dataStructure: { id: 'datastructure-1', name: 'Test Datastructure' },
+  dataStructure: { id: 'datastructure-1', name: 'Test Datastructure', type: 'CUSTOM' },
   createdAt: '2026-01-01T00:00:00Z',
   modifiedAt: '2026-01-01T00:00:00Z',
 }
@@ -519,7 +518,7 @@ describe('DatastructureTab', () => {
     await waitFor(() => expect(screen.queryByText('noSelection')).not.toBeInTheDocument())
   })
 
-  it('shows no origin for an individual version in the version information', () => {
+  it('shows no origin in the version information for a version without one', () => {
     mockUseGetDatastructureVersion.mockReturnValue({ data: { data: mockVersion } })
     renderComponent({ ...defaultProps, tabs: [defaultTab], versionMeta: metaFor() })
 

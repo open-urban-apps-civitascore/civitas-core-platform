@@ -35,17 +35,17 @@ List-valued properties are comma-separated strings. `${...}` interpolation is ap
 | `<adapter>.topics` | `<ADAPTER>_TOPICS` | packaged for `keycloak`, `apisix`, `frost`, `postgis`, `dummylog` | Comma-separated topics for each enabled adapter. Validated against the topic registry — an unknown value fails startup. An adapter with no topics is **skipped with a warning**, or fails startup with `No valid consumers created` if it is the only enabled adapter. |
 | `pipeline.status-topic` | `PIPELINE_STATUS_TOPIC` | `de.civitascore.pipeline.status` | Topic carrying pipeline state transitions. |
 
-Fixed, non-configurable settings: `auto.offset.reset=earliest`, `enable.auto.commit=false`, `acks=all`, `retries=MAX_VALUE`, `enable.idempotence=true`. Sends are synchronous. Hard-coded topics: the saga trigger topic `de.civitascore.dataset.saga.trigger` and the saga result topic `de.civitascore.saga.result`; result events for the event-driven adapters go to the `resultTopic` carried in each incoming event's metadata.
+Fixed, non-configurable settings: `auto.offset.reset=earliest`, `enable.auto.commit=false`, `acks=all`, `retries=MAX_VALUE`, `enable.idempotence=true`. The saga trigger consumer also sets `max.poll.records=1` and `max.poll.interval.ms=600000` (10 minutes): the synchronous steps of a saga run in its poll thread, and one saga can take minutes. A saga that takes longer removes the consumer from its group; Kafka then gives the trigger to a consumer again. The Superset step limits its rate-limit pauses to 60 s for each step. Sends are synchronous. Hard-coded topics: the saga trigger topic `de.civitascore.dataset.saga.trigger` and the saga result topic `de.civitascore.saga.result`; result events for the event-driven adapters go to the `resultTopic` carried in each incoming event's metadata.
 
 > **No transport security is implemented.** No `security.protocol`, `sasl.*` or `ssl.*` setting is read anywhere and there is no passthrough for arbitrary Kafka client properties, so the adapter can only reach a **PLAINTEXT, unauthenticated** broker; connecting it to a secured cluster is a code change, not a configuration change.
 
 ### 1.3 Flowable State Database
 
-The saga orchestrator keeps its state in a dedicated PostgreSQL database. Only the password fails fast: url and username ship with packaged values, so an unset `FLOWABLE_JDBC_URL` connects to `localhost:5433` instead of failing.
+The saga orchestrator keeps its state in a dedicated PostgreSQL database. Only the password fails fast: url and username ship with packaged values, so an unset `FLOWABLE_JDBC_URL` connects to `localhost:5432` instead of failing.
 
 | Property | Env var | Default | Description |
 |---|---|---|---|
-| `flowable.jdbc.url` | `FLOWABLE_JDBC_URL` | `jdbc:postgresql://localhost:5433/flowable` | JDBC URL of the Flowable database. |
+| `flowable.jdbc.url` | `FLOWABLE_JDBC_URL` | `jdbc:postgresql://localhost:5432/flowable` | JDBC URL of the Flowable database. |
 | `flowable.jdbc.username` | `FLOWABLE_JDBC_USERNAME` | `flowable` | Database user. |
 | `flowable.jdbc.password` | `FLOWABLE_JDBC_PASSWORD` | *(required)* | Database password. An empty string is accepted; null is not. |
 
@@ -209,13 +209,36 @@ The datastore schema is derived per dataset and is not configurable. Enabling th
 |---|---|
 | `postgis.jdbc.url` | `POSTGIS_JDBC_URL` |
 | `postgis.jdbc.user` | `POSTGIS_JDBC_USER` |
+| `postgis.trino.reader-role` | `POSTGIS_TRINO_READER_ROLE` |
 | `postgis.jdbc.password` | `POSTGIS_JDBC_PASSWORD` |
 | `postgis.jdbc.maxPoolSize` | `POSTGIS_JDBC_MAXPOOLSIZE` |
 | `postgis.jdbc.connectionTimeoutMs` | `POSTGIS_JDBC_CONNECTIONTIMEOUTMS` |
 
+`postgis.trino.reader-role` is optional. Set it to the existing role of Trino's PostgreSQL connector: `postgis_trino_reader` in the dev environment and in CI, `trino` in the deployment. Give that role no rights on the tables, so that Trino reads only the views. The adapter then grants that role access to the readable dataset views.
+
 The PostGIS extension must already be installed in the target database; the adapter does not create it. The pool does not fail startup when the database is unreachable — failures surface per event as retryable.
 
-> **Three database identities must resolve to the same owning role.** Grants are emitted only for the optional per-dataset `readRole` carried in the sink payload, and only as schema privileges plus `SELECT` on the table — no write privilege is grantable at all. `postgis.jdbc.user`, `geoserver.postgis.user` and `nifi.postgis.user` never receive a grant, so all three must resolve to the schema-owning role. Splitting them silently breaks reads and writes rather than failing loudly.
+> **Database identities:** The optional per-dataset `readRole` receives schema privileges and `SELECT` on the physical table. When `postgis.trino.reader-role` is set, that existing role receives `USAGE` and `SELECT` on the readable view schema. `postgis.jdbc.user`, `geoserver.postgis.user` and `nifi.postgis.user` must have the privileges required for their own operations.
+
+**Superset**
+
+| Property | Env var | Purpose |
+|---|---|---|
+| `superset.url` | `SUPERSET_URL` | Superset REST API base URL. Required, no default. Use `https`; with `http` the adapter logs a warning at startup, because it sends the service account password to this URL. |
+| `superset.service.username` | `SUPERSET_SERVICE_USERNAME` | Local Superset service account for adapter API calls. Required. Use the same name as the OPA config key `trino_local_admin_user` (default `civitas-config-adapter`): through Superset, this account reads the metadata of all Dataset schemas in Trino, but no rows (see `authz/rego/README.md`). |
+| `superset.service.password` | `SUPERSET_SERVICE_PASSWORD` | Password for that account; supply from a secret. Required. |
+| `superset.trino.database-name` | `SUPERSET_TRINO_DATABASE_NAME` | Connection name managed by CORE, normally `CORE`. |
+| `superset.trino.url` | `SUPERSET_TRINO_URL` | Internal Trino URL used to create or reconcile that connection. Required, no default. Its scheme must be the same as `superset.trino.http-scheme`; it has no path. |
+| `superset.trino.username` | `SUPERSET_TRINO_USERNAME` | Trino service identity stored in the Superset connection. Required. |
+| `superset.trino.password` | `SUPERSET_TRINO_PASSWORD` | Trino service password; supply from a secret. |
+| `superset.trino.catalog` | `SUPERSET_TRINO_CATALOG` | Default catalog of the connection, normally `geodata`. The connection allows only this one catalog. PostGIS datasets use `geodata`. FROST datasets use the connection catalog; their SQL names the catalog `sensordata` in full. |
+| `superset.trino.schema` | `SUPERSET_TRINO_SCHEMA` | Default schema, normally `information_schema`. |
+| `superset.trino.http-scheme` | `SUPERSET_TRINO_HTTP_SCHEME` | HTTP scheme used by the Trino driver, `https` (default) or `http`. |
+| `superset.trino.tls-verify` | `SUPERSET_TRINO_TLS_VERIFY` | Whether the driver verifies Trino's TLS certificate. |
+
+If `superset.url`, the service account or the Trino settings are missing or contradict each other, the adapter still starts, but without the Superset handler. It logs the cause once at startup as an `ERROR`. The Superset steps then fail with `No SagaCommandHandler registered for adapter: superset`. Create and update report `dashboardSyncFailed`, and the portal shows the dashboards as not synchronized; delete and unrelease continue.
+
+The Superset adapter creates or updates the `CORE` connection through Superset's REST API when it registers or deregisters a dataset. It resolves the connection ID by name. Do not configure a second `CORE` connection through Superset startup imports or a fixed numeric ID. The adapter also ensures the narrow dataset-creator role for dashboard editor groups. Trino and OPA remain responsible for data-plane access checks.
 
 **NiFi**
 

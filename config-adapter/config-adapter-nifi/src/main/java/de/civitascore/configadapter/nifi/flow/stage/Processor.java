@@ -12,7 +12,7 @@ package de.civitascore.configadapter.nifi.flow.stage;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 /**
- * A loaded processor fragment: its JSON node, its deterministic id, and the relationship the next
- * chain processor connects to ({@code null} for terminal processors).
+ * A loaded processor or port fragment: its JSON node, its deterministic id, and the relationship
+ * the next chain component connects to ({@code null} for terminal processors).
  */
 public record Processor(ObjectNode node, String id, String outRelationship) {}

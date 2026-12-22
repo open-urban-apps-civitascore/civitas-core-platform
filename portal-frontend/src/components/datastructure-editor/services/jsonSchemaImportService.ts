@@ -10,7 +10,12 @@
  *
  * JSON Schema -> diagram mapping:
  * - Each `$defs` member becomes a class; a member carrying `enum` becomes an enumeration.
- * - A scalar, geometry or external-`$ref` property becomes an attribute.
+ * - A scalar, geometry or external-`$ref` property becomes an attribute. An `anyOf` whose every
+ *   branch is a primitive or a GeoJSON geometry type, in the shape the export writes, gives an
+ *   attribute with more than one type. A `{"type":"null"}` branch is dropped and makes a single value
+ *   optional. Any other `anyOf` (a branch with more keywords, an object, array or other `$ref` branch,
+ *   geometries with different CRS) is kept unchanged as a keyword of a String attribute, so it
+ *   survives the round trip; it is never rejected.
  * - A local `$ref` property becomes a composition, drawn from the part to the container (the
  *   container sits at the diamond end, which is the edge target).
  * - `array` gives the many multiplicity, `minItems`/`maxItems` its bounds, and membership in
@@ -29,6 +34,7 @@
  * to keep the new classes clear of what is already there.
  */
 
+import { isGeometryType } from '../constants/attributeTypes'
 import { datastructureNodeFor } from '../constants/elementTemplates'
 import type { DatastructureDiagram, DatastructureEdge, DatastructureNode } from '../types/diagram'
 import type {
@@ -38,7 +44,9 @@ import type {
   DatastructureElement,
   EnumerationElement,
   EnumLiteral,
+  PrimitiveType,
   Relationship,
+  ValueType,
 } from '../types/elements'
 import { editedKeywordsFor, GEOJSON_REF_BASE, keptKeywords } from './jsonSchemaExportService'
 import { readModelStyles } from './modelStylesService'
@@ -56,7 +64,7 @@ const COLUMNS_PER_ROW = 4
  * The primitive type a JSON Schema type and format stand for — the export's primitive map read
  * backwards. Null for a type the export never writes.
  */
-const primitiveFor = (type: string, format: string | null): AttributeType | null => {
+const primitiveFor = (type: string, format: string | null): PrimitiveType | null => {
   if (type === 'integer') return 'Integer'
   if (type === 'number') return 'Number'
   if (type === 'boolean') return 'Boolean'
@@ -245,7 +253,10 @@ const readProperty = (
     context.edges.push(composition(part, element, propertyName, multiplicity(lower, upper)))
     return
   }
-  element.attributes.push(attribute(propertyName, items, multiplicity(lower, upper), isMany, property))
+  const types = typesOf(items)
+  // A null branch allows no value, which the editor expresses as an optional single value.
+  const lowerBound = types.isNullable && !isMany ? 0 : lower
+  element.attributes.push(attribute(propertyName, items, types, multiplicity(lowerBound, upper), isMany, property))
 }
 
 /** Unwraps an array property into its item schema and its bounds. */
@@ -267,6 +278,7 @@ const collectionOf = (
 const attribute = (
   name: string,
   items: JsonSchemaObject,
+  types: AttributeTypes,
   multiplicityText: string,
   isMany: boolean,
   property: JsonSchemaObject,
@@ -274,14 +286,30 @@ const attribute = (
   const attr: Attribute = {
     id: crypto.randomUUID(),
     name,
-    type: typeOf(items, name),
     multiplicity: multiplicityText,
+    type: types.type ?? typeOf(items, name),
+    ...(types.additionalTypes ? { additionalTypes: types.additionalTypes } : {}),
   }
+  const hasAnyOf = attr.additionalTypes !== undefined
+  // The export writes no format next to an anyOf, so such a format stays a kept keyword.
   const format = asString(items.format)
-  if (format && attr.type === 'String') attr.format = format
-  const crs = asString(items.crs)
-  const schemaKeywords = keptKeywords(property, editedKeywordsFor(attr.type, false))
-  const itemSchemaKeywords = isMany ? keptKeywords(items, editedKeywordsFor(attr.type, true)) : undefined
+  if (format && attr.type === 'String' && !hasAnyOf) attr.format = format
+  const crs = asString(items.crs) ?? types.crs
+  // An anyOf that reads as one type (one type and null, or one type two times) is not kept: the type
+  // and the multiplicity say the same, and a kept anyOf would give the backend more than one type.
+  const isAnyOfRead = types.type !== undefined
+  const editedFor = (isItems: boolean, isValueSchema: boolean): ReadonlySet<string> => {
+    const edited = editedKeywordsFor(attr.type, isItems, hasAnyOf && isValueSchema)
+    return isAnyOfRead && isValueSchema ? new Set([...edited, 'anyOf']) : edited
+  }
+  const schemaKeywords = withKeptStringType(
+    keptKeywords(property, editedFor(false, !isMany)),
+    isMany ? null : items,
+    isAnyOfRead,
+  )
+  const itemSchemaKeywords = isMany
+    ? withKeptStringType(keptKeywords(items, editedFor(true, true)), items, isAnyOfRead)
+    : undefined
   if (crs || schemaKeywords || itemSchemaKeywords) {
     attr.meta = {
       ...(crs ? { gisInfo: { crs } } : {}),
@@ -294,6 +322,94 @@ const attribute = (
   // Only a mandatory single value can back a key, which is the same rule the export applies.
   if (items['x-core-primaryKey'] === true && !isMany) attr.isId = true
   return attr
+}
+
+/**
+ * The kept keywords plus a `"type": "string"` that stands next to a kept `anyOf` in the value schema.
+ * The export writes no type next to a kept `anyOf` unless it is kept, so the re-exported schema is
+ * not looser than the imported one.
+ */
+const withKeptStringType = (
+  kept: Record<string, unknown> | undefined,
+  valueSchema: JsonSchemaObject | null,
+  isAnyOfRead: boolean,
+): Record<string, unknown> | undefined => {
+  if (!valueSchema || isAnyOfRead || kept?.anyOf === undefined || valueSchema.type !== 'string') return kept
+  return { ...kept, type: 'string' }
+}
+
+/**
+ * What an `anyOf` says about the type of an attribute. `type` is undefined when the schema has no
+ * `anyOf` the editor can read; the attribute then takes its type from `type`/`$ref`, and the `anyOf`
+ * stays a kept keyword.
+ */
+interface AttributeTypes {
+  type?: ValueType
+  additionalTypes?: ValueType[]
+  /** The CRS of the geometry branches. */
+  crs?: string
+  /** The `anyOf` has a `{"type":"null"}` branch. */
+  isNullable: boolean
+}
+
+const NOT_READ: AttributeTypes = { isNullable: false }
+
+/** The keywords of an `anyOf` branch that the export writes. A branch with others is not read. */
+const BRANCH_KEYWORDS = new Set(['type', 'format', '$ref', 'crs'])
+
+/** The formats that the export writes for a String branch; another format is not read. */
+const BRANCH_FORMATS = new Set(['uuid', 'date', 'date-time'])
+
+/**
+ * The type of an attribute and its additional types when its schema is an `anyOf` of primitive and
+ * geometry types in the shape the export writes — the export's anyOf read backwards. A null branch
+ * is dropped. Any other `anyOf` is not read, so that it is kept unchanged.
+ */
+const typesOf = (schema: JsonSchemaObject): AttributeTypes => {
+  if (!Array.isArray(schema.anyOf)) return NOT_READ
+  const branches = schema.anyOf.map(asObject)
+  const valueBranches = branches.filter(branch => !isNullBranch(branch))
+  const isNullable = valueBranches.length < branches.length
+  const types = valueBranches.map(branchType)
+  if (types.length === 0 || !types.every(type => type !== null)) return NOT_READ
+  const crs = geometryCrsOf(valueBranches)
+  if (crs === null) return NOT_READ
+  const [type, ...additionalTypes] = [...new Set(types)]
+  return {
+    type,
+    ...(additionalTypes.length > 0 ? { additionalTypes } : {}),
+    ...(crs ? { crs } : {}),
+    isNullable,
+  }
+}
+
+const isNullBranch = (branch: JsonSchemaObject | null): boolean =>
+  branch !== null && Object.keys(branch).length === 1 && branch.type === 'null'
+
+/** The type of an `anyOf` branch in the shape the export writes, or null for any other branch. */
+const branchType = (branch: JsonSchemaObject | null): ValueType | null => {
+  if (!branch || !Object.keys(branch).every(keyword => BRANCH_KEYWORDS.has(keyword))) return null
+  const ref = asString(branch.$ref)
+  if (ref) {
+    if (branch.type !== undefined || branch.format !== undefined) return null
+    const geometry = GEOJSON_REF.exec(ref)?.[1]
+    return geometry && isGeometryType(geometry) ? geometry : null
+  }
+  if (branch.crs !== undefined) return null
+  const type = asString(branch.type)
+  const format = asString(branch.format)
+  if (!type || (format !== null && (type !== 'string' || !BRANCH_FORMATS.has(format)))) return null
+  return primitiveFor(type, format)
+}
+
+/**
+ * The one CRS of the geometry branches: undefined when no branch names one, null when the branches
+ * name different ones. The editor has one CRS per attribute.
+ */
+const geometryCrsOf = (branches: (JsonSchemaObject | null)[]): string | undefined | null => {
+  const crsValues = new Set(branches.map(branch => (branch ? asString(branch.crs) : null)).filter(isString))
+  if (crsValues.size > 1) return null
+  return crsValues.values().next().value
 }
 
 const typeOf = (schema: JsonSchemaObject, propertyName: string): AttributeType => {
@@ -510,19 +626,22 @@ const liftInlineObjects = (
 }
 
 // The served model holds the root as a copy at the document level.
+const copiedRootKeys = (document: JsonSchemaObject, defs: JsonSchemaObject, byUrn: Map<string, string>): string[] => {
+  if (!asObject(document.properties) && !Array.isArray(document.allOf)) return []
+  const copy = contentOf(document, byUrn)
+  return Object.keys(defs).filter(key => {
+    const member = asObject(defs[key])
+    return member && !Array.isArray(member.enum) && isDeepEqual(contentOf(member, byUrn), copy)
+  })
+}
+
 const servedRootKey = (
   document: JsonSchemaObject,
   defs: JsonSchemaObject,
   byUrn: Map<string, string>,
 ): string | null => {
-  if (!asObject(document.properties) && !Array.isArray(document.allOf)) return null
   const referenced = referencedKeys(defs, byUrn)
-  const copy = contentOf(document, byUrn)
-  const equal = Object.keys(defs).filter(key => {
-    const member = asObject(defs[key])
-    return member && !Array.isArray(member.enum) && !referenced.has(key) && isDeepEqual(contentOf(member, byUrn), copy)
-  })
-  return equal[0] ?? null
+  return copiedRootKeys(document, defs, byUrn).find(key => !referenced.has(key)) ?? null
 }
 
 const referencedKeys = (defs: JsonSchemaObject, byUrn: Map<string, string>): Set<string> => {
@@ -600,6 +719,16 @@ const pascal = (name: string): string =>
  * which a generated structure carries. The platform's own readers resolve both, so the import
  * does too.
  */
+/** The `$defs` key of the document's root class: the one it designates, else the one its root copies. */
+export const rootClassKeyOf = (document: JsonSchemaObject): string | null => {
+  const defs = asObject(document.$defs) ?? {}
+  const byUrn = memberUrns(defs)
+  const copies = copiedRootKeys(document, defs, byUrn)
+  const onlyCopy = copies.length === 1 ? copies[0] : null
+  const key = rootKeyOf(document, byUrn) ?? servedRootKey(document, defs, byUrn) ?? onlyCopy
+  return key && asObject(defs[key]) ? key : null
+}
+
 const rootKeyOf = (document: JsonSchemaObject, byUrn: Map<string, string>): string | null => {
   const direct = refKey(asString(document.$ref), byUrn)
   if (direct) return direct

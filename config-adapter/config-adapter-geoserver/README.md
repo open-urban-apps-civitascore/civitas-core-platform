@@ -84,7 +84,10 @@ publication and pruning; `datasinks` only resolves native table names and the na
   reporting an unapplied success.
 - **Layer fields are always sent**, empty when cleared, because a feature-type `PUT` keeps omitted fields: `title`
   (blank → `layerName`), `abstract` (from `description`), `cqlFilter`, and `attributes` = the geometry column, then
-  the `attribute` selection. GeoServer draws the first geometry attribute; no selection publishes every column and
+  the `attribute` selection. A selected attribute with more than one type brings its typed PostGIS columns
+  (for example `<name>_number` or `<name>_point`, see the PostGIS adapter README) along. The PostGIS rule of the sink
+  configuration applies (`DataStructureSchema.derivesSinkColumns`): explicit `columns` give no typed columns, and an
+  attribute named by an explicit `geometryColumns` entry gives none. GeoServer draws the first geometry attribute; no selection publishes every column and
   draws the table's first geometry. An unknown geometry column with a selection, or
   an attribute the table lacks, fails the step. GeoServer validates `cqlFilter` only when it computes the native
   bounding box: with a supplied `nativeBoundingBox` an invalid filter is stored, and WFS `GetFeature` on the layer
@@ -96,7 +99,12 @@ publication and pruning; `datasinks` only resolves native table names and the na
   the layer is re-read and the step fails when the expected styles are absent.
 - **The native CRS is set explicitly**, from the sink data structure's geometry — the value the PostGIS adapter
   turns into the column SRID. GeoServer does not detect it on REST feature-type creation, leaving the layer invalid
-  under `REPROJECT_TO_DECLARED`. A supplied `nativeBoundingBox` is forwarded with only the lat/lon box
+  under `REPROJECT_TO_DECLARED`. The geometry is the one `geometryColumnRef` names, else the only geometry property,
+  else the only typed geometry column (`<name>_point`) of an attribute with more than one type; the CRS of a typed
+  geometry column is the `crs` of its `anyOf` branch. `geometryColumnRef` can name a geometry property, a typed
+  geometry column, or the attribute itself, because the portal offers the attributes: the attribute stands for its
+  typed geometry column, and an attribute with more than one geometry type fails the step with the names of its
+  columns. A supplied `nativeBoundingBox` is forwarded with only the lat/lon box
   recalculated; without one GeoServer computes both.
 - **Deletes are recursive and idempotent**: workspace and feature-type deletes send `recurse=true` and treat HTTP
   404 as success, so a compensation chain is safe whether or not the geo branch ran. On the config-event path, 409

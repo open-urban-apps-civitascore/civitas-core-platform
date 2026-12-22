@@ -72,9 +72,9 @@ describe('VersionInfoSection', () => {
     const { rerender } = render(<VersionInfoSection {...propsOf()} />)
     expect(screen.queryByTestId('versionOrigin')).not.toBeInTheDocument()
 
-    rerender(<VersionInfoSection {...propsOf({ origin: 'Individual' })} />)
+    rerender(<VersionInfoSection {...propsOf({ origin: 'Smart Data Models' })} />)
     expect(screen.getByText('origin')).toBeInTheDocument()
-    expect(screen.getByTestId('versionOrigin')).toHaveTextContent('Individual')
+    expect(screen.getByTestId('versionOrigin')).toHaveTextContent('Smart Data Models')
   })
 
   it('shows the name of the data structure only when it is given', () => {

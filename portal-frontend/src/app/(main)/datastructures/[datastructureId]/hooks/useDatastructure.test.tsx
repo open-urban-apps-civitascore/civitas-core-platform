@@ -32,6 +32,7 @@ const datastructureWithAvailableVersion: Datastructure = {
   id: 'structure-1',
   name: 'Test Datastructure',
   description: 'A test datastructure',
+  type: 'CUSTOM',
   createdAt: '2024-01-01',
   modifiedAt: '2024-01-01',
   dataStructureVersions: [
@@ -40,7 +41,6 @@ const datastructureWithAvailableVersion: Datastructure = {
       version: '1.0.0',
       description: null,
       dataStructureVersionStatus: 'AVAILABLE',
-      dataStructureVersionSource: 'OWN',
       createdAt: '2024-01-01',
       modifiedAt: '2024-01-01',
       dataStructureId: 'structure-1',

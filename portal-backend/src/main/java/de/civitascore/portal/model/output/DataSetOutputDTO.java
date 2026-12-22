@@ -50,8 +50,8 @@ public class DataSetOutputDTO extends BaseOutputDTO {
 
   @Schema(
       description =
-          "Type of saga currently in progress (CREATE, UPDATE, UNRELEASE, DELETE), or null when"
-              + " idle",
+          "Type of saga currently in progress (CREATE, UPDATE, UNRELEASE, DELETE,"
+              + " DASHBOARD_SYNC), or null when idle",
       accessMode = Schema.AccessMode.READ_ONLY)
   private PendingSagaType pendingSagaType;
 
@@ -62,4 +62,13 @@ public class DataSetOutputDTO extends BaseOutputDTO {
               + " across an unrelease. Decides whether a delete needs the teardown saga.",
       accessMode = Schema.AccessMode.READ_ONLY)
   private Boolean provisioned;
+
+  @Schema(
+      description =
+          "A change of dashboard rights has not reached the dashboard service yet. A dashboard"
+              + " sync saga brings it there; after a failed sync, the end of the next saga of the"
+              + " dataset or the next change of dashboard rights repeats it. Dashboard and data"
+              + " access are checked live and do not depend on it.",
+      accessMode = Schema.AccessMode.READ_ONLY)
+  private boolean dashboardAccessStale;
 }

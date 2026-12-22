@@ -351,7 +351,11 @@ class ConnectorValidatorTest {
         arguments("$.data[-1]", false),
         arguments("$.data.length()", false),
         arguments("$['a\\'b']", false),
-        arguments("$.1st", false));
+        arguments("$.1st", false),
+        arguments("$" + ".a".repeat(127), true),
+        arguments("$['" + "a".repeat(249) + "😀']", true),
+        arguments("$" + ".a".repeat(127) + "b", false),
+        arguments("$" + ".a".repeat(5000), false));
   }
 
   @ParameterizedTest(name = "{0} \"{1}\" accepted: {2}")

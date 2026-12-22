@@ -51,18 +51,19 @@ public record HttpConnectorConfiguration(
 
   /**
    * A JSON path of member names and array indexes only, so that the processor evaluates no filter
-   * or script expression.
+   * or script expression. The length check comes first because the repeated segment group recurses
+   * once per segment and overflows the stack on a long path.
    */
   static final String JSON_PATH =
-      "^\\$(\\.[A-Za-z_][A-Za-z0-9_-]*|\\['[^'\\\\]+'\\]|\\[[0-9]+\\])+$";
+      "^(?![\\s\\S]{256})\\$(\\.[A-Za-z_][A-Za-z0-9_-]*|\\['[^'\\\\]+'\\]|\\[[0-9]+\\])+$";
 
   /** The identifier the registry gives an API call: a lowercase UUID. */
   static final String API_CALL_ID =
       "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
   private static final String JSON_PATH_MESSAGE =
-      " must start with '$' and hold only member names and array indexes, as in $.data[0].id or"
-          + " $['next cursor']";
+      " must have at most 255 characters, start with '$' and hold only member names and array"
+          + " indexes, as in $.data[0].id or $['next cursor']";
 
   public HttpConnectorConfiguration {
     baseUrl = ConnectorUris.httpBaseUrl(baseUrl, "baseUrl");
