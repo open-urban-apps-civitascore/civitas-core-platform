@@ -12,7 +12,7 @@ The core does these things for each route. Do not do them again in your module:
 - It rejects methods that the route does not declare (405), bodies above the limit (413), forms with too many values, a token in the URL, and CORS from origins that are not configured.
 - It writes the access log and the audit of each write (`started` before your code, the result after it).
 - It answers errors in RFC 9457, or in the format of your error renderer.
-- It reads the allowed scopes that OPA sets through APISIX (`X-Allowed-Scope-Ids`, `X-Allowed-Pool-Ids`) when your code calls `AllowedScopes`, and gives 403 when the header is invalid, or missing on an `authenticated` route. On an `optional` route a missing header gives empty scopes, because APISIX does not forward the empty header that OPA returns for a caller without scopes. It never gives an unfiltered result. The gateway has no connection to OPA.
+- It reads the allowed scopes that OPA sets through APISIX (`X-Allowed-Scope-Ids`, `X-Allowed-Pool-Ids`) when your code calls `AllowedScopes`, and gives 403 when the header is invalid, or missing on an `authenticated` route. On an `optional` route a missing scope header gives empty scopes (a caller keeps the pools of its pool header), because APISIX does not forward the empty header that OPA returns for a caller without scopes. An anonymous request without a scope header gets empty scopes on every route; with only a pool header it gets 403. It never gives an unfiltered result. The gateway has no connection to OPA.
 - It gives health, readiness and Prometheus metrics.
 
 Your module does these things:
@@ -305,7 +305,7 @@ Change the CI job in `.gitlab/ci/service-gateway.yml` and the comment in `servic
 - **Tests with the core** in `service-gateway-application`: a module cannot depend on the core, so these tests run in the application. Use `GatewayRoutesTest` as the pattern: `@SpringBootTest` with `ServiceGatewayApplication` and your configuration, and `GatewayClient` for requests with and without a caller and with the scope headers (`scopes(...)`). Add your module as a test dependency there.
 - **Tests of the Rego** that sets the scope headers: in `authz/rego/test/`, with `authz/rego/run-tests.sh`.
 
-Test each route with an allowed and a blocked case: a caller who sees the entry, a caller who does not see it, `anonymous` on an `optional` route, and a missing scope header (403 on an `authenticated` route, empty scopes on an `optional` route). For a write, test the two audit entries.
+Test each route with an allowed and a blocked case: a caller who sees the entry, a caller who does not see it, `anonymous` on an `optional` route, and a missing scope header (for a caller: 403 on an `authenticated` route, empty scopes on an `optional` route; for `anonymous`: empty scopes, and 403 with only a pool header). For a write, test the two audit entries.
 
 Run the full reactor, never `-pl`: with `-pl`, Maven takes an old core from `~/.m2`.
 
