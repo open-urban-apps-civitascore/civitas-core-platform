@@ -72,9 +72,9 @@
         <!-- Must match the GeoTools inside the deployed GeoServer Cloud image (3.0.1.1 ships
              35.1), so a layer's CQL filter is checked by the parser GeoServer runs. -->
         <geotools.version>35.2</geotools.version>
-        <!-- Drop once the Spring Boot parent manages Tomcat >= 11.0.25: Boot 4.1.1 pins 11.0.24,
-             affected by GHSA-9xv2-5v5q-p794, GHSA-gcx9-497g-6cp6 and GHSA-h3x4-894j-xpx5. -->
-        <tomcat.version>11.0.26</tomcat.version>
+        <!-- Drop once the Spring Boot parent manages Tomcat >= 11.0.29: Boot 4.2.0 pins 11.0.27,
+             affected by CVE-2026-118028. -->
+        <tomcat.version>11.0.30</tomcat.version>
     </properties>
 
     <dependencyManagement>
