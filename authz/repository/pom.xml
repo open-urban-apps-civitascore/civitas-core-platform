@@ -22,9 +22,9 @@
         <owasp.encoder.version>1.6.0</owasp.encoder.version>
         <portal-model.version>1.0.0</portal-model.version>
         <assertj.version>3.27.7</assertj.version>
-        <!-- Drop once the Spring Boot parent manages Tomcat >= 11.0.25: Boot 4.1.1 pins 11.0.24,
-             affected by GHSA-9xv2-5v5q-p794, GHSA-gcx9-497g-6cp6 and GHSA-h3x4-894j-xpx5. -->
-        <tomcat.version>11.0.26</tomcat.version>
+        <!-- Drop once the Spring Boot parent manages Tomcat >= 11.0.29: Boot 4.2.0 pins 11.0.27,
+             affected by CVE-2026-118028. -->
+        <tomcat.version>11.0.30</tomcat.version>
         <!-- Spring Boot 4.1.1 pins jackson-bom to 3.1.5, vulnerable to CVE-2026-68497
              (jackson-databind DoS via unbounded number parsing). Override until a
              Spring Boot patch ships a fixed jackson-bom. -->
