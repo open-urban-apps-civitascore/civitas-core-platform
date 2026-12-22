@@ -797,7 +797,7 @@ _Written by `/implement`, one sub-section for each work item:_ _`### <project>#<
 - core: `ModuleRegistry` and `RouteTable` validate the modules and the controller mappings at start; `GatewayFilter` enforces in this order: correlation id, token in the URL (401), unknown path or switched-off module (404), CORS, method (405), caller from `X-Userinfo` (401), body size (413, also for a body without `Content-Length`), access log of a write (503); `OpaClient` is the list query (fail closed); `GatewayExceptionHandler` gives RFC 9457 problems; `AccessLog` writes the entries under `civitas.access`.
 - module `health`: `GET /health`. module `test`: the routes of section 3; it is not an auto-configuration, so a test imports it.
 - application: build profile `health` (default); the Maven Enforcer stops a build without a module profile, and the module poms ban a dependency on the core or another module. `application.yaml` with the secure defaults; probes and metrics on port 8081.
-- `service-gateway/Dockerfile` (same pinned base as `config-adapter`, user 1001, no curl, no `HEALTHCHECK`); `.gitlab/ci/service-gateway.yml` (dependency graph, build with a check that the test module is not in the jar, `mvn verify` with Testcontainers in `.dind`, image, Trivy scan, deploy), registered in `.gitlab-ci.yml`, `maven.yml` and the `setup-version` loop; service `service-gateway` in `dev-environment/apps/docker-compose.yml`, always started by `start-portal-dev.sh` (host ports 8093 and 8094), rebuilt by `update-portal-dev.sh -g`.
+- `service-gateway/Dockerfile` (same pinned base as `config-adapter`, user 1001, no curl, no `HEALTHCHECK`); `.gitlab/ci/service-gateway.yml` (dependency graph, build with a check that the test module is not in the jar, `mvn verify` with Testcontainers in `.dind`, image, Trivy scan, deploy), registered in `.gitlab-ci.yml`, `maven.yml` and the `setup-version` loop; service `service-gateway` in `dev-environment/apps/docker-compose.yml`, always started by `start-portal-dev.sh` (host ports 8093 and 8096), rebuilt by `update-portal-dev.sh -g`.
 
 **Tests** — 102 tests, all green on 2026-11-10 after the fixes, the refinement and the refactoring below: 97 without Docker (`mvn verify -DskipITs`), and `OpaContainerIT` (5) against a real OPA 1.22.0.
 
@@ -1883,7 +1883,7 @@ _Written by `/deliver`, one sub-section for each work item._
 - The log format must stay structured (`LOGGING_STRUCTURED_FORMAT_CONSOLE`, default `ecs`), else the gateway does not start. Liveness is down while stdout fails. The image sets `-XX:+ExitOnOutOfMemoryError`; a Helm value that sets `JAVA_OPTS` must keep it.
 - Ports: 8080 (module routes, `/health`), 8081 (liveness, readiness, Prometheus; no APISIX route).
 - Upgrade: the component is new. No migration, no data.
-- Dev environment: `start-portal-dev.sh` always starts the gateway (ports 8093, 8094); `update-portal-dev.sh -g` rebuilds it.
+- Dev environment: `start-portal-dev.sh` always starts the gateway (ports 8093, 8096); `update-portal-dev.sh -g` rebuilds it.
 
 **Documentation impact**
 

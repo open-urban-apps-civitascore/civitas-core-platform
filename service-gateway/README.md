@@ -35,7 +35,7 @@ mvn package -DskipTests -Phealth
 
 A build without a module profile fails. A module depends on `service-gateway-api` only; the Maven Enforcer stops a build that breaks this.
 
-In the dev environment, `dev-environment/start-portal-dev.sh` always starts the gateway (service `service-gateway` in [dev-environment/apps/docker-compose.yml](../dev-environment/apps/docker-compose.yml), ports 8093 and 8094). `dev-environment/update-portal-dev.sh -g` rebuilds it.
+In the dev environment, `dev-environment/start-portal-dev.sh` always starts the gateway (service `service-gateway` in [dev-environment/apps/docker-compose.yml](../dev-environment/apps/docker-compose.yml), ports 8093 and 8096). `dev-environment/update-portal-dev.sh -g` rebuilds it.
 
 The [Dockerfile](Dockerfile) has one stage only, as for `config-adapter`: the CI job `build-service-gateway` makes the jar, and the image copies it. This is an exception to the multi-stage rule of the container image guidelines; the runtime image has no build tools and no package manager. The JVM options come from `JDK_JAVA_OPTIONS`.
 

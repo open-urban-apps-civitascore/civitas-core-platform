@@ -284,7 +284,7 @@ services:
   # Service gateway (spec specs/2649-service-gateway.md). Always started by start-portal-dev.sh.
   # The Dockerfile copies the jar: build it first (cd ../../service-gateway && mvn package -DskipTests).
   # Image with the module "health" only; APISIX has no route to it yet (comes with SG-2).
-  # Host ports 8093/8094: 8095 is the Admin UI port of model-forge/vertical-slice.sh.
+  # Host ports 8093/8096: 8094 is model-forge-admin-ui, 8095 the Admin UI port of model-forge/vertical-slice.sh.
   service-gateway:
     build:
       context: ../../service-gateway
@@ -294,7 +294,7 @@ services:
     restart: unless-stopped
     ports:
       - "8093:8080"   # module routes and /health
-      - "8094:8081"   # liveness, readiness, metrics
+      - "8096:8081"   # liveness, readiness, metrics
     environment:
       JDK_JAVA_OPTIONS: "-XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
     read_only: true

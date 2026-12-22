@@ -1614,7 +1614,7 @@ echo "  Apache NiFi:      https://localhost:8443/nifi (login via Keycloak / OIDC
 echo "  OPA:              http://localhost:8181"
 echo "  AuthZ Repository: http://localhost:8091"
 echo "  Service Gateway:  http://localhost:8093/health (internal, no APISIX route yet)"
-echo "                    http://localhost:8094/actuator/health/readiness, /actuator/prometheus"
+echo "                    http://localhost:8096/actuator/health/readiness, /actuator/prometheus"
 echo
 echo "======================================================"
 echo "Default Development User"
