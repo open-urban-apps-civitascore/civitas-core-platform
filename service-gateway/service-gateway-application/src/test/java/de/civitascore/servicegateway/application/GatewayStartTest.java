@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.civitascore.servicegateway.api.ModuleDescriptor;
+import de.civitascore.servicegateway.api.PageLimits;
 import de.civitascore.servicegateway.api.RouteDescriptor;
+import de.civitascore.servicegateway.core.BodyBudgetProbe;
 import de.civitascore.servicegateway.core.GatewayStartException;
 import de.civitascore.servicegateway.module.test.TestModuleConfiguration;
 import java.io.BufferedReader;
@@ -181,6 +183,7 @@ class GatewayStartTest {
 
       // An open chunked request reserves the default limit of its route: the whole budget.
       try (Socket open = openChunkedRequest(port, "/v1/test/caller")) {
+        BodyBudgetProbe.awaitFull(context, java.time.Duration.ofSeconds(10));
         HttpResponse<String> write = client.postAs("alice", "/v1/test/items/new", new byte[500]);
 
         assertThat(write.statusCode()).isEqualTo(503);
@@ -204,6 +207,47 @@ class GatewayStartTest {
                     }))
         .satisfies(GatewayStartTest::isStartFailure)
         .hasStackTraceContaining("is async (Callable)");
+  }
+
+  // C8-3: a handler that is async through the type variable of a generic base also stops the start
+  @Test
+  void start_whenAModuleHandlerIsAsyncThroughAGenericBase_shouldFail() {
+    assertThatThrownBy(
+            () ->
+                start(
+                    new Class<?>[] {
+                      ServiceGatewayApplication.class,
+                      de.civitascore.servicegateway.probe.GenericAsyncProbeConfiguration.class
+                    }))
+        .satisfies(GatewayStartTest::isStartFailure)
+        .hasStackTraceContaining("is async (Callable)");
+  }
+
+  // A maximum page size below 1 stops the start; a positive value stays as configured
+  @Test
+  void start_whenMaxPageSizeIsBelowOne_shouldFail() {
+    for (String value : List.of("-1", "0")) {
+      assertThatThrownBy(
+              () ->
+                  start(
+                      new Class<?>[] {ServiceGatewayApplication.class},
+                      "gateway.limits.max-page-size=" + value))
+          .as(value)
+          .satisfies(GatewayStartTest::isStartFailure)
+          .hasStackTraceContaining("gateway.limits.max-page-size must be at least 1");
+    }
+  }
+
+  @Test
+  void start_whenMaxPageSizeIsPositive_shouldKeepIt() {
+    try (ConfigurableApplicationContext context =
+        start(new Class<?>[] {ServiceGatewayApplication.class}, "gateway.limits.max-page-size=7")) {
+      PageLimits limits = context.getBean(PageLimits.class);
+
+      assertThat(limits.maxPageSize()).isEqualTo(7);
+      assertThat(limits.pageSize(null)).isEqualTo(7);
+      assertThat(limits.pageSize(100)).isEqualTo(7);
+    }
   }
 
   // C9-1: async processing that the start check cannot see ends synchronously with 500
@@ -255,14 +299,6 @@ class GatewayStartTest {
             + "\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n";
     socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
     socket.getOutputStream().flush();
-    // Give the gateway time to reserve the budget for this request.
-    for (int i = 0; i < 50; i++) {
-      try {
-        Thread.sleep(20);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-      }
-    }
     return socket;
   }
 

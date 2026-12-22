@@ -92,6 +92,10 @@ public class ServiceGatewayAutoConfiguration {
   @Bean
   PageLimits serviceGatewayPageLimits(GatewayProperties properties) {
     int max = properties.limits().maxPageSize();
+    if (max < 1) {
+      throw new GatewayStartException(
+          "gateway.limits.max-page-size must be at least 1, but is " + max);
+    }
     return () -> max;
   }
 

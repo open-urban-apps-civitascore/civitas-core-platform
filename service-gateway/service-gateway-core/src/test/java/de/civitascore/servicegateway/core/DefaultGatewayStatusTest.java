@@ -7,6 +7,7 @@ import de.civitascore.servicegateway.api.GatewayStatus;
 import de.civitascore.servicegateway.api.ModuleDescriptor;
 import de.civitascore.servicegateway.api.RouteDescriptor;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** AC-4: status of the gateway from the dependencies of the modules. */
@@ -57,6 +58,17 @@ class DefaultGatewayStatusTest {
 
     assertThat(status.check().status()).isEqualTo(GatewayStatus.Status.DOWN);
     assertThat(status.requiredUp()).isFalse();
+  }
+
+  @Test
+  void check_whenTwoChecksShareANameAndOneIsDown_shouldShowTheNameDown() {
+    // The check that is down comes first: a later check with the same name must not hide it.
+    DefaultGatewayStatus status = status(check("db", true, false), check("db", false, true));
+
+    GatewayStatus.Snapshot snapshot = status.check();
+
+    assertThat(snapshot.status()).isEqualTo(GatewayStatus.Status.DOWN);
+    assertThat(snapshot.dependencies()).containsExactly(Map.entry("db", GatewayStatus.Status.DOWN));
   }
 
   private static DefaultGatewayStatus status(DependencyCheck optional, DependencyCheck required) {

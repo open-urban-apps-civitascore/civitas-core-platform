@@ -24,7 +24,11 @@ final class DefaultGatewayStatus implements GatewayStatus {
     Status overall = Status.UP;
     for (DependencyCheck check : checks) {
       boolean up = safeIsUp(check);
-      dependencies.put(check.name(), up ? Status.UP : Status.DOWN);
+      // Two checks can share a name: a check that is down keeps the name DOWN.
+      dependencies.merge(
+          check.name(),
+          up ? Status.UP : Status.DOWN,
+          (before, now) -> before == Status.DOWN ? Status.DOWN : now);
       if (!up) {
         if (check.required()) {
           overall = Status.DOWN;

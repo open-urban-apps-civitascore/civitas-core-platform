@@ -105,7 +105,8 @@ final class RouteTableHolder implements SmartInitializingSingleton {
   /** Stops the start when a module handler is async, also inside a {@code ResponseEntity}. */
   private static void checkNotAsync(HandlerMethod handler) {
     org.springframework.core.ResolvableType type =
-        org.springframework.core.ResolvableType.forMethodReturnType(handler.getMethod());
+        org.springframework.core.ResolvableType.forMethodReturnType(
+            handler.getMethod(), handler.getBeanType());
     if (org.springframework.http.HttpEntity.class.isAssignableFrom(type.toClass())) {
       type = type.as(org.springframework.http.HttpEntity.class).getGeneric(0);
     }

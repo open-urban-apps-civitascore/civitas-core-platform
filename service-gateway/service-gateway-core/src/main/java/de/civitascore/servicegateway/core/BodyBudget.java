@@ -61,4 +61,9 @@ final class BodyBudget {
   long capacity() {
     return capacity;
   }
+
+  /** Bytes reserved now. */
+  long used() {
+    return used.get();
+  }
 }
