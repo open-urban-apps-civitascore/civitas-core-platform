@@ -14,6 +14,7 @@ include:
   - .gitlab/ci/frontend.yml
   - .gitlab/ci/backend.yml
   - .gitlab/ci/config-adapter.yml
+  - .gitlab/ci/service-gateway.yml
   - .gitlab/ci/nifi-extensions.yml
   - .gitlab/ci/portal-model.yml
   - .gitlab/ci/authz.yml
@@ -97,7 +98,7 @@ setup-version:
           echo "${base}-${CI_COMMIT_SHORT_SHA}"
         fi
       }
-      for entry in PORTAL_MODEL:portal-model CONFIG_ADAPTER:config-adapter MODEL_FORGE:model-forge NIFI_EXTENSIONS:nifi-extensions; do
+      for entry in PORTAL_MODEL:portal-model CONFIG_ADAPTER:config-adapter MODEL_FORGE:model-forge NIFI_EXTENSIONS:nifi-extensions SERVICE_GATEWAY:service-gateway; do
         name="${entry%%:*}"
         version=$(component_version "${entry#*:}") || exit 1
         echo "${name}_VERSION=$version" >> version.env

@@ -3,8 +3,8 @@
 # update-portal-dev.sh – FOR DOCKER!
 # ----------------------------------------------------------------------------
 # Rebuild + hot-reload individual application containers (portal-frontend,
-# portal-backend, config-adapter) and the NiFi FROST NAR WITHOUT re-running the
-# full start-portal-dev.sh.
+# portal-backend, config-adapter, service-gateway) and the NiFi NARs WITHOUT
+# re-running the full start-portal-dev.sh.
 #
 # The dev stack runs production builds inside containers (no hot reload), so a
 # source change only shows up after the image is rebuilt AND the container is
@@ -18,6 +18,8 @@
 #                       in the cache — then rebuild the image.
 #   - config-adapter  : same as the backend (pre-built fat JAR via -Pdist); also recreates the
 #                       connection tester.
+#   - service-gateway : the Dockerfile copies a pre-built jar (profile "health"), so we
+#                       build the jar first, then rebuild the image.
 #   - nifi            : builds the FROST, HTTP and NGSI-LD NARs (PutFrostRecord,
 #                       GetHttpApiCall, PutNgsiLdEntity), replaces them in nifi/extensions and
 #                       restarts the NiFi container (recreates it when it mounts
@@ -30,6 +32,7 @@
 #
 # Usage:
 #   ./update-portal-dev.sh                 # rebuild + reload everything
+#   ./update-portal-dev.sh -g              # only the service gateway
 #   ./update-portal-dev.sh -f              # only the frontend
 #   ./update-portal-dev.sh -n              # only the NiFi NARs
 #   ./update-portal-dev.sh -b -c           # backend + config-adapter
@@ -65,6 +68,7 @@ DEV_VERSION="1.0.0-dev"                     # revision for portal-model / config
 DO_FRONTEND=false
 DO_BACKEND=false
 DO_CONFIG=false
+DO_GATEWAY=false
 DO_NIFI=false
 NO_CLEAN=false
 SKIP_MODEL_FORGE=false
@@ -81,6 +85,7 @@ Components:
   -f, --frontend         portal-frontend
   -b, --backend          portal-backend (rebuilds model-forge too)
   -c, --config-adapter   config-adapter and the connection tester
+  -g, --service-gateway  service gateway
   -n, --nifi             NiFi NARs (FROST, HTTP, NGSI-LD), then restart NiFi
   -a, --all              all of them (explicit)
 
@@ -98,8 +103,9 @@ while [ $# -gt 0 ]; do
         -f|--frontend)        DO_FRONTEND=true; component_selected=true ;;
         -b|--backend)         DO_BACKEND=true;  component_selected=true ;;
         -c|--config-adapter)  DO_CONFIG=true;   component_selected=true ;;
+        -g|--service-gateway) DO_GATEWAY=true;  component_selected=true ;;
         -n|--nifi)            DO_NIFI=true;     component_selected=true ;;
-        -a|--all)             DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_NIFI=true; component_selected=true ;;
+        -a|--all)             DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true; DO_NIFI=true; component_selected=true ;;
         --skip-model-forge)   SKIP_MODEL_FORGE=true ;;
         --no-clean)           NO_CLEAN=true ;;
         -h|--help)            usage; exit 0 ;;
@@ -110,7 +116,7 @@ done
 
 # Default: rebuild everything when no component was named.
 if [ "$component_selected" = "false" ]; then
-    DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_NIFI=true
+    DO_FRONTEND=true; DO_BACKEND=true; DO_CONFIG=true; DO_GATEWAY=true; DO_NIFI=true
 fi
 
 if [ "$NO_CLEAN" = "true" ]; then MVN_CLEAN=""; else MVN_CLEAN="clean"; fi
@@ -184,9 +190,22 @@ wait_healthy() {
     done
 }
 
+# Poll an HTTP endpoint until it answers 2xx, for at most <seconds>. Returns 1 on timeout.
+wait_http_ready() {
+    local name="$1" url="$2" seconds="$3" i=0
+    printf "  waiting for %s readiness" "$name"
+    until curl -s -f -o /dev/null "$url"; do
+        i=$((i + 1))
+        if [ "$i" -gt "$seconds" ]; then echo " ... TIMEOUT ($url) ✗"; return 1; fi
+        printf "."
+        sleep 1
+    done
+    echo " ... ready ✓"
+}
+
 echo "======================================================"
 echo "CIVITAS/CORE Platform - Update dev containers"
-echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG  nifi=$DO_NIFI"
+echo "  frontend=$DO_FRONTEND  backend=$DO_BACKEND  config-adapter=$DO_CONFIG  service-gateway=$DO_GATEWAY  nifi=$DO_NIFI"
 [ "$NO_CLEAN" = "true" ] && echo "  (incremental build: no 'clean')"
 echo "======================================================"
 echo
@@ -230,6 +249,18 @@ if [ "$DO_BACKEND" = "true" ]; then
     mvn_in_container "$PROJECT_ROOT/portal-backend" $MVN_CLEAN package -DskipTests -DskipITs \
         -Dconfig-adapter.version=$DEV_VERSION -Dportal-model.version=$DEV_VERSION -Dmodel-forge.version=$DEV_VERSION -q
     rebuild_image_and_recreate portal-backend civitas-portal-backend
+    echo
+fi
+
+# ---- service gateway (pre-built jar, profile "health") ----------------------
+if [ "$DO_GATEWAY" = "true" ]; then
+    echo "== service-gateway =="
+    echo "  Building service-gateway jar (containerized Maven)..."
+    mvn_in_container "$PROJECT_ROOT/service-gateway" $MVN_CLEAN package -DskipTests -DskipITs -q
+    rebuild_image_and_recreate service-gateway civitas-service-gateway
+    # The image has no HEALTHCHECK (no curl in the image), so wait_healthy only sees "started".
+    # Check readiness on the management port; fail when the gateway does not become ready.
+    wait_http_ready "service-gateway" "http://localhost:8096/actuator/health/readiness" 60
     echo
 fi
 

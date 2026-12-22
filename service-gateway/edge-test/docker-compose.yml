@@ -1,0 +1,124 @@
+# Files come into the images with COPY, not with bind mounts: bind mounts do not work with the
+# Docker daemon of the CI job (dind).
+#
+# Edge test of the service gateway (spec specs/2649-service-gateway.md, AC-15, AC-16, AC-19, AC-24).
+# It checks the APISIX chain in front of the gateway with the plugin configuration of the
+# deployment (civitas-core-deployment, components/service-gateway/apisix-plugins.yaml), not the
+# gateway itself: two echo services stand for the gateway and for FROST. OPA runs a stub policy
+# (opa/edge-test.rego), because the Rego for the routes of the gateway comes with the first module.
+#
+#   docker compose -p sg-edge -f service-gateway/edge-test/docker-compose.yml up -d --wait --wait-timeout 300
+#   docker compose -p sg-edge -f service-gateway/edge-test/docker-compose.yml run --rm tests
+#   docker compose -p sg-edge -f service-gateway/edge-test/docker-compose.yml down -v
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.7.3@sha256:8d1b6c24f08e12ed7623d1df421832b3cafabe221aa6b658b97288d07807582f
+    environment:
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
+      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+      ETCD_DATA_DIR: /etcd-data
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The same version as the deployment (components/apisix/images.yaml).
+  apisix:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM apache/apisix:3.19.0-ubuntu
+        COPY apisix-config.yaml /usr/local/apisix/conf/config.yaml
+    depends_on:
+      etcd:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9180'"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  keycloak:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM quay.io/keycloak/keycloak:26.6.4
+        COPY keycloak-realm.json /opt/keycloak/data/import/edge-realm.json
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 30s
+
+  opa:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM openpolicyagent/opa:1.21.1-static
+        COPY opa/edge-test.rego /policy/edge-test.rego
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=info", "/policy/edge-test.rego"]
+    healthcheck:
+      test: ["CMD", "/opa", "eval", "-f", "pretty", "true"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Stands for the service gateway: answers with the request it got and its name.
+  gateway-echo:
+    image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
+    environment:
+      HTTP_PORT: "8080"
+      ECHO_INCLUDE_ENV_VARS: "1"
+      ECHO_NAME: gateway
+    healthcheck: &echo_health
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:8080/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The real gateway, with the image that the deployment uses (components/service-gateway/images.yaml
+  # of civitas-core-deployment): its answer on /upstream-check is what the APISIX configuration Job
+  # and the hook Job of the chart wait for.
+  gateway-real:
+    # No healthcheck: the image has no HTTP client (probes come from Kubernetes); the test waits.
+    image: registry.gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/service-gateway:v1.0.0-3227-g4af50a3e7
+
+  # Stands for FROST on /v1/*.
+  frost-echo:
+    image: mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1
+    environment:
+      HTTP_PORT: "8080"
+      ECHO_INCLUDE_ENV_VARS: "1"
+      ECHO_NAME: frost
+    healthcheck: *echo_health
+
+  tests:
+    profiles: [tests]
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache bash curl jq
+        COPY seed.sh run-tests.sh /edge-test/
+    entrypoint: ["bash", "-c", "bash /edge-test/seed.sh && bash /edge-test/run-tests.sh"]
+    depends_on:
+      apisix:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      opa:
+        condition: service_healthy
+      gateway-echo:
+        condition: service_healthy
+      frost-echo:
+        condition: service_healthy
+      gateway-real:
+        condition: service_started

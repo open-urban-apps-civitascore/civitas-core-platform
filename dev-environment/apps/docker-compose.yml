@@ -3,6 +3,7 @@
 # ============================================================
 # Builds and runs config-adapter and portal-backend as Docker
 # containers for the "auto" startup mode in start-portal-dev.sh.
+# The service gateway always runs here.
 #
 # These services connect to the infrastructure already running
 # on civitas-network (Kafka, PostgreSQL, Keycloak, APISIX, etc.)
@@ -279,6 +280,28 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+
+  # Service gateway (spec specs/2649-service-gateway.md). Always started by start-portal-dev.sh.
+  # The Dockerfile copies the jar: build it first (cd ../../service-gateway && mvn package -DskipTests).
+  # Image with the module "health" only; APISIX has no route to it yet (comes with SG-2).
+  # Host ports 8093/8096: 8094 is model-forge-admin-ui, 8095 the Admin UI port of model-forge/vertical-slice.sh.
+  service-gateway:
+    build:
+      context: ../../service-gateway
+      dockerfile: Dockerfile
+    mem_limit: 384m
+    container_name: civitas-service-gateway
+    restart: unless-stopped
+    ports:
+      - "8093:8080"   # module routes and /health
+      - "8096:8081"   # liveness, readiness, metrics
+    environment:
+      JDK_JAVA_OPTIONS: "-XX:InitialRAMPercentage=20 -XX:MaxRAMPercentage=65 -XX:+ExitOnOutOfMemoryError"
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      - civitas-network
 
   # pgAdmin — optional web DB console for the portal Postgres (schemas: public + model_forge).
   # Off by default; started by start-portal-dev.sh only with --pgadmin. The "CIVITAS Portal DB"

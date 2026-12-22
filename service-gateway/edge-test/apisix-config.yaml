@@ -1,0 +1,27 @@
+# APISIX of the edge test: traditional mode with etcd, the default plugin list (as the deployment),
+# the control API for the health check status.
+apisix:
+  node_listen:
+    - 9080
+  enable_control: true
+  control:
+    ip: 0.0.0.0
+    port: 9090
+
+deployment:
+  role: traditional
+  role_traditional:
+    config_provider: etcd
+  admin:
+    admin_key:
+      - name: admin
+        key: edge-test-admin-key
+        role: admin
+    admin_listen:
+      port: 9180
+    allow_admin:
+      - 0.0.0.0/0
+  etcd:
+    host:
+      - "http://etcd:2379"
+    prefix: "/apisix"

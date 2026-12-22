@@ -980,6 +980,7 @@ docker rm -f civitas-config-adapter 2>/dev/null || true
 docker rm -f civitas-connection-tester 2>/dev/null || true
 docker rm -f civitas-portal-backend 2>/dev/null || true
 docker rm -f civitas-portal-frontend 2>/dev/null || true
+docker rm -f civitas-service-gateway 2>/dev/null || true
 docker rm -f civitas-model-forge-admin-ui 2>/dev/null || true
 sleep 1
 
@@ -1109,6 +1110,25 @@ if [ "$config_adapter_option" = "1" ] || [ "$backend_option" = "1" ] || [ "$STAR
     echo "  Application containers started: $COMPOSE_SERVICES"
     echo
 fi
+
+# ---- Service gateway (always, Docker) --------------------------------
+# Spec specs/2649-service-gateway.md. No dependency: the scopes come from APISIX in headers.
+# The image copies the jar from service-gateway-application/target/.
+echo "Building and starting the service gateway..."
+if ! mvn_build "$SCRIPT_DIR/../service-gateway" $MVN_CLEAN package -DskipTests -DskipITs -q; then
+    echo "ERROR: Service gateway build failed"
+    exit 1
+fi
+if [ ! -f "$SCRIPT_DIR/../service-gateway/service-gateway-application/target/service-gateway.jar" ]; then
+    echo "ERROR: no service-gateway.jar in service-gateway/service-gateway-application/target/"
+    echo "       Run once without --skip-build."
+    exit 1
+fi
+cd "$SCRIPT_DIR/apps"
+$DOCKER_COMPOSE --env-file "$SCRIPT_DIR/geoserver/.env" up -d $COMPOSE_BUILD service-gateway
+cd "$SCRIPT_DIR"
+wait_for_service "Service gateway" "http://localhost:8093/health" 60
+echo
 
 # ---- Command Line Mode (cmd) — build & run in new terminal -----------
 
@@ -1593,6 +1613,8 @@ echo "  APISIX Admin API: http://localhost:9180"
 echo "  Apache NiFi:      https://localhost:8443/nifi (login via Keycloak / OIDC)"
 echo "  OPA:              http://localhost:8181"
 echo "  AuthZ Repository: http://localhost:8091"
+echo "  Service Gateway:  http://localhost:8093/health (internal, no APISIX route yet)"
+echo "                    http://localhost:8096/actuator/health/readiness, /actuator/prometheus"
 echo
 echo "======================================================"
 echo "Default Development User"
@@ -1601,17 +1623,17 @@ echo
 echo "  Email:    dev@civitas.local"
 echo "  Password: dev123"
 echo
-if [ "$backend_option" = "1" ] || [ "$config_adapter_option" = "1" ] || [ "$frontend_option" = "1" ]; then
-    echo "======================================================"
-    echo "Application Logs (Docker mode)"
-    echo "======================================================"
-    echo
-    echo "  All app services:  cd dev-environment/apps && docker compose logs -f"
-    [ "$config_adapter_option" = "1" ] && echo "  Config Adapter:    cd dev-environment/apps && docker compose logs -f config-adapter"
-    [ "$backend_option" = "1" ] && echo "  Portal Backend:    cd dev-environment/apps && docker compose logs -f portal-backend"
-    [ "$frontend_option" = "1" ] && echo "  Portal Frontend:   cd dev-environment/apps && docker compose logs -f portal-frontend"
-    echo
-fi
+# The service gateway always runs in Docker, so this block is always shown.
+echo "======================================================"
+echo "Application Logs (Docker mode)"
+echo "======================================================"
+echo
+echo "  All app services:  cd dev-environment/apps && docker compose logs -f"
+[ "$config_adapter_option" = "1" ] && echo "  Config Adapter:    cd dev-environment/apps && docker compose logs -f config-adapter"
+[ "$backend_option" = "1" ] && echo "  Portal Backend:    cd dev-environment/apps && docker compose logs -f portal-backend"
+[ "$frontend_option" = "1" ] && echo "  Portal Frontend:   cd dev-environment/apps && docker compose logs -f portal-frontend"
+echo "  Service Gateway:   cd dev-environment/apps && docker compose logs -f service-gateway"
+echo
 echo "======================================================"
 echo "Cleanup"
 echo "======================================================"

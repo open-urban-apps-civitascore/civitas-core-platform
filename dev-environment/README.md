@@ -8,7 +8,7 @@ Docker Compose setup for running the **CIVITAS CORE Platform** locally.
 
 ```
 dev-environment/
-├── apps/       # Application services (Config Adapter + Portal Backend) as Docker containers
+├── apps/       # Application services (Config Adapter, Portal Backend, Service Gateway) as Docker containers
 ├── backend/    # Full backend stack — all services in Docker (CI/demos)
 ├── authz/      # AuthZ test data and integration tests
 ├── kafka/      # Kafka only
@@ -266,6 +266,7 @@ Superset startup does not create a second connection.
 | APISIX Gateway   | http://localhost:9080                           | Routes to backend via OPA authz |
 | OPA              | http://localhost:8181                           | Policy decision point |
 | AuthZ Repository | http://localhost:8091                           | User authorization context |
+| Service Gateway  | http://localhost:8093/health                    | Always started; management (readiness, metrics) on :8096 |
 | Kafka UI         | http://localhost:8090                           | |
 | FROST Server     | http://localhost:8085/FROST-Server/v1.1         | |
 | GeoServer Admin  | http://localhost:8082/geoserver/web             | admin / see geoserver/.env |
