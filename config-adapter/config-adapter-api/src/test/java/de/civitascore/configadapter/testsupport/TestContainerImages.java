@@ -63,7 +63,7 @@ public final class TestContainerImages {
   public static final String POSTGRES = "postgres:18-alpine";
 
   // renovate: datasource=docker
-  public static final String WIREMOCK = "wiremock/wiremock:3.13.2";
+  public static final String WIREMOCK = "wiremock/wiremock:3.13.3";
 
   // Context backend of NGSI-LD (spec D15): pinned by digest, the same image as in Helm and the
   // dev environment.
