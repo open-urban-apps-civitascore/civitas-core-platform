@@ -17,7 +17,7 @@
     <description>Apache NiFi adapter: transforms the engine-neutral pipeline graph into a curated NiFi flow and deploys it via the NiFi REST API</description>
 
     <properties>
-        <wiremock.version>3.13.2</wiremock.version>
+        <wiremock.version>3.13.3</wiremock.version>
         <archunit.version>1.5.1</archunit.version>
         <paho.version>1.2.5</paho.version>
         <!-- Must track the NiFi version the flows are deployed to (apache/nifi:2.13.0), so the tests
