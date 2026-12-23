@@ -89,7 +89,7 @@ services:
   # and the hook Job of the chart wait for.
   gateway-real:
     # No healthcheck: the image has no HTTP client (probes come from Kubernetes); the test waits.
-    image: registry.gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/service-gateway:v1.0.0-3227-g4af50a3e7
+    image: registry.gitlab.com/civitas-connect/civitas-core/civitas-core-v2/civitas-core-platform/service-gateway:v1.0.0-3227-g4af50a3e7@sha256:9bc2820e697834d1e239658b5579289aa173036e7544d722d5a6be7cf94699e4
 
   # Stands for FROST on /v1/*.
   frost-echo:
