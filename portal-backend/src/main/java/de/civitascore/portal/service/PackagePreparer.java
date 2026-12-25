@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import static de.civitascore.portal.service.PreparedMember.ALTERNATIVE_STYLE_REFS;
+import static de.civitascore.portal.service.PreparedMember.CONNECTION_TYPE;
 import static de.civitascore.portal.service.PreparedMember.DEFAULT_STYLE_REF;
 import static de.civitascore.portal.service.PreparedMember.DEFS;
 import static de.civitascore.portal.service.PreparedMember.DESCRIPTION;
@@ -11,11 +12,16 @@ import static de.civitascore.portal.service.PreparedMember.NAME;
 import static de.civitascore.portal.service.PreparedMember.NAMED_BY_DOCUMENT;
 import static de.civitascore.portal.service.PreparedMember.NODES;
 import static de.civitascore.portal.service.PreparedMember.NODE_REFERENCES;
+import static de.civitascore.portal.service.PreparedMember.SINK_KEYS;
 import static de.civitascore.portal.service.PreparedMember.SINK_REF;
 import static de.civitascore.portal.service.PreparedMember.SOURCE;
+import static de.civitascore.portal.service.PreparedMember.STAMPED_ID;
+import static de.civitascore.portal.service.PreparedMember.TABLES;
+import static de.civitascore.portal.service.PreparedMember.TABLE_ID;
 import static de.civitascore.portal.service.PreparedMember.TARGET;
 import static de.civitascore.portal.service.PreparedMember.TITLE;
 import static de.civitascore.portal.service.PreparedMember.dataSetInput;
+import static de.civitascore.portal.service.PreparedMember.dataSinkInput;
 import static de.civitascore.portal.service.PreparedMember.dataSinkType;
 import static de.civitascore.portal.service.PreparedMember.hasModel;
 import static de.civitascore.portal.service.PreparedMember.layerInput;
@@ -24,12 +30,14 @@ import static de.civitascore.portal.service.PreparedMember.namedApiInput;
 import static de.civitascore.portal.service.PreparedMember.optionalString;
 import static de.civitascore.portal.service.PreparedMember.requireNodes;
 import static de.civitascore.portal.service.PreparedMember.requireString;
+import static de.civitascore.portal.service.PreparedMember.sinkTables;
 import static de.civitascore.portal.service.PreparedMember.stringList;
 import static de.civitascore.portal.service.PreparedMember.styleInput;
 
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
 import de.civitascore.portal.model.connector.ConnectorJson;
 import de.civitascore.portal.model.connector.MalformedDataSourceRequestException;
+import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.model.input.LayerInputDTO;
 import de.civitascore.portal.model.input.MappingInputDTO;
@@ -39,6 +47,7 @@ import de.civitascore.portal.model.input.PackageMemberKind;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.service.PreparedMember.NodeReference;
+import de.civitascore.portal.service.PreparedMember.SinkTable;
 import de.civitascore.portal.service.connector.ConnectorValidator;
 import de.civitascore.portal.util.InvalidInputException;
 import jakarta.validation.ConstraintViolation;
@@ -46,12 +55,14 @@ import jakarta.validation.Validator;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -118,6 +129,8 @@ public class PackagePreparer {
     // After the checks of each member, so that a reference to a member of the wrong kind gets the
     // message about the kind.
     requireSameDataSet(members);
+    requireOneSinkOfEachType(members);
+    requireKnownTables(members);
     return prepared;
   }
 
@@ -189,9 +202,11 @@ public class PackagePreparer {
         yield new PreparedMember(member, name, null, null);
       }
       case DATASINK -> {
-        dataSinkType(member);
-        checkOptionalReference(member, ELEMENT, PackageMemberKind.DATASTRUCTURE, kinds);
-        yield new PreparedMember(member, name, null, null);
+        String description = optionalDescription(member);
+        requireKnownSinkKeys(member);
+        checkTables(member, kinds);
+        requireValid(dataSinkInput(member, name, description, element -> element), member);
+        yield new PreparedMember(member, name, description, null);
       }
       case PIPELINE -> {
         checkNodeReferences(member, kinds);
@@ -211,7 +226,7 @@ public class PackagePreparer {
                   member, ALTERNATIVE_STYLE_REFS, reference, PackageMemberKind.STYLE, kinds));
         }
         LayerInputDTO layer = layerInput(member, name);
-        layer.setDataSinkId(NOT_CREATED_YET);
+        layer.setTableId(NOT_CREATED_YET);
         requireValid(layer, member);
         yield new PreparedMember(member, name, null, null);
       }
@@ -317,6 +332,81 @@ public class PackagePreparer {
           member.getUrn(),
           "Member '%s' references '%s' in '%s', but that member belongs to another Dataset."
               .formatted(member.getUrn(), reference, field));
+    }
+  }
+
+  /** A Dataset has at most one Data sink of each type. A POSTGIS Data sink has all its tables. */
+  private void requireOneSinkOfEachType(List<PackageMemberInputDTO> members) {
+    Map<String, Set<DataSinkType>> typesOfDataSet = new HashMap<>();
+    for (PackageMemberInputDTO member : members) {
+      if (member.getKind() != PackageMemberKind.DATASINK) {
+        continue;
+      }
+      DataSinkType type = dataSinkType(member);
+      if (!typesOfDataSet
+          .computeIfAbsent(
+              key(member.getDataSetRef()), dataSet -> EnumSet.noneOf(DataSinkType.class))
+          .add(type)) {
+        throw new InvalidInputException(
+            CONNECTION_TYPE,
+            member.getUrn(),
+            "Member '%s' is a second Data sink of the type %s, but a Dataset can have only one."
+                .formatted(member.getUrn(), type));
+      }
+    }
+  }
+
+  /**
+   * A node and a layer name a table by its id in the Data sink that they reference. A node can have
+   * no table, because the platform accepts an unfinished Pipeline, but a layer needs one.
+   */
+  private void requireKnownTables(List<PackageMemberInputDTO> members) {
+    Map<String, Set<String>> tablesOfSink = new HashMap<>();
+    for (PackageMemberInputDTO member : members) {
+      if (member.getKind() == PackageMemberKind.DATASINK) {
+        tablesOfSink.put(
+            key(member.getUrn()),
+            sinkTables(member).stream().map(SinkTable::id).collect(Collectors.toSet()));
+      }
+    }
+    for (PackageMemberInputDTO member : members) {
+      if (member.getKind() == PackageMemberKind.PIPELINE) {
+        List<?> nodes = requireNodes(member);
+        for (int index = 0; index < nodes.size(); index++) {
+          if (nodes.get(index) instanceof Map<?, ?> node
+              && node.get(TABLE_ID) instanceof String tableId
+              && !tableId.isBlank()) {
+            String field = "%s[%d].%s".formatted(NODES, index, TABLE_ID);
+            requireKnownTable(member, field, tableId, node.get(SINK_REF), tablesOfSink);
+          }
+        }
+      } else if (member.getKind() == PackageMemberKind.LAYER) {
+        requireKnownTable(
+            member,
+            TABLE_ID,
+            requireString(member, TABLE_ID),
+            requireString(member, SINK_REF),
+            tablesOfSink);
+      }
+    }
+  }
+
+  private void requireKnownTable(
+      PackageMemberInputDTO member,
+      String field,
+      String tableId,
+      Object sinkRef,
+      Map<String, Set<String>> tablesOfSink) {
+    boolean known =
+        sinkRef instanceof String sink
+            && !sink.isBlank()
+            && tablesOfSink.getOrDefault(key(sink), Set.of()).contains(tableId);
+    if (!known) {
+      throw new InvalidInputException(
+          field,
+          member.getUrn(),
+          "Member '%s' references the table '%s' in '%s', but its Data sink has no such table."
+              .formatted(member.getUrn(), tableId, field));
     }
   }
 
@@ -470,6 +560,37 @@ public class PackagePreparer {
           member.getUrn(),
           "Member '%s' references '%s' in '%s', but this member is not of the kind %s."
               .formatted(member.getUrn(), reference, field, kindName(expected)));
+    }
+  }
+
+  private static void requireKnownSinkKeys(PackageMemberInputDTO member) {
+    member.getContent().keySet().stream()
+        .filter(key -> !SINK_KEYS.contains(key))
+        .sorted()
+        .findFirst()
+        .ifPresent(key -> {
+          throw invalidField(member, key, "a Data sink of a package cannot have this field");
+        });
+  }
+
+  /** Checks that each table has an id of its own and references a Data structure of the package. */
+  private void checkTables(PackageMemberInputDTO member, Map<String, PackageMemberKind> kinds) {
+    Set<String> ids = new HashSet<>();
+    List<SinkTable> tables = sinkTables(member);
+    for (int index = 0; index < tables.size(); index++) {
+      SinkTable table = tables.get(index);
+      if (!ids.add(table.id())) {
+        throw invalidField(
+            member,
+            "%s[%d].%s".formatted(TABLES, index, STAMPED_ID),
+            "two tables have the id '%s'".formatted(table.id()));
+      }
+      checkReference(
+          member,
+          "%s[%d].%s".formatted(TABLES, index, ELEMENT),
+          table.element(),
+          PackageMemberKind.DATASTRUCTURE,
+          kinds);
     }
   }
 

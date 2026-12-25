@@ -4,8 +4,11 @@ import de.civitascore.portal.model.connector.ConnectorConfiguration;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.input.DataSetInputDTO;
+import de.civitascore.portal.model.input.DataSinkConfigurationInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
 import de.civitascore.portal.model.input.DataStructureInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
@@ -21,7 +24,9 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.util.InvalidInputException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -55,6 +61,8 @@ record PreparedMember(
   static final String STANDARD = "standard";
   static final String VERSION = "version";
   static final String CONNECTION_TYPE = "connectionType";
+  static final String TABLES = "tables";
+  static final String TABLE_ID = "tableId";
   static final String SOURCE = "source";
   static final String TARGET = "target";
   static final String NODES = "nodes";
@@ -102,8 +110,15 @@ record PreparedMember(
           "not");
 
   /**
+   * The keys that the document of a Data sink can have. The install reads the document key by key,
+   * so another key would get lost without a message.
+   */
+  static final Set<String> SINK_KEYS =
+      Set.of(CONNECTION_TYPE, TABLES, SCHEMA, STAMPED_ID, TITLE, DESCRIPTION);
+
+  /**
    * The version token of a reference to the newest version. A Pipeline references its Data sources
-   * in this form, as the editor does, and its Mappings and Data sinks by a fixed version.
+   * and Data sinks in this form, as the editor does, and its Mappings by a fixed version.
    */
   private static final String LATEST = ":latest";
 
@@ -123,15 +138,35 @@ record PreparedMember(
           new NodeReference("sourceRef", PackageMemberKind.DATASOURCE),
           new NodeReference("lookupSourceRef", PackageMemberKind.DATASOURCE),
           new NodeReference("mappingRef", PackageMemberKind.MAPPING),
-          new NodeReference(SINK_REF, PackageMemberKind.DATASINK));
+          new NodeReference(SINK_REF, PackageMemberKind.DATASINK),
+          new NodeReference(ELEMENT, PackageMemberKind.DATASTRUCTURE));
+
+  /**
+   * A table in the document of a POSTGIS Data sink. The nodes and the layers of the package name
+   * the table by the id. The platform gives the table of the copy a new id.
+   */
+  record SinkTable(String id, String name, String element) {}
 
   /**
    * What a member became on this instance. The install keeps the copy in each form that a reference
    * of a later member needs: a Data source references its Data structure by the id of the version,
-   * a Mapping and a Data sink by the versioned URN, a Pipeline its Data sources by the logical URN
-   * and the id, and a layer its Data sink and its styles by the id.
+   * a Mapping and a table by the versioned URN, a Pipeline its Data sources and Data sinks by the
+   * logical URN and the id, and a layer its table and its styles by the id.
+   *
+   * @param tableIds the ids of the new tables by the ids of the package; empty for each member that
+   *     has no tables
    */
-  record Copy(String logicalUrn, String versionedUrn, UUID shellId, UUID versionId) {}
+  record Copy(
+      String logicalUrn,
+      String versionedUrn,
+      UUID shellId,
+      UUID versionId,
+      Map<String, UUID> tableIds) {
+
+    Copy(String logicalUrn, String versionedUrn, UUID shellId, UUID versionId) {
+      this(logicalUrn, versionedUrn, shellId, versionId, Map.of());
+    }
+  }
 
   PackageMemberKind kind() {
     return member.getKind();
@@ -345,24 +380,87 @@ record PreparedMember(
   }
 
   /**
-   * Returns the input for a Data sink copy of the type that {@code connectionType} names. The other
-   * fields of the document are the configuration of the sink, without the keys that the registry
-   * owns. Its {@code element} references the versioned URN of the Data structure copy. A FROST sink
-   * accepts no key but {@code port} and {@code element}.
+   * Returns the input for a Data sink copy of the type that {@code connectionType} names. Each
+   * table references the versioned URN of its Data structure copy, and has no id, because the
+   * platform gives a new table its id.
    */
   DataSinkInputDTO dataSinkInput(UUID dataSetId, Function<String, Copy> copies) {
-    Map<String, Object> configuration =
-        withoutKeys(member.getContent(), CONNECTION_TYPE, SCHEMA, STAMPED_ID, TITLE, DESCRIPTION);
-    String element = optionalString(configuration, ELEMENT);
-    if (element != null) {
-      configuration.put(ELEMENT, copies.apply(element).versionedUrn());
+    DataSinkInputDTO input =
+        dataSinkInput(member, name, description, element -> copies.apply(element).versionedUrn());
+    input.setDataSetId(dataSetId);
+    return input;
+  }
+
+  /**
+   * Returns the Data sink that the document of a Data sink member describes.
+   *
+   * @param elementOf gives the Data structure version of a table for its {@code element}
+   */
+  static DataSinkInputDTO dataSinkInput(
+      PackageMemberInputDTO member,
+      String name,
+      String description,
+      UnaryOperator<String> elementOf) {
+    DataSinkConfigurationInputDTO configuration = new DataSinkConfigurationInputDTO();
+    for (SinkTable table : sinkTables(member)) {
+      DataSinkTableInputDTO tableInput = new DataSinkTableInputDTO();
+      tableInput.setName(table.name());
+      tableInput.setElement(elementOf.apply(table.element()));
+      configuration.getTables().add(tableInput);
     }
 
     DataSinkInputDTO input = new DataSinkInputDTO();
-    input.setDataSetId(dataSetId);
+    input.setName(name);
+    input.setDescription(description);
     input.setDataSinkType(dataSinkType(member));
     input.setConfiguration(configuration);
     return input;
+  }
+
+  /** Returns the tables in the document of a Data sink, or an empty list if it has none. */
+  static List<SinkTable> sinkTables(PackageMemberInputDTO member) {
+    Object value = member.getContent().get(TABLES);
+    if (value == null) {
+      return List.of();
+    }
+    if (!(value instanceof List<?> entries)) {
+      throw new InvalidInputException(
+          TABLES,
+          member.getUrn(),
+          "Member '%s': '%s' must be a list of tables.".formatted(member.getUrn(), TABLES));
+    }
+    List<SinkTable> tables = new ArrayList<>();
+    for (int index = 0; index < entries.size(); index++) {
+      Map<?, ?> table = entries.get(index) instanceof Map<?, ?> entry ? entry : Map.of();
+      tables.add(
+          new SinkTable(
+              requireTableField(member, table, index, STAMPED_ID),
+              requireTableField(member, table, index, NAME),
+              requireTableField(member, table, index, ELEMENT)));
+    }
+    return tables;
+  }
+
+  private static String requireTableField(
+      PackageMemberInputDTO member, Map<?, ?> table, int index, String field) {
+    if (table.get(field) instanceof String value && !value.isBlank()) {
+      return value;
+    }
+    String path = "%s[%d].%s".formatted(TABLES, index, field);
+    throw new InvalidInputException(
+        path, member.getUrn(), "Member '%s' needs '%s'.".formatted(member.getUrn(), path));
+  }
+
+  /**
+   * Returns the ids of the new tables by the ids of the package. The name connects the two: the
+   * platform keeps the name of a table, and the name is unique in the Dataset.
+   */
+  Map<String, UUID> tableIds(Collection<DataSinkTable> created) {
+    Map<String, UUID> idsByName = new HashMap<>();
+    created.forEach(table -> idsByName.put(table.getName(), table.getId()));
+    Map<String, UUID> ids = new HashMap<>();
+    sinkTables(member).forEach(table -> ids.put(table.id(), idsByName.get(table.name())));
+    return ids;
   }
 
   /** Returns the type of a Data sink from the {@code connectionType} of its document. */
@@ -404,8 +502,9 @@ record PreparedMember(
 
   /**
    * Returns a copy of the nodes with each reference bound to its copy, and collects the ids of the
-   * Data sources and Data sinks that the nodes reference. A Data source reference names the newest
-   * version, a Mapping and a Data sink reference a fixed version.
+   * Data sources and Data sinks that the nodes reference. A Data source and a Data sink reference
+   * name the newest version, a Mapping and a Data structure reference a fixed version. A node that
+   * writes into a table gets the id of the new table.
    */
   private static List<Object> withBoundReferences(
       List<?> nodes, Function<String, Copy> copies, Set<UUID> sourceIds, Set<UUID> sinkIds) {
@@ -426,8 +525,11 @@ record PreparedMember(
               sourceIds.add(copy.shellId());
             }
             case DATASINK -> {
-              boundNode.put(reference.field(), copy.versionedUrn());
+              boundNode.put(reference.field(), copy.logicalUrn() + LATEST);
               sinkIds.add(copy.shellId());
+              if (boundNode.get(TABLE_ID) instanceof String tableId && !tableId.isBlank()) {
+                boundNode.put(TABLE_ID, copy.tableIds().get(tableId).toString());
+              }
             }
             default -> boundNode.put(reference.field(), copy.versionedUrn());
           }
@@ -453,13 +555,14 @@ record PreparedMember(
   }
 
   /**
-   * Returns the input for a layer copy in the Dataset, with the ids of the Data sink copy and of
-   * the style copies. The layer API has no {@code keywords}, so the install ignores them.
+   * Returns the input for a layer copy in the Dataset, with the ids of the new table and of the
+   * style copies. The layer API has no {@code keywords}, so the install ignores them.
    */
   LayerInputDTO layerInput(UUID dataSetId, Function<String, Copy> copies) {
     LayerInputDTO input = layerInput(member, name);
     input.setDataSetId(dataSetId);
-    input.setDataSinkId(copyOf(member, SINK_REF, copies).shellId());
+    input.setTableId(
+        copyOf(member, SINK_REF, copies).tableIds().get(requireString(member, TABLE_ID)));
     String defaultStyle = optionalString(member.getContent(), DEFAULT_STYLE_REF);
     if (defaultStyle != null) {
       input.setDefaultStyleId(copies.apply(defaultStyle).shellId());

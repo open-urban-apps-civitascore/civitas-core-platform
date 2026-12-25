@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
       "urn:core:standard:test:datasource:environment:cadastredb:b7cx8sr5i1";
   private static final String CADASTRE_MAPPING_URN =
       "urn:core:standard:test:mapping:environment:cadastretotree:jd1uf7qtd1";
+  private static final String TREE_TABLE_ID = "street-trees";
   private static final String TREE_TABLE_URN =
       "urn:core:standard:test:datasink:environment:treetable:x9dj5i0jl2";
   private static final String CADASTRE_IMPORT_URN =
@@ -563,8 +565,18 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(nodeOfKind(pipeline, "mapping"))
         .containsEntry(
             "mappingRef", lineFor(lines, CADASTRE_MAPPING_URN).get("versionedUrn").asString());
+    Map<String, Object> sink = storedContent(lineFor(lines, TREE_TABLE_URN));
+    assertThat(sink.get("tables"))
+        .asInstanceOf(InstanceOfAssertFactories.list(Map.class))
+        .singleElement()
+        .satisfies(table -> {
+          assertThat(table.get("name")).isEqualTo("street_trees");
+          assertThat(table.get("element"))
+              .isEqualTo(lineFor(lines, STREET_TREE_URN).get("versionedUrn").asString());
+          assertThat(nodeOfKind(pipeline, "sink")).containsEntry("tableId", table.get("id"));
+        });
     assertThat(nodeOfKind(pipeline, "sink"))
-        .containsEntry("sinkRef", lineFor(lines, TREE_TABLE_URN).get("versionedUrn").asString());
+        .containsEntry("sinkRef", lineFor(lines, TREE_TABLE_URN).get("urn").asString() + ":latest");
     assertThat(lineFor(lines, TREES_LAYER_URN).get("name").asString()).isEqualTo("street_trees");
     JsonNode dataSet =
         json(get("/datasets/" + lineFor(lines, DATASET_URN).get("shellId").asString()).getBody());
@@ -608,11 +620,11 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
             "MAPPING",
             "DATA_SINK",
             "PIPELINE");
-    assertThat(storedContent(lineFor(lines, SENSOR_STORE_URN)))
+    assertThat(nodeOfKind(storedContent(lineFor(lines, AIR_IMPORT_URN)), "sink"))
+        .containsEntry(
+            "sinkRef", lineFor(lines, SENSOR_STORE_URN).get("urn").asString() + ":latest")
         .containsEntry("port", "ThingTree")
         .containsEntry("element", lineFor(lines, STATION_URN).get("versionedUrn").asString());
-    assertThat(nodeOfKind(storedContent(lineFor(lines, AIR_IMPORT_URN)), "sink"))
-        .containsEntry("sinkRef", lineFor(lines, SENSOR_STORE_URN).get("versionedUrn").asString());
   }
 
   @Test
@@ -1032,13 +1044,12 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
             "Writes the trees into a table with a geometry column",
             "connectionType",
             "postgis",
-            "tableName",
-            "street_trees",
-            "element",
-            STREET_TREE_URN));
+            "tables",
+            List.of(
+                Map.of("id", TREE_TABLE_ID, "name", "street_trees", "element", STREET_TREE_URN))));
   }
 
-  /** A FROST sink with the port that a find-or-create of the whole SensorThings tree needs. */
+  /** A FROST sink. The sink node of the pipeline has the port and the Data structure. */
   private static Map<String, Object> sensorStore() {
     return member(
         "datasink",
@@ -1053,11 +1064,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
             "title",
             "Sensor store",
             "connectionType",
-            "frost",
-            "port",
-            "ThingTree",
-            "element",
-            STATION_URN));
+            "frost"));
   }
 
   /** The pipeline of the tree map: a cron trigger, the source, the mapping and the sink. */
@@ -1071,7 +1078,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
                 Map.of("cronExpression", "0 * * * * ?", "cronPreview", "every minute")),
             node("n-source", "source", Map.of("sourceRef", CADASTRE_URN)),
             node("n-mapping", "mapping", Map.of("mappingRef", CADASTRE_MAPPING_URN)),
-            node("n-sink", "sink", Map.of("sinkRef", TREE_TABLE_URN)),
+            node("n-sink", "sink", Map.of("sinkRef", TREE_TABLE_URN, "tableId", TREE_TABLE_ID)),
             node("n-end", "end", Map.of()));
     return member(
         "pipeline",
@@ -1081,14 +1088,20 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
         Map.of("nodes", nodes, "edges", edgesThrough(nodes)));
   }
 
-  /** The pipeline of the air quality package: the feed, the mapping and the FROST sink. */
+  /**
+   * The pipeline of the air quality package: the feed, the mapping and the FROST sink with the port
+   * that a find-or-create of the whole SensorThings tree needs.
+   */
   private static Map<String, Object> airImport() {
     List<Map<String, Object>> nodes =
         List.of(
             node("n-start", "start", Map.of()),
             node("n-source", "source", Map.of("sourceRef", AIR_FEED_URN)),
             node("n-mapping", "mapping", Map.of("mappingRef", AIR_MAPPING_URN)),
-            node("n-sink", "sink", Map.of("sinkRef", SENSOR_STORE_URN)),
+            node(
+                "n-sink",
+                "sink",
+                Map.of("sinkRef", SENSOR_STORE_URN, "port", "ThingTree", "element", STATION_URN)),
             node("n-end", "end", Map.of()));
     return member(
         "pipeline",
@@ -1140,6 +1153,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     document.put("description", "The street trees of the district");
     document.put("keywords", List.of("tree", "green"));
     document.put("sinkRef", TREE_TABLE_URN);
+    document.put("tableId", TREE_TABLE_ID);
     document.put("attribute", List.of("treeId", "species", "position"));
     document.put("geometryColumnRef", "position");
     document.put("defaultStyleRef", GREEN_URN);

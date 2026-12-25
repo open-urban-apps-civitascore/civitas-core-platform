@@ -2,7 +2,6 @@ package de.civitascore.portal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -22,6 +21,7 @@ import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -33,6 +33,7 @@ import de.civitascore.portal.model.entity.UseCase;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.model.input.DataSetInputDTO;
 import de.civitascore.portal.model.input.DataSinkInputDTO;
+import de.civitascore.portal.model.input.DataSinkTableInputDTO;
 import de.civitascore.portal.model.input.DataSourceInputDTO;
 import de.civitascore.portal.model.input.DataStructureInputDTO;
 import de.civitascore.portal.model.input.DataStructureVersionInputDTO;
@@ -67,6 +68,8 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.InOrder;
@@ -149,6 +152,7 @@ class UseCaseServiceTest {
   private static final UUID GREEN_ID = UUID.fromString("99999999-9999-4000-8000-00000000000c");
   private static final UUID ORANGE_ID = UUID.fromString("99999999-9999-4000-8000-00000000000d");
   private static final UUID LAYER_ID = UUID.fromString("99999999-9999-4000-8000-00000000000e");
+  private static final UUID TABLE_ID = UUID.fromString("99999999-9999-4000-8000-00000000000f");
   private static final String MAPPING_LOGICAL_URN =
       "urn:core:platform:civitas:mapping:common:99999999-9999-4000-8000-00000000000f";
   private static final String MAPPING_VERSIONED_URN = MAPPING_LOGICAL_URN + ":1.0.0";
@@ -756,8 +760,14 @@ class UseCaseServiceTest {
     verify(dataSinkService).create(sinkCaptor.capture());
     assertThat(sinkCaptor.getValue().getDataSetId()).isEqualTo(DATASET_ID);
     assertThat(sinkCaptor.getValue().getDataSinkType()).isEqualTo(DataSinkType.POSTGIS);
-    assertThat(sinkCaptor.getValue().getConfiguration())
-        .containsOnly(entry("tableName", "trees"), entry("element", VERSIONED_URN));
+    assertThat(sinkCaptor.getValue().getName()).isEqualTo("Tree table");
+    assertThat(sinkCaptor.getValue().getDescription()).isEqualTo("Writes the trees into a table");
+    assertThat(sinkCaptor.getValue().getConfiguration().getTables())
+        .extracting(
+            DataSinkTableInputDTO::getId,
+            DataSinkTableInputDTO::getName,
+            DataSinkTableInputDTO::getElement)
+        .containsExactly(tuple(null, "trees", VERSIONED_URN));
     verify(pipelineService).create(pipelineCaptor.capture());
     PipelineInputDTO pipeline = pipelineCaptor.getValue();
     assertThat(pipeline.getDataSetId()).isEqualTo(DATASET_ID);
@@ -770,7 +780,9 @@ class UseCaseServiceTest {
         .containsEntry("sourceRef", SOURCE_LOGICAL_URN + ":latest")
         .containsKey("x-ui-position");
     assertThat(nodes.get(2)).containsEntry("mappingRef", MAPPING_VERSIONED_URN);
-    assertThat(nodes.get(3)).containsEntry("sinkRef", SINK_VERSIONED_URN);
+    assertThat(nodes.get(3))
+        .containsEntry("sinkRef", SINK_LOGICAL_URN + ":latest")
+        .containsEntry("tableId", TABLE_ID.toString());
     assertThat(useCase.getArtifacts())
         .extracting(UseCaseArtifact::getArtifactType)
         .containsExactly(
@@ -783,7 +795,132 @@ class UseCaseServiceTest {
   }
 
   @Test
+  void install_whenPipelineWritesToFrost_bindsTheElementOfTheNodeAndKeepsThePort() {
+    stubCreate();
+    stubDatapool();
+    stubDataSource();
+    stubDataSet();
+    stubMapping();
+    stubDataSink();
+    stubPipeline();
+
+    useCaseService.install(
+        request(
+            DATAPOOL_ID,
+            tree(),
+            sqlSource(FOREIGN_URN),
+            dataSet(),
+            mapping(),
+            frostSink(),
+            pipeline(Map.of("sinkRef", SINK_URN, "port", "ThingTree", "element", FOREIGN_URN))));
+
+    verify(dataSinkService).create(sinkCaptor.capture());
+    assertThat(sinkCaptor.getValue().getDataSinkType()).isEqualTo(DataSinkType.FROST);
+    assertThat(sinkCaptor.getValue().getConfiguration().getTables()).isEmpty();
+    verify(pipelineService).create(pipelineCaptor.capture());
+    assertThat(nodesOf(pipelineCaptor.getValue()).get(3))
+        .containsEntry("sinkRef", SINK_LOGICAL_URN + ":latest")
+        .containsEntry("port", "ThingTree")
+        .containsEntry("element", VERSIONED_URN)
+        .doesNotContainKey("tableId");
+  }
+
+  @Test
+  void install_whenANodeNamesATableThatTheDataSinkDoesNotHave_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    sqlSource(FOREIGN_URN),
+                    dataSet(),
+                    mapping(),
+                    postgisSink(),
+                    pipeline(Map.of("sinkRef", SINK_URN, "tableId", "parks")))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("the table 'parks' in 'nodes[3].tableId'")
+        .hasMessageContaining("its Data sink has no such table");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenALayerNamesATableThatTheDataSinkDoesNotHave_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, dataSet(), frostSink(), layer("trees", null, null))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("the table 'tree-table' in 'tableId'")
+        .hasMessageContaining("its Data sink has no such table");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenADataSetHasTwoDataSinksOfOneType_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, dataSet(), frostSink(), in(DATASET_URN, parkSink()))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("is a second Data sink of the type FROST");
+
+    verifyNoChange();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"tableName", "port", "element", "entityTypes"})
+  void install_whenADataSinkHasAKeyThatTheInstallDoesNotRead_changesNothing(String key) {
+    stubDatapool();
+    Map<String, Object> document = new LinkedHashMap<>(postgisSink().getContent());
+    document.put(key, "value");
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    dataSet(),
+                    member(PackageMemberKind.DATASINK, SINK_URN, null, null, document))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("field '" + key + "'")
+        .hasMessageContaining("a Data sink of a package cannot have this field");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenTwoTablesHaveTheSameId_changesNothing() {
+    stubDatapool();
+    Map<String, Object> document = new LinkedHashMap<>(postgisSink().getContent());
+    document.put(
+        "tables",
+        List.of(
+            Map.of("id", "tree-table", "name", "trees", "element", FOREIGN_URN),
+            Map.of("id", "tree-table", "name", "parks", "element", FOREIGN_URN)));
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    dataSet(),
+                    member(PackageMemberKind.DATASINK, SINK_URN, null, null, document))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("tables[1].id")
+        .hasMessageContaining("two tables have the id 'tree-table'");
+
+    verifyNoChange();
+  }
+
+  @Test
   void install_whenPackageHasAMap_createsTheLayerWithTheIdsOfTheCopies() {
+    stubCreate();
     stubDatapool();
     stubDataSet();
     stubDataSink();
@@ -798,13 +935,14 @@ class UseCaseServiceTest {
                 layer("trees", GREEN_STYLE_URN, List.of(ORANGE_STYLE_URN)),
                 style(ORANGE_STYLE_URN, "trees-orange"),
                 style(GREEN_STYLE_URN, "trees-green"),
-                frostSink(),
+                postgisSink(),
+                tree(),
                 dataSet()));
 
     verify(layerService).create(layerCaptor.capture());
     LayerInputDTO layer = layerCaptor.getValue();
     assertThat(layer.getDataSetId()).isEqualTo(DATASET_ID);
-    assertThat(layer.getDataSinkId()).isEqualTo(SINK_ID);
+    assertThat(layer.getTableId()).isEqualTo(TABLE_ID);
     assertThat(layer.getDefaultStyleId()).isEqualTo(GREEN_ID);
     assertThat(layer.getAlternativeStyleIds()).containsExactly(ORANGE_ID);
     assertThat(layer.getLayerName()).isEqualTo("trees");
@@ -814,8 +952,9 @@ class UseCaseServiceTest {
     assertThat(useCase.getArtifacts())
         .extracting(UseCaseArtifact::getArtifactType, UseCaseArtifact::getName)
         .containsExactly(
+            tuple(UseCaseArtifactType.DATA_STRUCTURE, "Tree"),
             tuple(UseCaseArtifactType.DATA_SET, "Trees"),
-            tuple(UseCaseArtifactType.DATA_SINK, "Sensor store"),
+            tuple(UseCaseArtifactType.DATA_SINK, "Tree table"),
             tuple(UseCaseArtifactType.STYLE, "trees-orange"),
             tuple(UseCaseArtifactType.STYLE, "trees-green"),
             tuple(UseCaseArtifactType.LAYER, "trees"));
@@ -1097,6 +1236,10 @@ class UseCaseServiceTest {
     sink.setId(SINK_ID);
     sink.setConfigurationLogicalUrn(SINK_LOGICAL_URN);
     sink.setConfigurationUrn(SINK_VERSIONED_URN);
+    DataSinkTable table = new DataSinkTable();
+    table.setId(TABLE_ID);
+    table.setName("trees");
+    sink.getTables().add(table);
     when(dataSinkService.create(any())).thenReturn(sink);
   }
 
@@ -1149,8 +1292,8 @@ class UseCaseServiceTest {
     document.put(TITLE, "Tree table");
     document.put("description", "Writes the trees into a table");
     document.put("connectionType", "postgis");
-    document.put("tableName", "trees");
-    document.put("element", FOREIGN_URN);
+    document.put(
+        "tables", List.of(Map.of("id", "tree-table", "name", "trees", "element", FOREIGN_URN)));
     return member(PackageMemberKind.DATASINK, SINK_URN, null, null, document);
   }
 
@@ -1160,7 +1303,7 @@ class UseCaseServiceTest {
         SINK_URN,
         null,
         null,
-        Map.of(TITLE, "Sensor store", "connectionType", "frost", "port", "ThingTree"));
+        Map.of(TITLE, "Sensor store", "connectionType", "frost"));
   }
 
   private static PackageMemberInputDTO sink(String connectionType) {
@@ -1172,8 +1315,15 @@ class UseCaseServiceTest {
         Map.of(TITLE, "Sensor store", "connectionType", connectionType));
   }
 
-  /** A Pipeline document whose sink node references the member with the identity. */
+  /** A Pipeline document whose sink node writes into the tree table of the referenced member. */
   private static PackageMemberInputDTO pipeline(String sinkReference) {
+    return pipeline(Map.of("sinkRef", sinkReference, "tableId", "tree-table"));
+  }
+
+  /** A Pipeline document whose sink node has the fields. */
+  private static PackageMemberInputDTO pipeline(Map<String, Object> sinkFields) {
+    Map<String, Object> sinkNode = new LinkedHashMap<>(sinkFields);
+    sinkNode.putAll(Map.of("id", "n-sink", "kind", "sink", "label", "Tree table"));
     Map<String, Object> position = Map.of("x", 0, "y", 120);
     List<Map<String, Object>> nodes =
         List.of(
@@ -1198,7 +1348,7 @@ class UseCaseServiceTest {
                 "Row to tree",
                 "mappingRef",
                 MAPPING_URN),
-            Map.of("id", "n-sink", "kind", "sink", "label", "Tree table", "sinkRef", sinkReference),
+            sinkNode,
             Map.of("id", "n-end", "kind", "end", "label", "End"));
     List<Map<String, Object>> edges =
         List.of(
@@ -1231,6 +1381,7 @@ class UseCaseServiceTest {
     document.put(TITLE, "Street trees");
     document.put("keywords", List.of("tree"));
     document.put("sinkRef", SINK_URN);
+    document.put("tableId", "tree-table");
     if (defaultStyle != null) {
       document.put("defaultStyleRef", defaultStyle);
     }
@@ -1341,7 +1492,7 @@ class UseCaseServiceTest {
         PARKS_SINK_URN,
         null,
         null,
-        Map.of(TITLE, "Park store", "connectionType", "frost", "port", "ThingPark"));
+        Map.of(TITLE, "Park store", "connectionType", "frost"));
   }
 
   private static PackageMemberInputDTO parkApi() {

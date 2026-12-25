@@ -16,6 +16,7 @@ import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
+import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.SagaInFlightException;
@@ -73,6 +74,7 @@ public class UninstallGuard {
   private final PipelineRepository pipelineRepository;
   private final DataSourceRepository dataSourceRepository;
   private final DataSinkRepository dataSinkRepository;
+  private final LayerRepository layerRepository;
   private final ModelRegistryGateway modelRegistryGateway;
 
   /**
@@ -207,7 +209,10 @@ public class UninstallGuard {
         notRecorded(dataSet.getStyles(), Style::getId, UseCaseArtifactType.STYLE, journal));
     notCreated.put(
         "layer",
-        notRecorded(dataSet.getLayers(), Layer::getId, UseCaseArtifactType.LAYER, journal));
+        // Not dataSet.getLayers(): the uninstall deletes the Data sinks before the Dataset, and
+        // their layers go with them. A loaded collection on the Dataset would undo that deletion.
+        notRecorded(
+            layerRepository.findByDataSetId(id), Layer::getId, UseCaseArtifactType.LAYER, journal));
     notCreated.values().removeIf(List::isEmpty);
     if (notCreated.isEmpty()) {
       return;

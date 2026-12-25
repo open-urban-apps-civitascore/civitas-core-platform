@@ -27,6 +27,7 @@ import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
+import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.PipelineRepository;
 import de.civitascore.portal.service.MappingService.MappingSummary;
 import de.civitascore.portal.util.ResourceInUseException;
@@ -106,6 +107,7 @@ class UninstallGuardTest {
   @Mock private PipelineRepository pipelineRepository;
   @Mock private DataSourceRepository dataSourceRepository;
   @Mock private DataSinkRepository dataSinkRepository;
+  @Mock private LayerRepository layerRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
 
   @InjectMocks private UninstallGuard guard;
@@ -192,8 +194,8 @@ class UninstallGuardTest {
   void requireRemovable_whenTheDataSetContainsOnlyWhatTheUseCaseCreated_passes() {
     DataSet dataSet = dataSet(DataSetStatus.DRAFT);
     dataSet.getPipelines().add(pipeline(PIPELINE_ID));
-    dataSet.getLayers().add(layer(LAYER_ID));
     dataSetIs(dataSet);
+    when(layerRepository.findByDataSetId(DATASET_ID)).thenReturn(List.of(layer(LAYER_ID)));
     when(mappingService.list(DATASET_ID)).thenReturn(List.of(mapping(MAPPING_ID, MAPPING_URN)));
     dataSourceIs(DataSourceStatus.DRAFT);
     pipelinesOfTheDataSourceAreIn(DATASET_ID);
@@ -209,9 +211,9 @@ class UninstallGuardTest {
     dataSet.getPipelines().add(pipeline(OTHER_PIPELINE_ID));
     dataSet.getNamedApis().add(namedApi(OTHER_API_ID));
     dataSet.getStyles().add(style(OTHER_STYLE_ID));
-    dataSet.getLayers().add(layer(LAYER_ID));
-    dataSet.getLayers().add(layer(OTHER_LAYER_ID));
     dataSetIs(dataSet);
+    when(layerRepository.findByDataSetId(DATASET_ID))
+        .thenReturn(List.of(layer(LAYER_ID), layer(OTHER_LAYER_ID)));
     when(mappingService.list(DATASET_ID))
         .thenReturn(
             List.of(

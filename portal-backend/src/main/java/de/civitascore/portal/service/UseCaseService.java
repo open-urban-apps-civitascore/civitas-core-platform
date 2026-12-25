@@ -357,7 +357,7 @@ public class UseCaseService {
     return line(UseCaseArtifactType.MAPPING, prepared, null, pin.logicalUrn(), pin.versionedUrn());
   }
 
-  /** Creates the Data sink in the Dataset. */
+  /** Creates the Data sink in the Dataset, with its tables. */
   private UseCaseArtifact installDataSink(
       PreparedMember prepared, UUID dataSetId, Map<String, Copy> copies) {
     DataSink sink =
@@ -366,7 +366,12 @@ public class UseCaseService {
 
     register(
         prepared,
-        new Copy(sink.getConfigurationLogicalUrn(), sink.getConfigurationUrn(), sink.getId(), null),
+        new Copy(
+            sink.getConfigurationLogicalUrn(),
+            sink.getConfigurationUrn(),
+            sink.getId(),
+            null,
+            prepared.tableIds(sink.getTables())),
         copies);
     return line(
         UseCaseArtifactType.DATA_SINK,
@@ -400,7 +405,7 @@ public class UseCaseService {
     return line(UseCaseArtifactType.STYLE, prepared, style.getId(), null, null);
   }
 
-  /** Creates the layer in the Dataset, with the ids of the Data sink copy and of the styles. */
+  /** Creates the layer in the Dataset, with the ids of the new table and of the styles. */
   private UseCaseArtifact installLayer(
       PreparedMember prepared, UUID dataSetId, Map<String, Copy> copies) {
     Layer layer =
