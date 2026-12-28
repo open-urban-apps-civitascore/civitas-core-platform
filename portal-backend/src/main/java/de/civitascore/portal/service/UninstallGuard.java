@@ -3,6 +3,7 @@ package de.civitascore.portal.service;
 import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
+import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
@@ -14,6 +15,7 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.LayerRepository;
@@ -45,9 +47,9 @@ import org.springframework.stereotype.Component;
  * <p>The uninstall removes only what the install created. The lines of the use case record it, and
  * all checks compare with the lines in the same way ({@link Journal}). A Dataset goes with all that
  * it contains, and a Data structure goes with all its versions. So a Pipeline, Mapping, Data sink,
- * named API, style or layer in a Dataset, and a version of a Data structure, that the install did
- * not create, stop the uninstall. A change to an artifact that the install created does not stop
- * it.
+ * named API, style, layer or dashboard in a Dataset, and a version of a Data structure, that the
+ * install did not create, stop the uninstall. A change to an artifact that the install created does
+ * not stop it.
  *
  * <p>An artifact is in use when something that the use case did not create references it. The
  * references between the artifacts of the use case do not count, because the uninstall removes both
@@ -75,6 +77,7 @@ public class UninstallGuard {
   private final DataSourceRepository dataSourceRepository;
   private final DataSinkRepository dataSinkRepository;
   private final LayerRepository layerRepository;
+  private final DashboardRepository dashboardRepository;
   private final ModelRegistryGateway modelRegistryGateway;
 
   /**
@@ -181,8 +184,8 @@ public class UninstallGuard {
 
   /**
    * The removal of a Dataset removes all that it contains. A user can add a Pipeline, a Mapping, a
-   * Data sink, a named API, a style or a layer to an installed Dataset, and the uninstall must not
-   * remove it. The message names the kinds, and the log has the ids.
+   * Data sink, a named API, a style, a layer or a dashboard to an installed Dataset, and the
+   * uninstall must not remove it. The message names the kinds, and the log has the ids.
    */
   private void requireOnlyCreatedMembers(DataSet dataSet, Journal journal) {
     UUID id = dataSet.getId();
@@ -217,6 +220,13 @@ public class UninstallGuard {
         // their layers go with them. A loaded collection on the Dataset would undo that deletion.
         notRecorded(
             layerRepository.findByDataSetId(id), Layer::getId, UseCaseArtifactType.LAYER, journal));
+    notCreated.put(
+        "dashboard",
+        // An install creates no dashboard, so each one is the work of a user.
+        dashboardRepository.findByDataSetId(id).stream()
+            .map(Dashboard::getId)
+            .map(UUID::toString)
+            .toList());
     notCreated.values().removeIf(List::isEmpty);
     if (notCreated.isEmpty()) {
       return;

@@ -14,6 +14,7 @@ import de.civitascore.portal.model.embedded.DataSetStatus;
 import de.civitascore.portal.model.embedded.DataSourceStatus;
 import de.civitascore.portal.model.embedded.PendingSagaType;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
+import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
 import de.civitascore.portal.model.entity.DataSource;
@@ -25,6 +26,7 @@ import de.civitascore.portal.model.entity.Pipeline;
 import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
+import de.civitascore.portal.repository.DashboardRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.LayerRepository;
@@ -81,6 +83,8 @@ class UninstallGuardTest {
   private static final UUID OTHER_LAYER_ID =
       UUID.fromString("b6b6b6b6-b6b6-4000-8000-0000000000b6");
 
+  private static final UUID DASHBOARD_ID = UUID.fromString("b7b7b7b7-b7b7-4000-8000-0000000000b7");
+
   private static final String STRUCTURE_URN =
       "urn:core:platform:civitas:datastructure:common:20202020-2020-4000-8000-000000000002";
   private static final String VERSIONED_STRUCTURE_URN = STRUCTURE_URN + ":1.0.0";
@@ -108,6 +112,7 @@ class UninstallGuardTest {
   @Mock private DataSourceRepository dataSourceRepository;
   @Mock private DataSinkRepository dataSinkRepository;
   @Mock private LayerRepository layerRepository;
+  @Mock private DashboardRepository dashboardRepository;
   @Mock private ModelRegistryGateway modelRegistryGateway;
 
   @InjectMocks private UninstallGuard guard;
@@ -220,13 +225,15 @@ class UninstallGuardTest {
                 mapping(MAPPING_ID, MAPPING_URN), mapping(OTHER_MAPPING_ID, OTHER_MAPPING_URN)));
     when(dataSinkRepository.findByDataSetId(DATASET_ID))
         .thenReturn(List.of(dataSink(OTHER_SINK_ID)));
+    when(dashboardRepository.findByDataSetId(DATASET_ID)).thenReturn(List.of(dashboard()));
 
     Throwable refused = catchThrowable(() -> guard.requireRemovable(USE_CASE_ID, treeMap()));
 
     assertThat(refused)
         .isInstanceOf(ResourceInUseException.class)
         .hasMessageContaining("Dataset 'Street trees' contains artifacts")
-        .hasMessageContaining(": Pipeline, Mapping, Data sink, named API, style, layer.");
+        .hasMessageContaining(
+            ": Pipeline, Mapping, Data sink, named API, style, layer, dashboard.");
     assertThat(((ResourceInUseException) refused).getBlockedBy())
         .containsExactly(
             "Pipeline " + OTHER_PIPELINE_ID,
@@ -234,7 +241,8 @@ class UninstallGuardTest {
             "Data sink " + OTHER_SINK_ID,
             "named API " + OTHER_API_ID,
             "style " + OTHER_STYLE_ID,
-            "layer " + OTHER_LAYER_ID);
+            "layer " + OTHER_LAYER_ID,
+            "dashboard " + DASHBOARD_ID);
     verifyNoInteractions(dataSourceService, dataStructureService);
   }
 
@@ -388,6 +396,12 @@ class UninstallGuardTest {
     Layer layer = new Layer();
     layer.setId(id);
     return layer;
+  }
+
+  private static Dashboard dashboard() {
+    Dashboard dashboard = new Dashboard();
+    dashboard.setId(DASHBOARD_ID);
+    return dashboard;
   }
 
   private static Style style(UUID id) {

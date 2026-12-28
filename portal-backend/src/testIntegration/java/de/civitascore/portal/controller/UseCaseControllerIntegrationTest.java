@@ -905,6 +905,38 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("DELETE refuses a use case with a dashboard, because an install creates none")
+  void uninstall_whenDataSetHasADashboard_returnsConflictUntilItIsDeleted() {
+    ResponseEntity<String> installed =
+        post(request(portalData.dataPool().getId(), PACKAGE_ID, dataSet()));
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    String id = json(installed.getBody()).get("id").asString();
+    UUID dataSetId = shellIdOf(linesOf(installed), DATASET_URN);
+    String dashboards = "/datasets/" + dataSetId + "/visualizations";
+    ResponseEntity<String> added =
+        post(dashboards, Map.of("visualizationType", "DASHBOARD", "name", "Trees by district"));
+    assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+
+    ResponseEntity<String> refused = delete("/use-cases/" + id);
+
+    assertThat(refused.getStatusCode()).as("%s", refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(refused.getBody())
+        .contains("artifacts that the use case did not create: dashboard.");
+    String addedId = json(added.getBody()).get("id").asString();
+    // The API hides a dashboard that is not published, so the test reads the row.
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "select count(*) from dashboards where id = ?",
+                Integer.class,
+                UUID.fromString(addedId)))
+        .isEqualTo(1);
+    assertThat(delete(dashboards + "/" + addedId).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(delete("/use-cases/" + id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+  }
+
+  @Test
   @DisplayName("DELETE returns 404 for a use casethat does not exist")
   void uninstall_whenUseCaseIsUnknown_returnsNotFound() {
     assertThat(delete("/use-cases/" + UUID.randomUUID()).getStatusCode())
