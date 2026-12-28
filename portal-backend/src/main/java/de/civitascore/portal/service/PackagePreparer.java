@@ -36,6 +36,7 @@ import static de.civitascore.portal.service.PreparedMember.styleInput;
 
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
 import de.civitascore.portal.model.connector.ConnectorJson;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration;
 import de.civitascore.portal.model.connector.MalformedDataSourceRequestException;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
@@ -635,7 +636,28 @@ public class PackagePreparer {
         .ifPresent(violation -> {
           throw invalidField(member, violation.path(), violation.message());
         });
+    if (connector instanceof HttpConnectorConfiguration http) {
+      requireNoVersionInApiCalls(member, http);
+    }
     return connector;
+  }
+
+  /**
+   * An API call can name a Data structure version by its id. The id belongs to one instance, so a
+   * package cannot know it. The install must also not use it: for this route, OPA checks only the
+   * Data pool, so nobody checked that the caller can read the version.
+   */
+  private static void requireNoVersionInApiCalls(
+      PackageMemberInputDTO member, HttpConnectorConfiguration connector) {
+    List<HttpConnectorConfiguration.ApiCall> apiCalls = connector.apiCalls();
+    for (int index = 0; index < apiCalls.size(); index++) {
+      if (apiCalls.get(index).dataStructureVersionId() != null) {
+        throw invalidField(
+            member,
+            "connector.apiCalls[%d].dataStructureVersionId".formatted(index),
+            "a package cannot name a Data structure version of an instance");
+      }
+    }
   }
 
   /**

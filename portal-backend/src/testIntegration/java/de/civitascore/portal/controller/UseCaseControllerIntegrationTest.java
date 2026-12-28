@@ -297,6 +297,38 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("POST refuses a version in an API call, also when the request facts carry it")
+  void install_whenAnApiCallNamesAVersionOfThisInstance_returnsBadRequestAndCreatesNothing() {
+    DataPool pool = portalData.dataPool();
+    String versionId =
+        portalData
+            .attachModel(
+                portalData.dataStructureVersion(portalData.dataStructure()),
+                portalData.dataStructureVersionModel("Tree"))
+            .getId()
+            .toString();
+    long structures = dataStructureRepository.count();
+    Map<String, Object> body =
+        request(
+            pool.getId(),
+            PACKAGE_ID,
+            member("Tree cadastre", treeModel()),
+            httpSource(Map.of("name", "Trees", "dataStructureVersionId", versionId)));
+    // The gateway copies this field of each body into the request facts. The endpoint does not have
+    // the field, so without a check the version would look like one that OPA has seen.
+    body.put("connector", Map.of("apiCalls", List.of(Map.of("dataStructureVersionId", versionId))));
+
+    ResponseEntity<String> installed = post(body);
+
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(installed.getBody()).contains("connector.apiCalls[0].dataStructureVersionId");
+    assertThat(useCaseRepository.count()).isZero();
+    assertThat(dataStructureRepository.count()).isEqualTo(structures);
+  }
+
+  @Test
   @DisplayName("GET returns the use cases, the newest first")
   void getAll_whenTwoPackagesAreInstalled_returnsTheNewestFirst() {
     assertThat(post(request(PACKAGE_ID, member("Tree cadastre", treeModel()))).getStatusCode())
@@ -1182,6 +1214,20 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     document.put("columns", List.of("tree_id", "species"));
     document.put("user", "cadastre");
     document.put("password", "cadastre");
+    return member("datasource", SOURCE_URN, null, null, document);
+  }
+
+  /** An HTTP Data source with one API call, as a package carries it. */
+  private static Map<String, Object> httpSource(Map<String, Object> apiCall) {
+    Map<String, Object> document = new LinkedHashMap<>();
+    document.put("$schema", DATASOURCE_SCHEMA);
+    document.put("id", SOURCE_URN);
+    document.put("title", "Tree service");
+    document.put("description", "Reads the trees from the service of the city");
+    document.put("connectionType", "http");
+    document.put("element", FOREIGN_URN);
+    document.put("baseUrl", "https://trees.example.org/v1");
+    document.put("apiCalls", List.of(apiCall));
     return member("datasource", SOURCE_URN, null, null, document);
   }
 

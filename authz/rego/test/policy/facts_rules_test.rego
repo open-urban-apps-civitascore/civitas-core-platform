@@ -706,6 +706,9 @@ install_deny := [
 	{"name": "installer reading B installs into A", "ctx": installer_reading_b, "facts": {"/datapoolId": pool_a}},
 	{"name": "installer without DATAPOOL_READ installs into a pool", "ctx": installer_without_pool_read, "facts": {"/datapoolId": pool_a}},
 	{"name": "pool id is not a UUID", "ctx": tenant_installer, "facts": {"/datapoolId": "pool-a"}},
+	{"name": "body names a version in an API call", "ctx": tenant_installer, "facts": {"/datapoolId": pool_a, api_calls: [version_a]}},
+	{"name": "body without a pool names a version", "ctx": tenant_installer, "facts": {"/dataStructureVersionId": version_a}},
+	{"name": "body names a Datapool Scope", "ctx": tenant_installer, "facts": {"/datapoolId": pool_a, "/datapoolScope/datapoolIds": [pool_b]}},
 ]
 
 test_use_case_install_allow if {

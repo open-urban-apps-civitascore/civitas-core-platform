@@ -208,20 +208,30 @@ datastructure_create_from_version if permission_eval.holds_tenant_wide("DATASTRU
 # counts. The backend refuses Data sources and Datasets without a pool, so a null or absent pool
 # adds no condition.
 #
+# The gateway copies each allow-listed field of the body, also a field that this endpoint does not
+# have. The backend trusts the ids in the facts, so an id that this rule did not check must not
+# pass: the rule denies a request whose facts name more than the pool.
+#
 # The Data sources read the data structure versions that the install creates in the same request.
 # OPA cannot see these ids. The backend vouches for them and for the pool that this rule checked
 # (UseCaseService, RequestFactsVerifier.withVouchedIds).
 
 use_case_install if {
-	request_facts.ok
+	names_only_the_pool
 	request_facts.value_or_null("/datapoolId") == null
 }
 
 use_case_install if {
+	names_only_the_pool
 	pool_id := request_facts.value("/datapoolId")
 	request_facts.is_uuid(pool_id)
 	holds_on_pool("DATASET_CREATE", pool_id)
 	holds_on_pool("DATAPOOL_READ", pool_id)
+}
+
+names_only_the_pool if {
+	request_facts.ok
+	object.keys(request_facts.facts) - {"/datapoolId"} == set()
 }
 
 # =============================================================================

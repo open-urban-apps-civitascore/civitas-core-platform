@@ -1123,6 +1123,21 @@ class UseCaseServiceTest {
   }
 
   @Test
+  void install_whenApiCallNamesADataStructureVersion_changesNothingAndNamesTheField() {
+    stubDatapool();
+    Map<String, Object> apiCall =
+        Map.of("name", "Trees", "path", "/trees", "dataStructureVersionId", VERSION_ID.toString());
+
+    assertThatThrownBy(
+            () -> useCaseService.install(request(DATAPOOL_ID, tree(), httpSource(apiCall))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(SOURCE_URN)
+        .hasMessageContaining("field 'connector.apiCalls[0].dataStructureVersionId'");
+
+    verifyNoChange();
+  }
+
+  @Test
   void findByIdOrThrow_whenUseCaseDoesNotExist_throwsResourceNotFound() {
     UUID unknownId = UUID.fromString("99999999-9999-4000-8000-000000000009");
     when(useCaseRepository.findById(unknownId)).thenReturn(Optional.empty());
