@@ -79,8 +79,8 @@ public class UninstallGuard {
 
   /**
    * What the use case created, as its lines record it. All checks ask this record: an artifact with
-   * a row in the portal by the shell id of a line, an artifact in the registry by the URN or the
-   * versioned URN of a line.
+   * a row in the portal by the shell id of a line, a version of a Data structure by the version id
+   * of a line, an artifact in the registry by the URN of a line.
    */
   private record Journal(List<UseCaseArtifact> lines) {
 
@@ -89,11 +89,15 @@ public class UninstallGuard {
       return ofType(type).anyMatch(line -> shellId.equals(line.getShellId()));
     }
 
-    /** Whether a line of the type records the URN, as its URN or as its versioned URN. */
-    boolean records(UseCaseArtifactType type, String urn) {
-      return urn != null
-          && ofType(type)
-              .anyMatch(line -> urn.equals(line.getUrn()) || urn.equals(line.getVersionedUrn()));
+    /** Whether a line of the type records the logical URN. */
+    boolean records(UseCaseArtifactType type, String logicalUrn) {
+      return ofType(type).anyMatch(line -> logicalUrn.equals(line.getUrn()));
+    }
+
+    /** Whether a line of a Data structure records the version. */
+    boolean recordsVersion(UUID versionId) {
+      return ofType(UseCaseArtifactType.DATA_STRUCTURE)
+          .anyMatch(line -> versionId.equals(line.getVersionId()));
     }
 
     /** Whether a line of any type records the logical URN. */
@@ -241,15 +245,17 @@ public class UninstallGuard {
 
   /**
    * The removal of a Data structure removes all its versions. A user can add a version to an
-   * installed Data structure, and the uninstall must not remove it. A version keeps its URN when a
-   * user changes its model, so a changed version of the install still counts as created.
+   * installed Data structure, and the uninstall must not remove it. A version keeps its id when a
+   * user changes its model, so a changed version of the install still counts as created. The URN
+   * does not show who created a version: after a user deletes the installed version, the next new
+   * version can get its number and its URN.
    */
   private static void requireOnlyCreatedVersions(DataStructure dataStructure, Journal journal) {
     List<String> notCreated =
         dataStructure.getDataStructureVersions().stream()
-            .filter(version ->
-                !journal.records(UseCaseArtifactType.DATA_STRUCTURE, version.getModelUrn()))
-            .map(version -> version.getId().toString())
+            .map(DataStructureVersion::getId)
+            .filter(versionId -> !journal.recordsVersion(versionId))
+            .map(UUID::toString)
             .toList();
     if (!notCreated.isEmpty()) {
       throw new ResourceInUseException(

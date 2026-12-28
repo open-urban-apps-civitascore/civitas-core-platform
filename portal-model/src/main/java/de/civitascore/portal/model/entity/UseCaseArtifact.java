@@ -50,6 +50,14 @@ public class UseCaseArtifact extends BaseEntity {
   @Column(name = "shell_id")
   private UUID shellId;
 
+  /**
+   * The id of the version row that the install created for a Data structure; null for the other
+   * types. The URN does not identify the version, because a new version can get the number, and
+   * thus the URN, of a deleted one.
+   */
+  @Column(name = "version_id")
+  private UUID versionId;
+
   /** The logical CORE URN of the artifact on this instance. */
   @Column(name = "urn", length = URN_LENGTH)
   private String urn;

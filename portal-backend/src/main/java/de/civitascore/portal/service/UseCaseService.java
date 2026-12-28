@@ -231,12 +231,15 @@ public class UseCaseService {
         prepared,
         new Copy(logicalUrn, version.getModelUrn(), structure.getId(), version.getId()),
         copies);
-    return line(
-        UseCaseArtifactType.DATA_STRUCTURE,
-        prepared,
-        structure.getId(),
-        logicalUrn,
-        version.getModelUrn());
+    UseCaseArtifact line =
+        line(
+            UseCaseArtifactType.DATA_STRUCTURE,
+            prepared,
+            structure.getId(),
+            logicalUrn,
+            version.getModelUrn());
+    line.setVersionId(version.getId());
+    return line;
   }
 
   /**

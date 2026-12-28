@@ -5,6 +5,9 @@
 -- happened, so it must stay when a user deletes an artifact that it names. A foreign key would
 -- block the deletion or delete the line together with the artifact.
 --
+-- A line of a Data structure also has the id of the version that the install created. A new version
+-- can get the number and the URN of a deleted one, so only the id identifies the version.
+--
 -- An uninstall removes the artifacts of a use case and keeps its record. The record gets the time
 -- of the uninstall in uninstalled_at.
 --
@@ -39,6 +42,7 @@ CREATE TABLE use_case_artifacts
     artifact_type   VARCHAR(32)                 NOT NULL,
     name            VARCHAR(255),
     shell_id        UUID,
+    version_id      UUID,
     urn             VARCHAR(1024),
     versioned_urn   VARCHAR(1024),
     origin          VARCHAR(1024),

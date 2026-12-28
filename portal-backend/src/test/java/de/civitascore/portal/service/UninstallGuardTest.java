@@ -306,6 +306,18 @@ class UninstallGuardTest {
         .hasMessageContaining("used by an artifact that the use case did not create");
   }
 
+  @Test
+  void requireRemovable_whenANewVersionHasTheUrnOfTheInstalledOne_throwsResourceInUse() {
+    // The platform gives the number and the URN of a deleted version out again.
+    dataStructureHas(version(OTHER_VERSION_ID, VERSIONED_STRUCTURE_URN));
+
+    assertThatThrownBy(() -> guard.requireRemovable(USE_CASE_ID, treeMap()))
+        .isInstanceOf(ResourceInUseException.class)
+        .hasMessageContaining("has a version that the use case did not create")
+        .extracting("blockedBy")
+        .isEqualTo(List.of(OTHER_VERSION_ID.toString()));
+  }
+
   private void dataSetIs(DataSet dataSet) {
     when(dataSetService.findById(DATASET_ID)).thenReturn(Optional.of(dataSet));
   }
@@ -405,12 +417,15 @@ class UninstallGuardTest {
    * Pipeline and one layer of the install.
    */
   private static List<UseCaseArtifact> treeMap() {
-    return List.of(
+    UseCaseArtifact structure =
         line(
             UseCaseArtifactType.DATA_STRUCTURE,
             STRUCTURE_ID,
             STRUCTURE_URN,
-            VERSIONED_STRUCTURE_URN),
+            VERSIONED_STRUCTURE_URN);
+    structure.setVersionId(VERSION_ID);
+    return List.of(
+        structure,
         line(UseCaseArtifactType.DATA_SOURCE, SOURCE_ID, SOURCE_URN, null),
         line(UseCaseArtifactType.DATA_SET, DATASET_ID, MANIFEST_URN, null),
         line(UseCaseArtifactType.MAPPING, null, MAPPING_URN, MAPPING_URN + VERSION),

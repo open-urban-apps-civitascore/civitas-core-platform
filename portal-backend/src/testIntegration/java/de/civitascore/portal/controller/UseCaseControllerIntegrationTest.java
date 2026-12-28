@@ -812,6 +812,37 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "DELETE refuses a use case with a new version that has the number of the installed one")
+  void uninstall_whenAUserReplacedTheInstalledVersion_returnsConflict() {
+    ResponseEntity<String> installed =
+        post(request(PACKAGE_ID, member("Tree cadastre", treeModel())));
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    String id = json(installed.getBody()).get("id").asString();
+    UUID structureId = shellIdOf(linesOf(installed), FOREIGN_URN);
+    String versions = "/datastructures/" + structureId + "/versions";
+    assertThat(delete(versions + "/" + onlyVersionIdOf(structureId)).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    ResponseEntity<String> added =
+        post(
+            versions,
+            Map.of("versionIncrement", "MAJOR", "modelName", "Own work", "model", ownWork()));
+    assertThat(added.getStatusCode()).as("%s", added.getBody()).isEqualTo(HttpStatus.CREATED);
+    // The platform gives the number and the URN of the deleted version out again.
+    String addedId = json(added.getBody()).get("id").asString();
+    assertThat(modelUrnOf(addedId))
+        .isEqualTo(lineFor(linesOf(installed), FOREIGN_URN).get("versionedUrn").asString());
+
+    ResponseEntity<String> refused = delete("/use-cases/" + id);
+
+    assertThat(refused.getStatusCode()).as("%s", refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(refused.getBody()).contains("has a version that the use case did not create");
+    assertThat(dataStructureRepository.existsById(structureId)).isTrue();
+  }
+
+  @Test
   @DisplayName("DELETE refuses a use case with a style that the install did not create")
   void uninstall_whenDataSetHasAnotherStyle_returnsConflictUntilItIsDeleted() {
     DataPool pool = portalData.dataPool();
@@ -926,6 +957,22 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
         Map.of(
             "Tree",
             Map.of("type", "object", "properties", Map.of("species", Map.of("type", "string")))));
+  }
+
+  /** A model that a user stores in a version of their own. */
+  private static Map<String, Object> ownWork() {
+    return libraryWith(Map.of("type", "string"));
+  }
+
+  /** A {@code $defs} library whose root member has one property with the schema. */
+  private static Map<String, Object> libraryWith(Map<String, Object> property) {
+    return Map.of(
+        "$schema",
+        SCHEMA,
+        "$ref",
+        "#/$defs/Entry",
+        "$defs",
+        Map.of("Entry", Map.of("type", "object", "properties", Map.of("entry", property))));
   }
 
   private static Map<String, Object> parkModel() {
@@ -1388,6 +1435,21 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   /** The shell id of the artifact that the install created from the member with the identity. */
   private static UUID shellIdOf(List<JsonNode> lines, String origin) {
     return UUID.fromString(lineFor(lines, origin).get("shellId").asString());
+  }
+
+  /** The id of the version of a Data structure that has only one. */
+  private UUID onlyVersionIdOf(UUID structureId) {
+    return jdbcTemplate.queryForObject(
+        "select id from data_structure_versions where data_structure_id = ?",
+        UUID.class,
+        structureId);
+  }
+
+  private String modelUrnOf(String versionId) {
+    return jdbcTemplate.queryForObject(
+        "select model_urn from data_structure_versions where id = ?",
+        String.class,
+        UUID.fromString(versionId));
   }
 
   /** The document that the registry keeps for the version of a line. */
