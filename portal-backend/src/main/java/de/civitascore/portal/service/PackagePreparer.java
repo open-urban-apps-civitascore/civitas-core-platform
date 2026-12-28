@@ -104,6 +104,18 @@ public class PackagePreparer {
           PackageMemberKind.STYLE,
           PackageMemberKind.LAYER);
 
+  /**
+   * The fields that can name a Data structure of the package, by the kind of the member. The
+   * install binds each of them to the copy. The field of a Data structure is its own identity.
+   */
+  private static final Map<PackageMemberKind, Set<String>> STRUCTURE_FIELDS =
+      Map.of(
+          PackageMemberKind.DATASTRUCTURE, Set.of(STAMPED_ID),
+          PackageMemberKind.DATASOURCE, Set.of(ELEMENT),
+          PackageMemberKind.MAPPING, Set.of(SOURCE, TARGET),
+          PackageMemberKind.DATASINK, Set.of(TABLES + "[]." + ELEMENT),
+          PackageMemberKind.PIPELINE, Set.of(NODES + "[]." + ELEMENT));
+
   private final DataPoolRepository dataPoolRepository;
   private final ModelRegistryGateway modelRegistryGateway;
   private final ConnectorValidator connectorValidator;
@@ -132,6 +144,7 @@ public class PackagePreparer {
     requireSameDataSet(members);
     requireOneSinkOfEachType(members);
     requireKnownTables(members);
+    requireNoOtherStructureReferences(members);
     return prepared;
   }
 
@@ -409,6 +422,77 @@ public class PackagePreparer {
           "Member '%s' references the table '%s' in '%s', but its Data sink has no such table."
               .formatted(member.getUrn(), tableId, field));
     }
+  }
+
+  /**
+   * The install binds only the fields that it knows. In another field, a reference to a Data
+   * structure of the package stays as it is: another instance does not know its URN, and the
+   * instance of the original uses the original and not the copy. So the package can have no such
+   * reference, for example a {@code $ref} from one Data structure to another. A reference to a Data
+   * structure outside the package is not a matter of this check.
+   */
+  private void requireNoOtherStructureReferences(List<PackageMemberInputDTO> members) {
+    Set<String> structures = new HashSet<>();
+    for (PackageMemberInputDTO member : members) {
+      if (member.getKind() == PackageMemberKind.DATASTRUCTURE) {
+        for (String identity : identitiesOf(member)) {
+          structures.add(identity);
+          structures.addAll(modelRegistryGateway.hostModelUrnsOf(identity));
+        }
+        if (member.getContent().get(DEFS) instanceof Map<?, ?> elements) {
+          for (Object element : elements.values()) {
+            if (element instanceof Map<?, ?> schema && schema.get(ID) instanceof String id) {
+              structures.add(key(id));
+            }
+          }
+        }
+      }
+    }
+    for (PackageMemberInputDTO member : members) {
+      requireNoOtherStructureReference(member, "", member.getContent(), structures);
+    }
+  }
+
+  private void requireNoOtherStructureReference(
+      PackageMemberInputDTO member, String field, Object value, Set<String> structures) {
+    switch (value) {
+      case Map<?, ?> map ->
+          map.forEach((name, entry) -> {
+            // An $id gives an identity and references nothing. The styles only place the diagram.
+            if (!(ID.equals(name) && entry instanceof String)
+                && !ModelRegistryGateway.X_UI_STYLES.equals(name)) {
+              requireNoOtherStructureReference(
+                  member, field.isEmpty() ? "" + name : field + "." + name, entry, structures);
+            }
+          });
+      case List<?> list -> {
+        for (int index = 0; index < list.size(); index++) {
+          requireNoOtherStructureReference(
+              member, "%s[%d]".formatted(field, index), list.get(index), structures);
+        }
+      }
+      case String text when namesOneOf(structures, text) && !isStructureField(member, field) ->
+          throw invalidField(
+              member,
+              field,
+              ("references '%s', but the install binds no reference to a Data structure of the"
+                      + " package in this field")
+                  .formatted(text));
+      case null, default -> {
+        // No reference.
+      }
+    }
+  }
+
+  /** Whether the text is one of the identities. A reference can also name a part of the schema. */
+  private boolean namesOneOf(Set<String> identities, String text) {
+    return text.startsWith("urn:") && identities.contains(key(text.split("#", 2)[0]));
+  }
+
+  private static boolean isStructureField(PackageMemberInputDTO member, String field) {
+    return STRUCTURE_FIELDS
+        .getOrDefault(member.getKind(), Set.of())
+        .contains(field.replaceAll("\\[\\d+]", "[]"));
   }
 
   /**

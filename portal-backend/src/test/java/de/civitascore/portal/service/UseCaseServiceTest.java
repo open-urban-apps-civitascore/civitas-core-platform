@@ -126,6 +126,14 @@ class UseCaseServiceTest {
   private static final String LAYER_URN =
       "urn:core:standard:test:layer:environment:trees:p4q3r2s1t0";
 
+  /** The identity of the member {@code Tree} in the Data structure of the package. */
+  private static final String TREE_ELEMENT_URN =
+      "urn:core:standard:test:element:environment:tree:b7c6d5e4f3";
+
+  /** A second Data structure of the package. */
+  private static final String AVENUE_URN =
+      "urn:core:standard:test:datastructure:environment:avenue:c8d7e6f5g4";
+
   /** A second Dataset of the package, with a Data sink and an API of its own. */
   private static final String PARKS_URN =
       "urn:core:standard:test:dataset:environment:parks:z1y2x3w4v5";
@@ -1168,6 +1176,91 @@ class UseCaseServiceTest {
     verifyNoChange();
   }
 
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        FOREIGN_URN,
+        FOREIGN_URN + "#/$defs/Tree",
+        TREE_ELEMENT_URN,
+        TREE_ELEMENT_URN + "#/properties/species"
+      })
+  void install_whenADataStructureReferencesAnotherOneOfThePackage_changesNothing(String reference) {
+    PackageMemberInputDTO avenue =
+        member(AVENUE_URN, "Avenue", "Avenues of the city", avenueWith(Map.of("$ref", reference)));
+
+    assertThatThrownBy(() -> useCaseService.install(request(treeWithElement(), avenue)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(AVENUE_URN)
+        .hasMessageContaining(reference)
+        .hasMessageContaining("'$defs.Avenue.properties.trees.$ref'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenAFieldThatTheInstallDoesNotBindNamesADataStructure_changesNothing() {
+    stubDatapool();
+    PackageMemberInputDTO pipeline =
+        pipeline(
+            Map.of(
+                "sinkRef",
+                SINK_URN,
+                "tableId",
+                "tree-table",
+                "lookups",
+                List.of(Map.of("element", FOREIGN_URN))));
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    sqlSource(FOREIGN_URN),
+                    dataSet(),
+                    mapping(),
+                    postgisSink(),
+                    pipeline)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(PIPELINE_URN)
+        .hasMessageContaining("'nodes[3].lookups[0].element'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenADataStructureReferencesItsRootElement_changesNothing() {
+    String rootElement = FOREIGN_URN.replace(":datastructure:", ":element:");
+    when(modelRegistryGateway.hostModelUrnsOf(FOREIGN_URN))
+        .thenReturn(Set.of(FOREIGN_URN, rootElement));
+    PackageMemberInputDTO tree =
+        member(FOREIGN_URN, "Tree", "Trees of the city", avenueWith(Map.of("$ref", rootElement)));
+
+    assertThatThrownBy(() -> useCaseService.install(request(tree)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(rootElement);
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenADataStructureReferencesOneOutsideThePackage_installsIt() {
+    stubCreate();
+    Map<String, Object> model =
+        avenueWith(
+            Map.of(
+                "anyOf",
+                List.of(
+                    Map.of("$ref", "#/$defs/Avenue"),
+                    Map.of("$ref", "https://geojson.org/schema/Point.json"),
+                    Map.of("$ref", FOREIGN_URN))));
+
+    // The package does not have the Data structure of FOREIGN_URN, so the reference names a Data
+    // structure of this instance. The Data structure service decides on it.
+    useCaseService.install(request(member(AVENUE_URN, "Avenue", "Avenues of the city", model)));
+
+    verify(dataStructureService).create(any());
+  }
+
   @Test
   void findByIdOrThrow_whenUseCaseDoesNotExist_throwsResourceNotFound() {
     UUID unknownId = UUID.fromString("99999999-9999-4000-8000-000000000009");
@@ -1454,6 +1547,24 @@ class UseCaseServiceTest {
         "Tree cadastre",
         "$defs",
         Map.of("Tree", Map.of("type", "object")));
+  }
+
+  /** The Data structure of {@link #tree()}, whose member has an identity of its own. */
+  private static PackageMemberInputDTO treeWithElement() {
+    Map<String, Object> model = new LinkedHashMap<>(model());
+    model.put("$defs", Map.of("Tree", Map.of("$id", TREE_ELEMENT_URN, "type", "object")));
+    return member(FOREIGN_URN, "Tree", "Trees of the city", model);
+  }
+
+  /** A second Data structure, whose property {@code trees} has the schema. */
+  private static Map<String, Object> avenueWith(Map<String, Object> trees) {
+    return Map.of(
+        "$id",
+        AVENUE_URN,
+        "$ref",
+        "#/$defs/Avenue",
+        "$defs",
+        Map.of("Avenue", Map.of("type", "object", "properties", Map.of("trees", trees))));
   }
 
   private static PackageMemberInputDTO tree() {
