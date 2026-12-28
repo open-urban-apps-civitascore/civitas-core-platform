@@ -308,13 +308,12 @@ record PreparedMember(
    * them.
    */
   static NamedApiInputDTO namedApiInput(PackageMemberInputDTO member, String name) {
-    Map<String, Object> content = member.getContent();
     NamedApiInputDTO api = new NamedApiInputDTO();
     api.setName(name);
-    api.setSlug(optionalString(content, SLUG));
+    api.setSlug(optionalString(member, SLUG));
     api.setStandard(apiStandard(member));
-    api.setVersion(optionalString(content, VERSION));
-    api.setDescription(optionalString(content, DESCRIPTION));
+    api.setVersion(optionalString(member, VERSION));
+    api.setDescription(optionalString(member, DESCRIPTION));
     return api;
   }
 
@@ -324,7 +323,7 @@ record PreparedMember(
 
   /** Returns the standard of a named API, or null if the document gives none. */
   private static ApiStandard apiStandard(PackageMemberInputDTO member) {
-    String standard = optionalString(member.getContent(), STANDARD);
+    String standard = optionalString(member, STANDARD);
     if (standard == null) {
       return null;
     }
@@ -347,7 +346,7 @@ record PreparedMember(
   MappingInputDTO mappingInput(Function<String, Copy> copies, ObjectMapper objectMapper) {
     Map<String, Object> document = mappingDocument(member, name);
     for (String field : List.of(SOURCE, TARGET)) {
-      String reference = optionalString(document, field);
+      String reference = optionalString(member, field);
       if (reference != null) {
         document.put(field, copies.apply(reference).versionedUrn());
       }
@@ -373,7 +372,7 @@ record PreparedMember(
   /** Returns the document of a Mapping member without the keys that the registry owns. */
   private static Map<String, Object> mappingDocument(PackageMemberInputDTO member, String name) {
     Map<String, Object> document = withoutKeys(member.getContent(), SCHEMA, STAMPED_ID);
-    if (optionalString(document, TITLE) == null) {
+    if (optionalString(member, TITLE) == null) {
       document.put(TITLE, name);
     }
     return document;
@@ -550,7 +549,7 @@ record PreparedMember(
   static StyleInputDTO styleInput(PackageMemberInputDTO member, String name) {
     StyleInputDTO input = new StyleInputDTO();
     input.setName(name);
-    input.setSldContent(optionalString(member.getContent(), SLD_CONTENT));
+    input.setSldContent(optionalString(member, SLD_CONTENT));
     return input;
   }
 
@@ -563,7 +562,7 @@ record PreparedMember(
     input.setDataSetId(dataSetId);
     input.setTableId(
         copyOf(member, SINK_REF, copies).tableIds().get(requireString(member, TABLE_ID)));
-    String defaultStyle = optionalString(member.getContent(), DEFAULT_STYLE_REF);
+    String defaultStyle = optionalString(member, DEFAULT_STYLE_REF);
     if (defaultStyle != null) {
       input.setDefaultStyleId(copies.apply(defaultStyle).shellId());
     }
@@ -577,15 +576,14 @@ record PreparedMember(
 
   /** Returns the layer that the document of a layer member describes, without the ids. */
   static LayerInputDTO layerInput(PackageMemberInputDTO member, String name) {
-    Map<String, Object> content = member.getContent();
     LayerInputDTO input = new LayerInputDTO();
     input.setLayerName(name);
-    input.setTitle(optionalString(content, TITLE));
-    input.setDescription(optionalString(content, DESCRIPTION));
+    input.setTitle(optionalString(member, TITLE));
+    input.setDescription(optionalString(member, DESCRIPTION));
     input.setAttribute(stringList(member, ATTRIBUTE));
-    input.setGeometryColumnRef(optionalString(content, GEOMETRY_COLUMN_REF));
-    input.setCqlFilter(optionalString(content, CQL_FILTER));
-    input.setCrs(optionalString(content, CRS));
+    input.setGeometryColumnRef(optionalString(member, GEOMETRY_COLUMN_REF));
+    input.setCqlFilter(optionalString(member, CQL_FILTER));
+    input.setCrs(optionalString(member, CRS));
     input.setNativeBoundingBox(optionalMap(member, NATIVE_BOUNDING_BOX));
     input.setLatLonBoundingBox(optionalMap(member, LAT_LON_BOUNDING_BOX));
     return input;
@@ -619,8 +617,23 @@ record PreparedMember(
         field, member.getUrn(), "Member '%s' needs '%s'.".formatted(member.getUrn(), field));
   }
 
-  static String optionalString(Map<String, Object> content, String field) {
-    return content.get(field) instanceof String value && !value.isBlank() ? value : null;
+  /**
+   * Returns a document field that must be a string, or null if the field is empty. A value of
+   * another type is an error and not an empty field: a layer without the filter of its package
+   * would show data that the package hides.
+   */
+  static String optionalString(PackageMemberInputDTO member, String field) {
+    Object value = member.getContent().get(field);
+    if (value == null) {
+      return null;
+    }
+    if (value instanceof String text) {
+      return text.isBlank() ? null : text;
+    }
+    throw new InvalidInputException(
+        field,
+        member.getUrn(),
+        "Member '%s': '%s' must be a string.".formatted(member.getUrn(), field));
   }
 
   /** Returns a document field that must be a list of strings, or null if the field is empty. */

@@ -1137,6 +1137,37 @@ class UseCaseServiceTest {
     verifyNoChange();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"cqlFilter", "crs", TITLE, "geometryColumnRef", "defaultStyleRef"})
+  void install_whenALayerHasANumberWhereAStringBelongs_changesNothingAndNamesTheField(
+      String field) {
+    stubDatapool();
+    PackageMemberInputDTO layer = layer("trees", null, null);
+    layer.getContent().put(field, 4326);
+
+    assertThatThrownBy(() ->
+            useCaseService.install(request(DATAPOOL_ID, tree(), dataSet(), postgisSink(), layer)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(LAYER_URN)
+        .hasMessageContaining("'%s' must be a string".formatted(field));
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenADescriptionIsNotAString_changesNothingAndNamesTheField() {
+    stubDatapool();
+    PackageMemberInputDTO sink = postgisSink();
+    sink.getContent().put("description", List.of("Writes the trees into a table"));
+
+    assertThatThrownBy(() -> useCaseService.install(request(DATAPOOL_ID, tree(), dataSet(), sink)))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining(SINK_URN)
+        .hasMessageContaining("'description' must be a string");
+
+    verifyNoChange();
+  }
+
   @Test
   void findByIdOrThrow_whenUseCaseDoesNotExist_throwsResourceNotFound() {
     UUID unknownId = UUID.fromString("99999999-9999-4000-8000-000000000009");

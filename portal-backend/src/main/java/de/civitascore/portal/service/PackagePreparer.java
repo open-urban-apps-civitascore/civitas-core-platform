@@ -311,7 +311,7 @@ public class PackagePreparer {
         }
       } else if (member.getKind() == PackageMemberKind.LAYER) {
         requireSameDataSet(member, SINK_REF, requireString(member, SINK_REF), dataSetOf);
-        String defaultStyle = optionalString(member.getContent(), DEFAULT_STYLE_REF);
+        String defaultStyle = optionalString(member, DEFAULT_STYLE_REF);
         if (defaultStyle != null) {
           requireSameDataSet(member, DEFAULT_STYLE_REF, defaultStyle, dataSetOf);
         }
@@ -447,10 +447,11 @@ public class PackagePreparer {
           case LAYER -> LAYER_NAME;
           default -> TITLE;
         };
+    String documentName = optionalString(member, documentField);
     String name =
         NAMED_BY_DOCUMENT.contains(member.getKind())
-            ? firstWithText(optionalString(member.getContent(), documentField), member.getName())
-            : firstWithText(member.getName(), member.getContent().get(documentField));
+            ? firstWithText(documentName, member.getName())
+            : firstWithText(member.getName(), documentName);
     if (name == null) {
       throw new InvalidInputException(
           NAME,
@@ -499,18 +500,15 @@ public class PackagePreparer {
 
   /** Returns the description of the member or of its document, or null if neither has one. */
   private static String optionalDescription(PackageMemberInputDTO member) {
-    return firstWithText(member.getDescription(), member.getContent().get(DESCRIPTION));
+    return firstWithText(member.getDescription(), optionalString(member, DESCRIPTION));
   }
 
-  /** Returns the first value that is a string with text, or null if no value has text. */
-  private static String firstWithText(String value, Object fallback) {
+  /** Returns the first value that has text, or null if no value has text. */
+  private static String firstWithText(String value, String fallback) {
     if (value != null && !value.isBlank()) {
       return value;
     }
-    if (fallback instanceof String text && !text.isBlank()) {
-      return text;
-    }
-    return null;
+    return fallback == null || fallback.isBlank() ? null : fallback;
   }
 
   /** Checks a document field that must name a member of the package of the expected kind. */
@@ -531,7 +529,7 @@ public class PackagePreparer {
       String field,
       PackageMemberKind expected,
       Map<String, PackageMemberKind> kinds) {
-    String reference = optionalString(member.getContent(), field);
+    String reference = optionalString(member, field);
     if (reference != null) {
       checkReference(member, field, reference, expected, kinds);
     }
