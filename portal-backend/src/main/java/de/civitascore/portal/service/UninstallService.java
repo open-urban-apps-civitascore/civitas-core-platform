@@ -34,10 +34,10 @@ import org.springframework.transaction.annotation.Transactional;
  * so the rules of the platform apply. All changes are in one transaction.
  *
  * <p>The uninstall removes only what the install created. A Dataset goes with all that it contains:
- * its Pipelines, Mappings, Data sinks, named APIs, styles, layers and dashboards. A Data structure
- * goes with all its versions. So the guard refuses the uninstall when a Dataset contains something,
- * or a Data structure has a version, that the install did not create. The Data pool stays, because
- * the install did not create it.
+ * its Pipelines, Mappings, Data sinks with their tables, named APIs, styles, layers and dashboards.
+ * A Data structure goes with all its versions. So the guard refuses the uninstall when a Dataset
+ * contains something, or a Data structure has a version, that the install did not create. The Data
+ * pool stays, because the install did not create it.
  *
  * <p>An artifact that no longer exists is skipped, because a user can delete it by hand. Thus a
  * caller that removes the Dataset first, for example to remove its infrastructure, can then
@@ -150,11 +150,11 @@ public class UninstallService {
   }
 
   /**
-   * Removes the artifact of one line. The Dataset removes its Mappings, Data sinks, Pipelines,
-   * named APIs, styles and layers, so their lines need no step of their own. The guard refused the
-   * known cases before the first removal, so a refusal here is not usual. It names the artifact,
-   * because the message of the service does not, and a package can have more than one artifact of a
-   * kind.
+   * Removes the artifact of one line. The Dataset removes its Mappings, Data sinks with their
+   * tables, Pipelines, named APIs, styles and layers, so their lines need no step of their own. The
+   * guard refused the known cases before the first removal, so a refusal here is not usual. It
+   * names the artifact, because the message of the service does not, and a package can have more
+   * than one artifact of a kind.
    */
   private void remove(UseCaseArtifact line) {
     try {
@@ -166,7 +166,7 @@ public class UninstallService {
         case DATA_STRUCTURE ->
             removeIfExists(
                 line, dataStructureService::existsById, dataStructureService::deleteById);
-        case NAMED_API, MAPPING, DATA_SINK, PIPELINE, STYLE, LAYER -> {
+        case NAMED_API, MAPPING, DATA_SINK, DATA_SINK_TABLE, PIPELINE, STYLE, LAYER -> {
           // The Dataset removes them.
         }
       }

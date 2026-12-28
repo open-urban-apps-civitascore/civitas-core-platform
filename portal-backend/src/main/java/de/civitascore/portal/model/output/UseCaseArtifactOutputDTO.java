@@ -26,6 +26,8 @@ public class UseCaseArtifactOutputDTO extends BaseOutputDTO {
   @Schema(description = "The versioned CORE URN of the copy")
   private String versionedUrn;
 
-  @Schema(description = "The identity of the artifact in the package")
+  @Schema(
+      description =
+          "The identity of the artifact in the package. A table has the identity of its Data sink")
   private String origin;
 }

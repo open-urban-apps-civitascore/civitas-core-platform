@@ -570,7 +570,9 @@ class UseCaseServiceTest {
             tuple(UseCaseArtifactType.DATA_SET, PARKS_ID),
             tuple(UseCaseArtifactType.DATA_SET, DATASET_ID),
             tuple(UseCaseArtifactType.DATA_SINK, SINK_ID),
-            tuple(UseCaseArtifactType.DATA_SINK, SINK_ID));
+            tuple(UseCaseArtifactType.DATA_SINK_TABLE, TABLE_ID),
+            tuple(UseCaseArtifactType.DATA_SINK, SINK_ID),
+            tuple(UseCaseArtifactType.DATA_SINK_TABLE, TABLE_ID));
   }
 
   @Test
@@ -799,6 +801,7 @@ class UseCaseServiceTest {
             UseCaseArtifactType.DATA_SET,
             UseCaseArtifactType.MAPPING,
             UseCaseArtifactType.DATA_SINK,
+            UseCaseArtifactType.DATA_SINK_TABLE,
             UseCaseArtifactType.PIPELINE);
   }
 
@@ -963,6 +966,7 @@ class UseCaseServiceTest {
             tuple(UseCaseArtifactType.DATA_STRUCTURE, "Tree"),
             tuple(UseCaseArtifactType.DATA_SET, "Trees"),
             tuple(UseCaseArtifactType.DATA_SINK, "Tree table"),
+            tuple(UseCaseArtifactType.DATA_SINK_TABLE, "trees"),
             tuple(UseCaseArtifactType.STYLE, "trees-orange"),
             tuple(UseCaseArtifactType.STYLE, "trees-green"),
             tuple(UseCaseArtifactType.LAYER, "trees"));

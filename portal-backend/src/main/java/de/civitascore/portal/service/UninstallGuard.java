@@ -6,6 +6,8 @@ import de.civitascore.portal.model.embedded.UseCaseArtifactType;
 import de.civitascore.portal.model.entity.Dashboard;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkEntityType;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -16,7 +18,9 @@ import de.civitascore.portal.model.entity.Style;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
 import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DashboardRepository;
+import de.civitascore.portal.repository.DataSinkEntityTypeRepository;
 import de.civitascore.portal.repository.DataSinkRepository;
+import de.civitascore.portal.repository.DataSinkTableRepository;
 import de.civitascore.portal.repository.DataSourceRepository;
 import de.civitascore.portal.repository.LayerRepository;
 import de.civitascore.portal.repository.PipelineRepository;
@@ -47,9 +51,9 @@ import org.springframework.stereotype.Component;
  * <p>The uninstall removes only what the install created. The lines of the use case record it, and
  * all checks compare with the lines in the same way ({@link Journal}). A Dataset goes with all that
  * it contains, and a Data structure goes with all its versions. So a Pipeline, Mapping, Data sink,
- * named API, style, layer or dashboard in a Dataset, and a version of a Data structure, that the
- * install did not create, stop the uninstall. A change to an artifact that the install created does
- * not stop it.
+ * table, entity type, named API, style, layer or dashboard in a Dataset, and a version of a Data
+ * structure, that the install did not create, stop the uninstall. A change to an artifact that the
+ * install created does not stop it.
  *
  * <p>An artifact is in use when something that the use case did not create references it. The
  * references between the artifacts of the use case do not count, because the uninstall removes both
@@ -76,6 +80,8 @@ public class UninstallGuard {
   private final PipelineRepository pipelineRepository;
   private final DataSourceRepository dataSourceRepository;
   private final DataSinkRepository dataSinkRepository;
+  private final DataSinkTableRepository dataSinkTableRepository;
+  private final DataSinkEntityTypeRepository dataSinkEntityTypeRepository;
   private final LayerRepository layerRepository;
   private final DashboardRepository dashboardRepository;
   private final ModelRegistryGateway modelRegistryGateway;
@@ -184,8 +190,9 @@ public class UninstallGuard {
 
   /**
    * The removal of a Dataset removes all that it contains. A user can add a Pipeline, a Mapping, a
-   * Data sink, a named API, a style, a layer or a dashboard to an installed Dataset, and the
-   * uninstall must not remove it. The message names the kinds, and the log has the ids.
+   * Data sink, a table, an entity type, a named API, a style, a layer or a dashboard to an
+   * installed Dataset, and the uninstall must not remove it. The message names the kinds, and the
+   * log has the ids.
    */
   private void requireOnlyCreatedMembers(DataSet dataSet, Journal journal) {
     UUID id = dataSet.getId();
@@ -200,13 +207,32 @@ public class UninstallGuard {
             .filter(mapping -> !journal.records(UseCaseArtifactType.MAPPING, mapping.logicalUrn()))
             .map(mapping -> mapping.mappingId().toString())
             .toList());
+    List<DataSink> sinks = dataSinkRepository.findByDataSetId(id);
     notCreated.put(
-        "Data sink",
+        "Data sink", notRecorded(sinks, DataSink::getId, UseCaseArtifactType.DATA_SINK, journal));
+    // The parts of a Data sink that a user created go with that Data sink.
+    List<UUID> createdSinks =
+        sinks.stream()
+            .map(DataSink::getId)
+            .filter(sinkId -> journal.records(UseCaseArtifactType.DATA_SINK, sinkId))
+            .toList();
+    notCreated.put(
+        "table",
         notRecorded(
-            dataSinkRepository.findByDataSetId(id),
-            DataSink::getId,
-            UseCaseArtifactType.DATA_SINK,
+            createdSinks.stream()
+                .flatMap(sinkId -> dataSinkTableRepository.findByDataSinkId(sinkId).stream())
+                .toList(),
+            DataSinkTable::getId,
+            UseCaseArtifactType.DATA_SINK_TABLE,
             journal));
+    notCreated.put(
+        "entity type",
+        // An install creates no entity type, so each one is the work of a user.
+        createdSinks.stream()
+            .flatMap(sinkId -> dataSinkEntityTypeRepository.findByDataSinkId(sinkId).stream())
+            .map(DataSinkEntityType::getId)
+            .map(UUID::toString)
+            .toList());
     notCreated.put(
         "named API",
         notRecorded(

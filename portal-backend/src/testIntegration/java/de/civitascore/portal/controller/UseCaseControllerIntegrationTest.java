@@ -581,6 +581,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
             "DATA_SET",
             "MAPPING",
             "DATA_SINK",
+            "DATA_SINK_TABLE",
             "NAMED_API",
             "PIPELINE",
             "STYLE",
@@ -902,6 +903,40 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     assertThat(delete(styles + "/" + addedId).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     assertThat(delete("/use-cases/" + id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     assertThat(get("/datasets/" + dataSetId).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  @DisplayName("DELETE refuses a use case with a table that the install did not create")
+  void uninstall_whenDataSinkHasAnotherTable_returnsConflictUntilItIsDeleted() {
+    ResponseEntity<String> installed = post(treeMapRequest(portalData.dataPool().getId()));
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    List<JsonNode> lines = linesOf(installed);
+    String id = json(installed.getBody()).get("id").asString();
+    String sink =
+        "/datasets/"
+            + shellIdOf(lines, DATASET_URN)
+            + "/datasinks/"
+            + shellIdOf(lines, TREE_TABLE_URN);
+    Map<String, Object> table =
+        Map.of(
+            "id",
+            json(get(sink).getBody()).at("/configuration/tables/0/id").asString(),
+            "name",
+            "street_trees",
+            "element",
+            lineFor(lines, STREET_TREE_URN).get("versionedUrn").asString());
+    Map<String, Object> ownTable = Map.of("name", "felled_trees", "element", table.get("element"));
+    putTables(sink, List.of(table, ownTable));
+
+    ResponseEntity<String> refused = delete("/use-cases/" + id);
+
+    assertThat(refused.getStatusCode()).as("%s", refused.getBody()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(refused.getBody()).contains("artifacts that the use case did not create: table.");
+
+    putTables(sink, List.of(table));
+    assertThat(delete("/use-cases/" + id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
   }
 
   @Test
@@ -1569,6 +1604,25 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     headers.set(AllowedScopesFilter.HEADER_NAME, "*");
     headers.setContentType(MediaType.APPLICATION_JSON);
     return headers;
+  }
+
+  /** Replaces the tables of a Data sink, as the editor of the portal does. */
+  private void putTables(String sink, List<Map<String, Object>> tables) {
+    ResponseEntity<String> changed =
+        send(
+            sink,
+            HttpMethod.PUT,
+            new HttpEntity<>(
+                Map.of(
+                    "name",
+                    "Tree table",
+                    "dataSinkType",
+                    "POSTGIS",
+                    "configuration",
+                    Map.of("tables", tables)),
+                authHeaders()),
+            String.class);
+    assertThat(changed.getStatusCode()).as("%s", changed.getBody()).isEqualTo(HttpStatus.OK);
   }
 
   private ResponseEntity<String> post(Object body) {

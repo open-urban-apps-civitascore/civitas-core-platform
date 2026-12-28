@@ -68,7 +68,8 @@ public class UseCaseArtifact extends BaseEntity {
 
   /**
    * The identity of the artifact in the package, as the package gives it. It is for traceability
-   * only: the identity on this instance is {@link #urn}.
+   * only: the identity on this instance is {@link #urn}. A table has the identity of its Data sink,
+   * because a package gives a table no URN.
    */
   @Column(name = "origin", length = URN_LENGTH)
   private String origin;

@@ -44,6 +44,10 @@ class UninstallGuardCoverageTest {
       Set.of(
           "Dashboard.dataSet",
           "DataSink.dataSet",
+          "DataSinkEntityType.dataSet",
+          "DataSinkEntityType.dataSink",
+          "DataSinkTable.dataSet",
+          "DataSinkTable.dataSink",
           "DataSource.dataStructureVersion",
           "DataStructureVersion.dataStructure",
           "Layer.dataSet",
@@ -66,13 +70,7 @@ class UninstallGuardCoverageTest {
           "Layer.namedApi",
           "Layer.table",
           // The last known state of a Pipeline.
-          "PipelineRuntimeStatus.pipeline",
-          // The parts of a Data sink. They hold no data before the first release, and the guard
-          // refuses a Dataset with infrastructure.
-          "DataSinkEntityType.dataSet",
-          "DataSinkEntityType.dataSink",
-          "DataSinkTable.dataSet",
-          "DataSinkTable.dataSink");
+          "PipelineRuntimeStatus.pipeline");
 
   @Test
   void eachReferenceToARemovedEntity_isCheckedOrGoesWithIt() {

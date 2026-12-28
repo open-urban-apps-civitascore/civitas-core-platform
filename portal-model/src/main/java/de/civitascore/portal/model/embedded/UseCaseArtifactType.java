@@ -11,6 +11,7 @@ public enum UseCaseArtifactType {
   NAMED_API,
   MAPPING,
   DATA_SINK,
+  DATA_SINK_TABLE,
   PIPELINE,
   STYLE,
   LAYER

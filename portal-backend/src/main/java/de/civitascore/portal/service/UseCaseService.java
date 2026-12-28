@@ -5,6 +5,7 @@ import static de.civitascore.portal.service.PackagePreparer.needsDatapool;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
 import de.civitascore.portal.model.entity.DataSet;
 import de.civitascore.portal.model.entity.DataSink;
+import de.civitascore.portal.model.entity.DataSinkTable;
 import de.civitascore.portal.model.entity.DataSource;
 import de.civitascore.portal.model.entity.DataStructure;
 import de.civitascore.portal.model.entity.DataStructureVersion;
@@ -26,6 +27,7 @@ import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -156,7 +158,8 @@ public class UseCaseService {
         case MAPPING ->
             useCase.addArtifact(installMapping(member, dataSetIdOf(member, copies), copies));
         case DATASINK ->
-            useCase.addArtifact(installDataSink(member, dataSetIdOf(member, copies), copies));
+            installDataSink(member, dataSetIdOf(member, copies), copies)
+                .forEach(useCase::addArtifact);
         case PIPELINE ->
             useCase.addArtifact(installPipeline(member, dataSetIdOf(member, copies), copies));
         case STYLE ->
@@ -360,8 +363,11 @@ public class UseCaseService {
     return line(UseCaseArtifactType.MAPPING, prepared, null, pin.logicalUrn(), pin.versionedUrn());
   }
 
-  /** Creates the Data sink in the Dataset, with its tables. */
-  private UseCaseArtifact installDataSink(
+  /**
+   * Creates the Data sink in the Dataset, with its tables. Each table has a line of its own, so
+   * that the uninstall recognizes a table that a user adds to the Data sink.
+   */
+  private List<UseCaseArtifact> installDataSink(
       PreparedMember prepared, UUID dataSetId, Map<String, Copy> copies) {
     DataSink sink =
         dataSinkService.create(
@@ -376,12 +382,23 @@ public class UseCaseService {
             null,
             prepared.tableIds(sink.getTables())),
         copies);
-    return line(
-        UseCaseArtifactType.DATA_SINK,
-        prepared,
-        sink.getId(),
-        sink.getConfigurationLogicalUrn(),
-        sink.getConfigurationUrn());
+    List<UseCaseArtifact> lines = new ArrayList<>();
+    lines.add(
+        line(
+            UseCaseArtifactType.DATA_SINK,
+            prepared,
+            sink.getId(),
+            sink.getConfigurationLogicalUrn(),
+            sink.getConfigurationUrn()));
+    sink.getTables().stream()
+        .sorted(Comparator.comparing(DataSinkTable::getName))
+        .forEach(table -> {
+          UseCaseArtifact line =
+              line(UseCaseArtifactType.DATA_SINK_TABLE, prepared, table.getId(), null, null);
+          line.setName(table.getName());
+          lines.add(line);
+        });
+    return lines;
   }
 
   /** Creates the Pipeline in the Dataset. */
