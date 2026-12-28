@@ -843,6 +843,40 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("DELETE removes Data structures that reference each other since the install")
+  void uninstall_whenAUserAddedAReferenceBetweenTheStructures_removesBoth() {
+    ResponseEntity<String> installed =
+        post(
+            request(
+                PACKAGE_ID,
+                member("datastructure", ROW_URN, "Row", "A cadastre row", rowModel()),
+                member("datastructure", STREET_TREE_URN, "Tree", "A street tree", treeTarget())));
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    List<JsonNode> lines = linesOf(installed);
+    UUID rowId = shellIdOf(lines, ROW_URN);
+    UUID treeId = shellIdOf(lines, STREET_TREE_URN);
+    // The install created the row first, so its reverse order removes the tree before the row.
+    String treeUrn = lineFor(lines, STREET_TREE_URN).get("versionedUrn").asString();
+    registry.overwriteModel(
+        lineFor(lines, ROW_URN).get("versionedUrn").asString(),
+        rowId,
+        "Row",
+        libraryWith(Map.of("$ref", treeUrn)),
+        null);
+
+    ResponseEntity<String> uninstalled =
+        delete("/use-cases/" + json(installed.getBody()).get("id").asString());
+
+    assertThat(uninstalled.getStatusCode())
+        .as("%s", uninstalled.getBody())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(dataStructureRepository.existsById(rowId)).isFalse();
+    assertThat(dataStructureRepository.existsById(treeId)).isFalse();
+  }
+
+  @Test
   @DisplayName("DELETE refuses a use case with a style that the install did not create")
   void uninstall_whenDataSetHasAnotherStyle_returnsConflictUntilItIsDeleted() {
     DataPool pool = portalData.dataPool();

@@ -12,13 +12,18 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
+import de.civitascore.portal.model.entity.DataStructure;
+import de.civitascore.portal.model.entity.DataStructureVersion;
 import de.civitascore.portal.model.entity.UseCase;
 import de.civitascore.portal.model.entity.UseCaseArtifact;
+import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.UseCaseRepository;
 import de.civitascore.portal.util.ResourceInUseException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,11 +52,15 @@ class UninstallServiceTest {
   private static final UUID STYLE_ID = UUID.fromString("90909090-9090-4000-8000-000000000009");
   private static final UUID LAYER_ID = UUID.fromString("a0a0a0a0-a0a0-4000-8000-00000000000a");
 
+  private static final String ROW_URN = "urn:core:platform:test:datastructure:common:" + ROW_ID;
+  private static final String TREE_URN = "urn:core:platform:test:datastructure:common:" + TREE_ID;
+
   @Mock private UseCaseRepository useCaseRepository;
   @Mock private DataSetService dataSetService;
   @Mock private DataSourceService dataSourceService;
   @Mock private DataStructureService dataStructureService;
   @Mock private UninstallGuard uninstallGuard;
+  @Mock private ModelRegistryGateway modelRegistryGateway;
 
   @InjectMocks private UninstallService uninstallService;
 
@@ -101,6 +110,44 @@ class UninstallServiceTest {
     order.verify(dataStructureService).deleteById(ROW_ID);
     order.verify(useCaseRepository).save(useCase);
     assertThat(useCase.isUninstalled()).isTrue();
+  }
+
+  @Test
+  void uninstall_whenTheFirstStructureReferencesTheSecond_removesTheFirstOneFirst() {
+    UseCase useCase = treeMap();
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    allArtifactsExist();
+    structureHasVersion(ROW_ID, ROW_URN);
+    structureHasVersion(TREE_ID, TREE_URN);
+    // The reference comes from an Element of the cadastre row.
+    String rowElement = ROW_URN.replace(":datastructure:", ":element:");
+    when(modelRegistryGateway.referencesTo(TREE_URN + ":1.0.0")).thenReturn(List.of(rowElement));
+    when(modelRegistryGateway.hostModelUrnsOf(rowElement)).thenReturn(Set.of(rowElement, ROW_URN));
+
+    uninstallService.uninstall(USE_CASE_ID);
+
+    InOrder order = inOrder(dataStructureService);
+    order.verify(dataStructureService).deleteById(ROW_ID);
+    order.verify(dataStructureService).deleteById(TREE_ID);
+  }
+
+  @Test
+  void uninstall_whenTheStructuresReferenceEachOther_removesThemInTheReverseOrderOfTheInstall() {
+    UseCase useCase = treeMap();
+    when(useCaseRepository.findLockedById(USE_CASE_ID)).thenReturn(Optional.of(useCase));
+    allArtifactsExist();
+    structureHasVersion(ROW_ID, ROW_URN);
+    structureHasVersion(TREE_ID, TREE_URN);
+    when(modelRegistryGateway.referencesTo(TREE_URN + ":1.0.0")).thenReturn(List.of(ROW_URN));
+    when(modelRegistryGateway.referencesTo(ROW_URN + ":1.0.0")).thenReturn(List.of(TREE_URN));
+    when(modelRegistryGateway.hostModelUrnsOf(ROW_URN)).thenReturn(Set.of(ROW_URN));
+    when(modelRegistryGateway.hostModelUrnsOf(TREE_URN)).thenReturn(Set.of(TREE_URN));
+
+    uninstallService.uninstall(USE_CASE_ID);
+
+    InOrder order = inOrder(dataStructureService);
+    order.verify(dataStructureService).deleteById(TREE_ID);
+    order.verify(dataStructureService).deleteById(ROW_ID);
   }
 
   @Test
@@ -157,6 +204,14 @@ class UninstallServiceTest {
     verify(useCaseRepository, never()).save(any());
   }
 
+  private void structureHasVersion(UUID structureId, String urn) {
+    DataStructureVersion version = new DataStructureVersion();
+    version.setModelUrn(urn + ":1.0.0");
+    DataStructure structure = new DataStructure();
+    structure.setDataStructureVersions(Set.of(version));
+    when(dataStructureService.findById(structureId)).thenReturn(Optional.of(structure));
+  }
+
   private void allArtifactsExist() {
     when(dataSetService.existsById(DATASET_ID)).thenReturn(true);
     when(dataSourceService.existsById(SOURCE_ID)).thenReturn(true);
@@ -169,8 +224,12 @@ class UninstallServiceTest {
     useCase.setId(USE_CASE_ID);
     useCase.setPackageId("tree-map");
     useCase.setPackageVersion("1.0.0");
-    useCase.addArtifact(line(UseCaseArtifactType.DATA_STRUCTURE, "Cadastre row", ROW_ID));
-    useCase.addArtifact(line(UseCaseArtifactType.DATA_STRUCTURE, "Street tree", TREE_ID));
+    UseCaseArtifact row = line(UseCaseArtifactType.DATA_STRUCTURE, "Cadastre row", ROW_ID);
+    row.setUrn(ROW_URN);
+    useCase.addArtifact(row);
+    UseCaseArtifact tree = line(UseCaseArtifactType.DATA_STRUCTURE, "Street tree", TREE_ID);
+    tree.setUrn(TREE_URN);
+    useCase.addArtifact(tree);
     useCase.addArtifact(line(UseCaseArtifactType.DATA_SOURCE, "Cadastre", SOURCE_ID));
     useCase.addArtifact(line(UseCaseArtifactType.DATA_SET, "Street trees", DATASET_ID));
     useCase.addArtifact(line(UseCaseArtifactType.NAMED_API, "Tree map", API_ID));
