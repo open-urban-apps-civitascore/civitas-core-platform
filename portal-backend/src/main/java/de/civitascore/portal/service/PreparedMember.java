@@ -280,7 +280,7 @@ record PreparedMember(
   }
 
   /**
-   * Returns the Dataset of the package in the Data pool of the request. A package cannot make its
+   * Returns the Dataset of this member, in the Data pool of the request. A package cannot make a
    * Dataset open data. This is the decision of the operator, so the Dataset keeps the default of
    * the platform.
    */

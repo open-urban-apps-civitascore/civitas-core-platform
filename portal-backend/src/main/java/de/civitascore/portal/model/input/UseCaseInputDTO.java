@@ -13,10 +13,9 @@ public class UseCaseInputDTO {
 
   @Schema(
       description =
-          "The Data pool of the Data sources and of the Dataset of the package. It is necessary"
+          "The Data pool of the Data sources and of the Datasets of the package. It is necessary"
               + " when the package has a member of the kind datasource or dataset. A Data pool can"
-              + " have only one active use case of a package. Under the path of a Data pool, the"
-              + " request can leave it out. If it is there, it must be the Data pool of the path.")
+              + " have only one active use case of a package.")
   private UUID datapoolId;
 
   @Valid @NotNull(message = "package is required") @JsonProperty("package")

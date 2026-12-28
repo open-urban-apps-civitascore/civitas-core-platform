@@ -91,7 +91,7 @@ public class UseCaseService {
   /**
    * Installs a package and returns the record of the install.
    *
-   * @param input the package to install, and the Data pool for its Data sources and its Dataset
+   * @param input the package to install, and the Data pool for its Data sources and its Datasets
    * @return the record, with one line for each artifact that the install created
    * @throws UniqueConstraintViolationException if the Data pool has an active use case of the
    *     package, or, for a package without a Data pool, if this instance has one
@@ -260,8 +260,6 @@ public class UseCaseService {
    *   <li>The Data pool. {@link #install(UseCaseInputDTO)} checked it against the facts, and the
    *       facts rule use_case_install asks for read access on it, as for a Data source scope.
    * </ul>
-   *
-   * <p>REVIEW: We know that this touches the security check. We remove this note after the review.
    */
   private UseCaseArtifact installDataSource(
       PreparedMember prepared, UUID datapoolId, Map<String, Copy> copies) {

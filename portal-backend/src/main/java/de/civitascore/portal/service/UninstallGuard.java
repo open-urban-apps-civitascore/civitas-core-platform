@@ -55,6 +55,10 @@ import org.springframework.stereotype.Component;
  * structure, that the install did not create, stop the uninstall. A change to an artifact that the
  * install created does not stop it.
  *
+ * <p>An assignment does not stop the uninstall, also when a user added it after the install. The
+ * assignments of a Dataset, a Data source and a Data structure go with it, as at each other
+ * deletion.
+ *
  * <p>An artifact is in use when something that the use case did not create references it. The
  * references between the artifacts of the use case do not count, because the uninstall removes both
  * ends.

@@ -62,7 +62,8 @@ public class UseCaseController {
               + " structure stays DRAFT. If one member fails, the install keeps nothing. The same"
               + " package can be installed in more than one Data pool. 409 means that the package"
               + " is already installed in the Data pool, or, for a package without Data sources and"
-              + " without a Dataset, on this instance.")
+              + " without a Dataset, on this instance. By default, the gateway refuses a request of"
+              + " more than 1 MiB with 403.")
   @Problems({
     ProblemType.INVALID_INPUT,
     ProblemType.NOT_FOUND,
@@ -118,9 +119,10 @@ public class UseCaseController {
           "Removes the artifacts that the install created, in the reverse order of the install, and"
               + " keeps the record with the time of the uninstall. The uninstall removes only what"
               + " the install created: a Dataset that contains something, or a Data structure that"
-              + " has a version, that the install did not create stops it. The uninstall"
-              + " unreleases nothing: a released Dataset or Data source, a Dataset with"
-              + " infrastructure, and an artifact that something else uses stop it too. When"
+              + " has a version, that the install did not create stops it. The assignments of a"
+              + " removed artifact go with it, also the ones that a user added after the install."
+              + " The uninstall unreleases nothing: a released Dataset or Data source, a Dataset"
+              + " with infrastructure, and an artifact that something else uses stop it too. When"
               + " something stops it, it changes nothing. An artifact that no longer exists is"
               + " skipped. A second uninstall changes nothing.")
   @Problems({ProblemType.NOT_FOUND, ProblemType.RESOURCE_IN_USE, ProblemType.SAGA_IN_FLIGHT})

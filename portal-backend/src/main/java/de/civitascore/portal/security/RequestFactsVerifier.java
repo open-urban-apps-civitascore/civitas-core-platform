@@ -123,10 +123,9 @@ public class RequestFactsVerifier {
    * have seen because the backend created it in this request, or for an id that the caller checked
    * against the facts of a route whose facts rule covers the action.
    *
-   * <p>REVIEW: We know that this touches the security check. One request of the use case install
-   * creates several artifacts, and the later ones use the ids of the earlier ones. OPA cannot see
-   * these ids in the body. UseCaseService#installDataSource tells which ids it vouches for and why.
-   * We remove this note after the review.
+   * <p>The install of a use case needs this. One request creates several artifacts, and the later
+   * ones use the ids of the earlier ones. OPA cannot see these ids in the body.
+   * UseCaseService#installDataSource tells which ids it vouches for and why.
    *
    * @param ids the ids to vouch for
    * @param action the action that executes the ids

@@ -762,7 +762,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
-  @DisplayName("DELETE refuses a use casewith a released Data source and changes nothing")
+  @DisplayName("DELETE refuses a use case with a released Data source and changes nothing")
   void uninstall_whenDataSourceIsReleased_returnsConflictAndRemovesNothing() {
     DataPool pool = portalData.dataPool();
     ResponseEntity<String> installed =
@@ -972,7 +972,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
-  @DisplayName("DELETE returns 404 for a use casethat does not exist")
+  @DisplayName("DELETE returns 404 for a use case that does not exist")
   void uninstall_whenUseCaseIsUnknown_returnsNotFound() {
     assertThat(delete("/use-cases/" + UUID.randomUUID()).getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
