@@ -661,6 +661,49 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
   }
 
   @Test
+  @DisplayName("POST installs a data flow that reads an API call, and DELETE removes it")
+  void install_whenAPipelineReadsAnApiCall_bindsItToTheNewApiCall() {
+    DataPool pool = portalData.dataPool();
+
+    ResponseEntity<String> installed =
+        post(
+            request(
+                pool.getId(),
+                PACKAGE_ID,
+                member("Tree cadastre", treeModel()),
+                member("datastructure", ROW_URN, "Cadastre row", "One row", rowModel()),
+                member("datastructure", STREET_TREE_URN, "Street tree", "One tree", treeTarget()),
+                httpSource(
+                    Map.of("id", "trees", "name", "Trees", "path", "/trees"),
+                    Map.of("id", "rows", "name", "Rows", "path", "/rows", "element", ROW_URN)),
+                dataSet(),
+                cadastreMapping(),
+                treeTable(),
+                cadastreImport(Map.of("sourceRef", SOURCE_URN, "apiCallId", "rows"))));
+
+    assertThat(installed.getStatusCode())
+        .as("%s", installed.getBody())
+        .isEqualTo(HttpStatus.CREATED);
+    List<JsonNode> lines = linesOf(installed);
+    String source = "/datasources/" + shellIdOf(lines, SOURCE_URN);
+    JsonNode apiCalls = json(get(source).getBody()).at("/connector/apiCalls");
+    assertThat(apiCalls.size()).isEqualTo(2);
+    assertThat(apiCalls.at("/0/name").asString()).isEqualTo("Trees");
+    assertThat(apiCalls.at("/0/dataStructureVersionId").asString("")).isEmpty();
+    assertThat(apiCalls.at("/1/name").asString()).isEqualTo("Rows");
+    assertThat(apiCalls.at("/1/dataStructureVersionId").asString())
+        .isEqualTo(onlyVersionIdOf(shellIdOf(lines, ROW_URN)).toString());
+    assertThat(nodeOfKind(storedContent(lineFor(lines, CADASTRE_IMPORT_URN)), "source"))
+        .containsEntry("sourceRef", lineFor(lines, SOURCE_URN).get("urn").asString() + ":latest")
+        .containsEntry("apiCallId", apiCalls.at("/1/id").asString());
+
+    String id = json(installed.getBody()).get("id").asString();
+    assertThat(delete("/use-cases/" + id).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(get(source).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(dataStructureRepository.existsById(shellIdOf(lines, ROW_URN))).isFalse();
+  }
+
+  @Test
   @DisplayName("POST installs two Datasets of one package, and DELETE removes both")
   void install_whenPackageHasTwoDataSets_createsBothAndUninstallRemovesBoth() {
     DataPool pool = portalData.dataPool();
@@ -1249,6 +1292,10 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
 
   /** The pipeline of the tree map: a cron trigger, the source, the mapping and the sink. */
   private static Map<String, Object> cadastreImport() {
+    return cadastreImport(Map.of("sourceRef", CADASTRE_URN));
+  }
+
+  private static Map<String, Object> cadastreImport(Map<String, Object> source) {
     List<Map<String, Object>> nodes =
         List.of(
             node("n-start", "start", Map.of()),
@@ -1256,7 +1303,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
                 "n-cron",
                 "cron",
                 Map.of("cronExpression", "0 * * * * ?", "cronPreview", "every minute")),
-            node("n-source", "source", Map.of("sourceRef", CADASTRE_URN)),
+            node("n-source", "source", source),
             node("n-mapping", "mapping", Map.of("mappingRef", CADASTRE_MAPPING_URN)),
             node("n-sink", "sink", Map.of("sinkRef", TREE_TABLE_URN, "tableId", TREE_TABLE_ID)),
             node("n-end", "end", Map.of()));
@@ -1365,8 +1412,9 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     return member("datasource", SOURCE_URN, null, null, document);
   }
 
-  /** An HTTP Data source with one API call, as a package carries it. */
-  private static Map<String, Object> httpSource(Map<String, Object> apiCall) {
+  /** An HTTP Data source with the API calls, as a package carries it. */
+  @SafeVarargs
+  private static Map<String, Object> httpSource(Map<String, Object>... apiCalls) {
     Map<String, Object> document = new LinkedHashMap<>();
     document.put("$schema", DATASOURCE_SCHEMA);
     document.put("id", SOURCE_URN);
@@ -1375,7 +1423,7 @@ class UseCaseControllerIntegrationTest extends BaseKeycloakIntegrationTest {
     document.put("connectionType", "http");
     document.put("element", FOREIGN_URN);
     document.put("baseUrl", "https://trees.example.org/v1");
-    document.put("apiCalls", List.of(apiCall));
+    document.put("apiCalls", List.of(apiCalls));
     return member("datasource", SOURCE_URN, null, null, document);
   }
 

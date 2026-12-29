@@ -14,8 +14,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import de.civitascore.portal.model.connector.ConnectorConfiguration;
+import de.civitascore.portal.model.connector.ConnectorJson;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration;
 import de.civitascore.portal.model.connector.SqlConnectorConfiguration;
 import de.civitascore.portal.model.embedded.ApiStandard;
+import de.civitascore.portal.model.embedded.ConnectorType;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
 import de.civitascore.portal.model.embedded.UseCaseArtifactType;
@@ -52,6 +56,7 @@ import de.civitascore.portal.repository.UseCaseRepository;
 import de.civitascore.portal.security.RequestFactPointers;
 import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.connector.ConnectorValidator;
+import de.civitascore.portal.service.connector.DataSourceConnectorStore;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
@@ -134,6 +139,15 @@ class UseCaseServiceTest {
   private static final String AVENUE_URN =
       "urn:core:standard:test:datastructure:environment:avenue:c8d7e6f5g4";
 
+  private static final UUID AVENUE_VERSION_ID =
+      UUID.fromString("55555555-5555-4000-8000-000000000015");
+
+  /** The ids that the platform gives to the two API calls of an HTTP Data source. */
+  private static final UUID TREES_CALL_ID = UUID.fromString("66666666-6666-4000-8000-000000000016");
+
+  private static final UUID AVENUES_CALL_ID =
+      UUID.fromString("66666666-6666-4000-8000-000000000026");
+
   /** A second Dataset of the package, with a Data sink and an API of its own. */
   private static final String PARKS_URN =
       "urn:core:standard:test:dataset:environment:parks:z1y2x3w4v5";
@@ -173,6 +187,7 @@ class UseCaseServiceTest {
   @Mock private DataStructureService dataStructureService;
   @Mock private DataStructureVersionService dataStructureVersionService;
   @Mock private DataSourceService dataSourceService;
+  @Mock private DataSourceConnectorStore dataSourceConnectorStore;
   @Mock private DataSetService dataSetService;
   @Mock private MappingService mappingService;
   @Mock private DataSinkService dataSinkService;
@@ -208,6 +223,7 @@ class UseCaseServiceTest {
             dataStructureService,
             dataStructureVersionService,
             dataSourceService,
+            dataSourceConnectorStore,
             dataSetService,
             mappingService,
             dataSinkService,
@@ -1118,18 +1134,134 @@ class UseCaseServiceTest {
   }
 
   @Test
-  void install_whenApiCallNamesItsOwnDataStructure_changesNothingAndNamesTheKey() {
+  void install_whenApiCallNamesItsOwnDataStructure_bindsItToTheCopy() {
+    stubTwoStructures();
     stubDatapool();
-    Map<String, Object> apiCall = Map.of("name", "Trees", "path", "/trees", "element", FOREIGN_URN);
+    stubDataSource();
 
-    // The install binds only the element of the Data source to the copy. If the connector learns
-    // to read an element for each API call, this test fails, and the install must bind that
-    // element to the copy too.
-    assertThatThrownBy(
-            () -> useCaseService.install(request(DATAPOOL_ID, tree(), httpSource(apiCall))))
+    useCaseService.install(
+        request(DATAPOOL_ID, tree(), avenue(), httpSource(treesCall(), avenuesCall())));
+
+    verify(dataSourceService).create(sourceCaptor.capture());
+    DataSourceInputDTO source = sourceCaptor.getValue();
+    assertThat(source.getDataStructureVersionId()).isEqualTo(VERSION_ID);
+    assertThat(apiCallsOf(source.getConnector()))
+        .extracting(
+            HttpConnectorConfiguration.ApiCall::id,
+            HttpConnectorConfiguration.ApiCall::name,
+            HttpConnectorConfiguration.ApiCall::dataStructureVersionId)
+        .containsExactly(tuple(null, "Trees", null), tuple(null, "Avenues", AVENUE_VERSION_ID));
+  }
+
+  @Test
+  void install_whenANodeNamesAnApiCall_bindsItToTheNewIdOfTheApiCall() {
+    stubTwoStructures();
+    stubDatapool();
+    stubDataSource();
+    stubDataSet();
+    stubPipeline();
+    when(dataSourceConnectorStore.read(any())).thenReturn(storedHttpConnector());
+
+    useCaseService.install(
+        request(
+            DATAPOOL_ID,
+            tree(),
+            avenue(),
+            httpSource(treesCall(), avenuesCall()),
+            dataSet(),
+            pipelineOf(sourceNode(Map.of("sourceRef", SOURCE_URN, "apiCallId", "avenues")))));
+
+    verify(pipelineService).create(pipelineCaptor.capture());
+    assertThat(nodesOf(pipelineCaptor.getValue()))
+        .singleElement()
+        .satisfies(node ->
+            assertThat(node)
+                .containsEntry("sourceRef", SOURCE_LOGICAL_URN + ":latest")
+                .containsEntry("apiCallId", AVENUES_CALL_ID.toString()));
+  }
+
+  @Test
+  void install_whenHttpDataSourceAndPipelineAreUnfinished_installsThemAsTheyAre() {
+    stubCreate();
+    stubDatapool();
+    stubDataSource();
+    stubDataSet();
+    stubPipeline();
+    PackageMemberInputDTO withoutApiCalls = httpSource();
+    withoutApiCalls.getContent().remove("apiCalls");
+
+    useCaseService.install(
+        request(
+            DATAPOOL_ID,
+            tree(),
+            withoutApiCalls,
+            dataSet(),
+            pipelineOf(sourceNode(Map.of("sourceRef", SOURCE_URN)))));
+
+    verify(dataSourceService).create(sourceCaptor.capture());
+    assertThat(apiCallsOf(sourceCaptor.getValue().getConnector())).isNull();
+    verify(pipelineService).create(pipelineCaptor.capture());
+    assertThat(nodesOf(pipelineCaptor.getValue()))
+        .singleElement()
+        .satisfies(node -> assertThat(node).doesNotContainKey("apiCallId"));
+  }
+
+  @Test
+  void install_whenTwoApiCallsHaveTheSameId_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, tree(), httpSource(treesCall(), treesCall()))))
         .isInstanceOf(InvalidInputException.class)
-        .hasMessageContaining(SOURCE_URN)
-        .hasMessageContaining("Unknown key: connector.apiCalls[0].element");
+        .hasMessageContaining("field 'apiCalls[1].id': two API calls have the id 'trees'");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenTheIdOfAnApiCallIsNoString_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, tree(), httpSource(Map.of("id", 5, "name", "Trees")))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("'apiCalls[0].id' must be a string");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenAnApiCallNamesADataStructureOutsideThePackage_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(DATAPOOL_ID, tree(), httpSource(treesCall(), avenuesCall()))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("references '" + AVENUE_URN + "' in 'apiCalls[1].element'")
+        .hasMessageContaining("the package has no member with this identity");
+
+    verifyNoChange();
+  }
+
+  @Test
+  void install_whenANodeNamesAnApiCallThatItsDataSourceDoesNotHave_changesNothing() {
+    stubDatapool();
+
+    assertThatThrownBy(() ->
+            useCaseService.install(
+                request(
+                    DATAPOOL_ID,
+                    tree(),
+                    httpSource(treesCall()),
+                    dataSet(),
+                    pipelineOf(
+                        sourceNode(Map.of("sourceRef", SOURCE_URN, "apiCallId", "avenues"))))))
+        .isInstanceOf(InvalidInputException.class)
+        .hasMessageContaining("the API call 'avenues' in 'nodes[0].apiCallId'")
+        .hasMessageContaining("its Data source has no such API call");
 
     verifyNoChange();
   }
@@ -1304,6 +1436,30 @@ class UseCaseServiceTest {
     when(dataStructureService.create(any())).thenReturn(structure);
     when(dataStructureVersionService.update(eq(VERSION_ID), any())).thenReturn(version);
     when(modelRegistryGateway.logicalUrn(VERSIONED_URN)).thenReturn(LOGICAL_URN);
+    stubSave();
+  }
+
+  /** The platform gives each of the two Data structures the version that belongs to its name. */
+  private void stubTwoStructures() {
+    Map<UUID, DataStructureVersion> versions = new LinkedHashMap<>();
+    for (UUID id : List.of(VERSION_ID, AVENUE_VERSION_ID)) {
+      DataStructureVersion version = new DataStructureVersion();
+      version.setId(id);
+      version.setModelUrn("urn:core:platform:civitas:datastructure:common:" + id + ":1.0.0");
+      versions.put(id, version);
+    }
+    when(dataStructureService.create(any()))
+        .thenAnswer(invocation -> {
+          DataStructureInputDTO input = invocation.getArgument(0);
+          DataStructure structure = new DataStructure();
+          structure.setId(UUID.randomUUID());
+          structure
+              .getDataStructureVersions()
+              .add(versions.get("Avenue".equals(input.getName()) ? AVENUE_VERSION_ID : VERSION_ID));
+          return structure;
+        });
+    when(dataStructureVersionService.update(any(), any()))
+        .thenAnswer(invocation -> versions.get(invocation.<UUID>getArgument(0)));
     stubSave();
   }
 
@@ -1507,6 +1663,22 @@ class UseCaseServiceTest {
         Map.of("nodes", nodes, "edges", edges, "x-ui-styles", Map.of("nodes", List.of())));
   }
 
+  /** A Pipeline document with only the node. */
+  private static PackageMemberInputDTO pipelineOf(Map<String, Object> node) {
+    return member(
+        PackageMemberKind.PIPELINE,
+        PIPELINE_URN,
+        "Tree import",
+        null,
+        Map.of("nodes", List.of(node), "edges", List.of()));
+  }
+
+  private static Map<String, Object> sourceNode(Map<String, Object> fields) {
+    Map<String, Object> node = new LinkedHashMap<>(fields);
+    node.putAll(Map.of("id", "n-source", "kind", "source", "label", "Tree service"));
+    return node;
+  }
+
   private static PackageMemberInputDTO style(String urn, String name) {
     return member(
         PackageMemberKind.STYLE,
@@ -1593,8 +1765,40 @@ class UseCaseServiceTest {
     return member(PackageMemberKind.DATASOURCE, SOURCE_URN, null, null, document);
   }
 
-  /** An HTTP Data source document with one API call, as a package carries it. */
-  private static PackageMemberInputDTO httpSource(Map<String, Object> apiCall) {
+  private static PackageMemberInputDTO avenue() {
+    return member(
+        AVENUE_URN, "Avenue", "Avenues of the city", avenueWith(Map.of("type", "integer")));
+  }
+
+  /** An API call that reads the Data structure of its Data source. */
+  private static Map<String, Object> treesCall() {
+    return Map.of("id", "trees", "name", "Trees", "path", "/trees");
+  }
+
+  /** An API call that names a Data structure of its own. */
+  private static Map<String, Object> avenuesCall() {
+    return Map.of("id", "avenues", "name", "Avenues", "path", "/avenues", "element", AVENUE_URN);
+  }
+
+  /** The connector of the two API calls as the platform stores it: in the same order, with ids. */
+  private static ConnectorConfiguration storedHttpConnector() {
+    return ConnectorJson.readStored(
+        ConnectorType.HTTP,
+        Map.of(
+            "apiCalls",
+            List.of(
+                Map.of("id", TREES_CALL_ID.toString(), "name", "Trees"),
+                Map.of("id", AVENUES_CALL_ID.toString(), "name", "Avenues"))));
+  }
+
+  private static List<HttpConnectorConfiguration.ApiCall> apiCallsOf(
+      ConnectorConfiguration connector) {
+    return ((HttpConnectorConfiguration) connector).apiCalls();
+  }
+
+  /** An HTTP Data source document with the API calls, as a package carries it. */
+  @SafeVarargs
+  private static PackageMemberInputDTO httpSource(Map<String, Object>... apiCalls) {
     Map<String, Object> document = new LinkedHashMap<>();
     document.put("id", SOURCE_URN);
     document.put(TITLE, "Tree service");
@@ -1602,7 +1806,7 @@ class UseCaseServiceTest {
     document.put("connectionType", "http");
     document.put("element", FOREIGN_URN);
     document.put("baseUrl", "https://trees.example.org/v1");
-    document.put("apiCalls", List.of(apiCall));
+    document.put("apiCalls", List.of(apiCalls));
     return member(PackageMemberKind.DATASOURCE, SOURCE_URN, null, null, document);
   }
 

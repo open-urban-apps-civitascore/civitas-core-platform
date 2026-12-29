@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import de.civitascore.portal.model.connector.ConnectorConfiguration;
+import de.civitascore.portal.model.connector.HttpConnectorConfiguration;
 import de.civitascore.portal.model.embedded.ApiStandard;
 import de.civitascore.portal.model.embedded.DataSinkType;
 import de.civitascore.portal.model.embedded.DatapoolScopeType;
@@ -63,6 +64,8 @@ record PreparedMember(
   static final String CONNECTION_TYPE = "connectionType";
   static final String TABLES = "tables";
   static final String TABLE_ID = "tableId";
+  static final String API_CALLS = "apiCalls";
+  static final String API_CALL_ID = "apiCallId";
   static final String SOURCE = "source";
   static final String TARGET = "target";
   static final String NODES = "nodes";
@@ -129,16 +132,33 @@ record PreparedMember(
   static final Set<PackageMemberKind> NAMED_BY_DOCUMENT =
       EnumSet.of(PackageMemberKind.STYLE, PackageMemberKind.LAYER);
 
-  /** A field of a Pipeline node that references another member, and the kind of that member. */
-  record NodeReference(String field, PackageMemberKind kind) {}
+  /**
+   * A field of a Pipeline node that references another member, and the kind of that member.
+   *
+   * @param partField the field beside it that names a part of the member by its id: an API call of
+   *     a Data source or a table of a Data sink; null if the node names no part
+   */
+  record NodeReference(String field, PackageMemberKind kind, String partField) {
+
+    NodeReference(String field, PackageMemberKind kind) {
+      this(field, kind, null);
+    }
+
+    /** Returns the id of the part that the node names, or null if it names none. */
+    String partOf(Map<?, ?> node) {
+      return partField != null && node.get(partField) instanceof String part && !part.isBlank()
+          ? part
+          : null;
+    }
+  }
 
   /** The fields of a Pipeline node that reference other members. No other field changes. */
   static final List<NodeReference> NODE_REFERENCES =
       List.of(
-          new NodeReference("sourceRef", PackageMemberKind.DATASOURCE),
+          new NodeReference("sourceRef", PackageMemberKind.DATASOURCE, API_CALL_ID),
           new NodeReference("lookupSourceRef", PackageMemberKind.DATASOURCE),
           new NodeReference("mappingRef", PackageMemberKind.MAPPING),
-          new NodeReference(SINK_REF, PackageMemberKind.DATASINK),
+          new NodeReference(SINK_REF, PackageMemberKind.DATASINK, TABLE_ID),
           new NodeReference(ELEMENT, PackageMemberKind.DATASTRUCTURE));
 
   /**
@@ -148,20 +168,30 @@ record PreparedMember(
   record SinkTable(String id, String name, String element) {}
 
   /**
+   * An API call in the document of an HTTP Data source. The nodes of the package name the API call
+   * by the id. The platform gives the API call of the copy a new id.
+   *
+   * @param id null if no node can name the API call
+   * @param element the Data structure of the API call; null if it reads the one of the Data source
+   */
+  record SourceApiCall(String id, String element) {}
+
+  /**
    * What a member became on this instance. The install keeps the copy in each form that a reference
    * of a later member needs: a Data source references its Data structure by the id of the version,
    * a Mapping and a table by the versioned URN, a Pipeline its Data sources and Data sinks by the
-   * logical URN and the id, and a layer its table and its styles by the id.
+   * logical URN and the id, a node its API call and its table by the id, and a layer its table and
+   * its styles by the id.
    *
-   * @param tableIds the ids of the new tables by the ids of the package; empty for each member that
-   *     has no tables
+   * @param partIds the ids of the new tables of a Data sink or of the new API calls of a Data
+   *     source by the ids of the package; empty for each other member
    */
   record Copy(
       String logicalUrn,
       String versionedUrn,
       UUID shellId,
       UUID versionId,
-      Map<String, UUID> tableIds) {
+      Map<String, UUID> partIds) {
 
     Copy(String logicalUrn, String versionedUrn, UUID shellId, UUID versionId) {
       this(logicalUrn, versionedUrn, shellId, versionId, Map.of());
@@ -263,7 +293,8 @@ record PreparedMember(
 
   /**
    * Returns the input for a Data source copy with the connector of its document. The Data source
-   * reads the version of its Data structure copy, and only the Data pool of the request can use it.
+   * reads the version of its Data structure copy, as does each API call that names a Data structure
+   * of its own. Only the Data pool of the request can use the Data source.
    */
   DataSourceInputDTO dataSourceInput(UUID datapoolId, Function<String, Copy> copies) {
     DatapoolScopeInputDTO scope = new DatapoolScopeInputDTO();
@@ -273,10 +304,67 @@ record PreparedMember(
     DataSourceInputDTO input = new DataSourceInputDTO();
     input.setName(name);
     input.setDescription(description);
-    input.setConnector(connector);
+    input.setConnector(withBoundApiCalls(copies));
     input.setDataStructureVersionId(copyOf(member, ELEMENT, copies).versionId());
     input.setDatapoolScope(scope);
     return input;
+  }
+
+  private ConnectorConfiguration withBoundApiCalls(Function<String, Copy> copies) {
+    if (!(connector instanceof HttpConnectorConfiguration http) || http.apiCalls() == null) {
+      return connector;
+    }
+    List<SourceApiCall> documented = apiCalls(member);
+    List<HttpConnectorConfiguration.ApiCall> bound = new ArrayList<>();
+    for (int index = 0; index < documented.size(); index++) {
+      String element = documented.get(index).element();
+      bound.add(
+          http.apiCalls()
+              .get(index)
+              .withDataStructureVersionId(
+                  element == null ? null : copies.apply(element).versionId()));
+    }
+    return http.withApiCalls(bound);
+  }
+
+  /**
+   * Returns the API calls in the document of a Data source, or an empty list if it has none. The
+   * strict reader of the connector checks all their other fields.
+   */
+  static List<SourceApiCall> apiCalls(PackageMemberInputDTO member) {
+    if (!(member.getContent().get(API_CALLS) instanceof List<?> entries)) {
+      return List.of();
+    }
+    List<SourceApiCall> apiCalls = new ArrayList<>();
+    for (int index = 0; index < entries.size(); index++) {
+      Map<?, ?> apiCall = entries.get(index) instanceof Map<?, ?> entry ? entry : Map.of();
+      String path = "%s[%d].".formatted(API_CALLS, index);
+      apiCalls.add(
+          new SourceApiCall(
+              optionalString(member, path + STAMPED_ID, apiCall.get(STAMPED_ID)),
+              optionalString(member, path + ELEMENT, apiCall.get(ELEMENT))));
+    }
+    return apiCalls;
+  }
+
+  /**
+   * Returns the ids of the new API calls by the ids of the package. The position connects the two:
+   * the platform keeps the order of the API calls, and an API call can have no name.
+   *
+   * @param created the connector of the copy as the platform stores it
+   */
+  Map<String, UUID> apiCallIds(ConnectorConfiguration created) {
+    if (!(created instanceof HttpConnectorConfiguration http) || http.apiCalls() == null) {
+      return Map.of();
+    }
+    List<SourceApiCall> documented = apiCalls(member);
+    Map<String, UUID> ids = new HashMap<>();
+    for (int index = 0; index < documented.size(); index++) {
+      if (documented.get(index).id() != null) {
+        ids.put(documented.get(index).id(), UUID.fromString(http.apiCalls().get(index).id()));
+      }
+    }
+    return ids;
   }
 
   /**
@@ -503,7 +591,7 @@ record PreparedMember(
    * Returns a copy of the nodes with each reference bound to its copy, and collects the ids of the
    * Data sources and Data sinks that the nodes reference. A Data source and a Data sink reference
    * name the newest version, a Mapping and a Data structure reference a fixed version. A node that
-   * writes into a table gets the id of the new table.
+   * names an API call or a table gets the id of the new one.
    */
   private static List<Object> withBoundReferences(
       List<?> nodes, Function<String, Copy> copies, Set<UUID> sourceIds, Set<UUID> sinkIds) {
@@ -526,11 +614,12 @@ record PreparedMember(
             case DATASINK -> {
               boundNode.put(reference.field(), copy.logicalUrn() + LATEST);
               sinkIds.add(copy.shellId());
-              if (boundNode.get(TABLE_ID) instanceof String tableId && !tableId.isBlank()) {
-                boundNode.put(TABLE_ID, copy.tableIds().get(tableId).toString());
-              }
             }
             default -> boundNode.put(reference.field(), copy.versionedUrn());
+          }
+          String part = reference.partOf(boundNode);
+          if (part != null) {
+            boundNode.put(reference.partField(), copy.partIds().get(part).toString());
           }
         }
       }
@@ -561,7 +650,7 @@ record PreparedMember(
     LayerInputDTO input = layerInput(member, name);
     input.setDataSetId(dataSetId);
     input.setTableId(
-        copyOf(member, SINK_REF, copies).tableIds().get(requireString(member, TABLE_ID)));
+        copyOf(member, SINK_REF, copies).partIds().get(requireString(member, TABLE_ID)));
     String defaultStyle = optionalString(member, DEFAULT_STYLE_REF);
     if (defaultStyle != null) {
       input.setDefaultStyleId(copies.apply(defaultStyle).shellId());
@@ -623,7 +712,10 @@ record PreparedMember(
    * would show data that the package hides.
    */
   static String optionalString(PackageMemberInputDTO member, String field) {
-    Object value = member.getContent().get(field);
+    return optionalString(member, field, member.getContent().get(field));
+  }
+
+  private static String optionalString(PackageMemberInputDTO member, String field, Object value) {
     if (value == null) {
       return null;
     }

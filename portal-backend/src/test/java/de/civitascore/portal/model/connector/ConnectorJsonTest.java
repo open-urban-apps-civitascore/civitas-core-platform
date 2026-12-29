@@ -2,6 +2,7 @@ package de.civitascore.portal.model.connector;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
@@ -519,6 +520,32 @@ class ConnectorJsonTest {
                 null,
                 null,
                 Secret.of("pw")));
+  }
+
+  @Test
+  void readDocument_withIdAndElementOfAnApiCall_readsTheApiCallWithoutThem() {
+    Map<String, Object> document =
+        Map.of(
+            "connectionType", "http",
+            "baseUrl", "https://trees.example.org",
+            "apiCalls",
+                List.of(
+                    Map.of(
+                        "id", "all-trees",
+                        "name", "Trees",
+                        "path", "/trees",
+                        "element",
+                            "urn:core:standard:test:datastructure:environment:tree:f6g7h8i9j0")));
+
+    HttpConnectorConfiguration connector =
+        (HttpConnectorConfiguration) ConnectorJson.readDocument(document);
+
+    assertThat(connector.apiCalls())
+        .extracting(
+            HttpConnectorConfiguration.ApiCall::id,
+            HttpConnectorConfiguration.ApiCall::name,
+            HttpConnectorConfiguration.ApiCall::path)
+        .containsExactly(tuple(null, "Trees", "/trees"));
   }
 
   @Test

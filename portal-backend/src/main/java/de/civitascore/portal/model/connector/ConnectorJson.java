@@ -58,6 +58,14 @@ public final class ConnectorJson {
   private static final Set<String> DOCUMENT_KEYS =
       Set.of("$schema", "$id", "id", "title", "description", ELEMENT, DOCUMENT_TYPE_PROPERTY);
 
+  private static final String API_CALLS = "apiCalls";
+
+  /**
+   * Keys of an API call in a document that are not part of the connector: the registry gives the
+   * API call its {@code id}, and {@code element} names its Data structure version.
+   */
+  private static final Set<String> API_CALL_DOCUMENT_KEYS = Set.of("id", ELEMENT);
+
   private static final JsonMapper STRICT =
       JsonMapper.builder()
           .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -118,7 +126,7 @@ public final class ConnectorJson {
   /**
    * Reads the connector of a Data source document whose secrets are in clear text, for example a
    * document in a package. The keys that the registry and the shared schema own are not part of the
-   * connector. The other keys are read as strictly as a request.
+   * connector, also in an API call. The other keys are read as strictly as a request.
    *
    * @param document a document that follows {@code datasource.schema.json}
    * @throws MalformedDataSourceRequestException for an unknown key at any level, an unknown or
@@ -127,6 +135,11 @@ public final class ConnectorJson {
   public static ConnectorConfiguration readDocument(Map<String, Object> document) {
     ObjectNode tree = LENIENT.valueToTree(document);
     tree.remove(DOCUMENT_KEYS);
+    for (JsonNode apiCall : tree.path(API_CALLS)) {
+      if (apiCall instanceof ObjectNode call) {
+        call.remove(API_CALL_DOCUMENT_KEYS);
+      }
+    }
     if (document.get(DOCUMENT_TYPE_PROPERTY) instanceof String type) {
       tree.put(TYPE_PROPERTY, type.toUpperCase(Locale.ROOT));
     }

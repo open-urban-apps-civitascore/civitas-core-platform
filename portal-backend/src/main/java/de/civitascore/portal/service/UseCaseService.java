@@ -23,6 +23,7 @@ import de.civitascore.portal.repository.UseCaseRepository;
 import de.civitascore.portal.security.RequestFactPointers;
 import de.civitascore.portal.security.RequestFactsVerifier;
 import de.civitascore.portal.service.PreparedMember.Copy;
+import de.civitascore.portal.service.connector.DataSourceConnectorStore;
 import de.civitascore.portal.util.InvalidInputException;
 import de.civitascore.portal.util.ResourceNotFoundException;
 import de.civitascore.portal.util.UniqueConstraintViolationException;
@@ -75,6 +76,7 @@ public class UseCaseService {
   private final DataStructureService dataStructureService;
   private final DataStructureVersionService dataStructureVersionService;
   private final DataSourceService dataSourceService;
+  private final DataSourceConnectorStore dataSourceConnectorStore;
   private final DataSetService dataSetService;
   private final MappingService mappingService;
   private final DataSinkService dataSinkService;
@@ -254,12 +256,16 @@ public class UseCaseService {
    * created them in this request. So the install vouches for the two kinds of ids:
    *
    * <ul>
-   *   <li>The versions of the Data structure copies of this install. OPA asks for read access on
-   *       the Data structure of a version, because the Data source exposes it. The caller gave the
-   *       model of these copies in the body, so the Data source exposes nothing new to the caller.
+   *   <li>The versions of the Data structure copies of this install, for the Data source and for
+   *       its API calls. OPA asks for read access on the Data structure of a version, because the
+   *       Data source exposes it. The caller gave the model of these copies in the body, so the
+   *       Data source exposes nothing new to the caller.
    *   <li>The Data pool. {@link #install(UseCaseInputDTO)} checked it against the facts, and the
    *       facts rule use_case_install asks for read access on it, as for a Data source scope.
    * </ul>
+   *
+   * <p>The platform gives each API call of an HTTP Data source its id when it stores the connector.
+   * So the install reads the stored connector, and the nodes of the Pipelines get the new ids.
    */
   private UseCaseArtifact installDataSource(
       PreparedMember prepared, UUID datapoolId, Map<String, Copy> copies) {
@@ -278,7 +284,8 @@ public class UseCaseService {
             source.getConfigurationLogicalUrn(),
             source.getConfigurationUrn(),
             source.getId(),
-            null),
+            null,
+            prepared.apiCallIds(dataSourceConnectorStore.read(source))),
         copies);
     return line(
         UseCaseArtifactType.DATA_SOURCE,

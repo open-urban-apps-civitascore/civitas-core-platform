@@ -1,6 +1,7 @@
 package de.civitascore.portal.service;
 
 import static de.civitascore.portal.service.PreparedMember.ALTERNATIVE_STYLE_REFS;
+import static de.civitascore.portal.service.PreparedMember.API_CALLS;
 import static de.civitascore.portal.service.PreparedMember.CONNECTION_TYPE;
 import static de.civitascore.portal.service.PreparedMember.DEFAULT_STYLE_REF;
 import static de.civitascore.portal.service.PreparedMember.DEFS;
@@ -20,6 +21,7 @@ import static de.civitascore.portal.service.PreparedMember.TABLES;
 import static de.civitascore.portal.service.PreparedMember.TABLE_ID;
 import static de.civitascore.portal.service.PreparedMember.TARGET;
 import static de.civitascore.portal.service.PreparedMember.TITLE;
+import static de.civitascore.portal.service.PreparedMember.apiCalls;
 import static de.civitascore.portal.service.PreparedMember.dataSetInput;
 import static de.civitascore.portal.service.PreparedMember.dataSinkInput;
 import static de.civitascore.portal.service.PreparedMember.dataSinkType;
@@ -49,6 +51,7 @@ import de.civitascore.portal.modelregistry.ModelRegistryGateway;
 import de.civitascore.portal.repository.DataPoolRepository;
 import de.civitascore.portal.service.PreparedMember.NodeReference;
 import de.civitascore.portal.service.PreparedMember.SinkTable;
+import de.civitascore.portal.service.PreparedMember.SourceApiCall;
 import de.civitascore.portal.service.connector.ConnectorValidator;
 import de.civitascore.portal.util.InvalidInputException;
 import jakarta.validation.ConstraintViolation;
@@ -61,6 +64,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -111,7 +115,7 @@ public class PackagePreparer {
   private static final Map<PackageMemberKind, Set<String>> STRUCTURE_FIELDS =
       Map.of(
           PackageMemberKind.DATASTRUCTURE, Set.of(STAMPED_ID),
-          PackageMemberKind.DATASOURCE, Set.of(ELEMENT),
+          PackageMemberKind.DATASOURCE, Set.of(ELEMENT, API_CALLS + "[]." + ELEMENT),
           PackageMemberKind.MAPPING, Set.of(SOURCE, TARGET),
           PackageMemberKind.DATASINK, Set.of(TABLES + "[]." + ELEMENT),
           PackageMemberKind.PIPELINE, Set.of(NODES + "[]." + ELEMENT));
@@ -143,7 +147,7 @@ public class PackagePreparer {
     // message about the kind.
     requireSameDataSet(members);
     requireOneSinkOfEachType(members);
-    requireKnownTables(members);
+    requireKnownParts(members);
     requireNoOtherStructureReferences(members);
     return prepared;
   }
@@ -198,7 +202,9 @@ public class PackagePreparer {
       case DATASOURCE -> {
         String description = requireDescription(member);
         requireReference(member, ELEMENT, PackageMemberKind.DATASTRUCTURE, kinds);
-        yield new PreparedMember(member, name, description, requireValidConnector(member));
+        ConnectorConfiguration connector = requireValidConnector(member);
+        checkApiCalls(member, kinds);
+        yield new PreparedMember(member, name, description, connector);
       }
       case DATASET -> {
         String description = requireDescription(member);
@@ -371,14 +377,22 @@ public class PackagePreparer {
   }
 
   /**
-   * A node and a layer name a table by its id in the Data sink that they reference. A node can have
-   * no table, because the platform accepts an unfinished Pipeline, but a layer needs one.
+   * A node names an API call by its id in the Data source that it references. A node and a layer
+   * name a table by its id in the Data sink that they reference. A node can name neither, because
+   * the platform accepts an unfinished Pipeline, but a layer needs a table.
    */
-  private void requireKnownTables(List<PackageMemberInputDTO> members) {
-    Map<String, Set<String>> tablesOfSink = new HashMap<>();
+  private void requireKnownParts(List<PackageMemberInputDTO> members) {
+    Map<String, Set<String>> partsOf = new HashMap<>();
     for (PackageMemberInputDTO member : members) {
-      if (member.getKind() == PackageMemberKind.DATASINK) {
-        tablesOfSink.put(
+      if (member.getKind() == PackageMemberKind.DATASOURCE) {
+        partsOf.put(
+            key(member.getUrn()),
+            apiCalls(member).stream()
+                .map(SourceApiCall::id)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+      } else if (member.getKind() == PackageMemberKind.DATASINK) {
+        partsOf.put(
             key(member.getUrn()),
             sinkTables(member).stream().map(SinkTable::id).collect(Collectors.toSet()));
       }
@@ -387,40 +401,50 @@ public class PackagePreparer {
       if (member.getKind() == PackageMemberKind.PIPELINE) {
         List<?> nodes = requireNodes(member);
         for (int index = 0; index < nodes.size(); index++) {
-          if (nodes.get(index) instanceof Map<?, ?> node
-              && node.get(TABLE_ID) instanceof String tableId
-              && !tableId.isBlank()) {
-            String field = "%s[%d].%s".formatted(NODES, index, TABLE_ID);
-            requireKnownTable(member, field, tableId, node.get(SINK_REF), tablesOfSink);
+          if (!(nodes.get(index) instanceof Map<?, ?> node)) {
+            continue;
+          }
+          for (NodeReference reference : NODE_REFERENCES) {
+            String part = reference.partOf(node);
+            if (part != null) {
+              String field = "%s[%d].%s".formatted(NODES, index, reference.partField());
+              requireKnownPart(
+                  member, field, part, node.get(reference.field()), reference.kind(), partsOf);
+            }
           }
         }
       } else if (member.getKind() == PackageMemberKind.LAYER) {
-        requireKnownTable(
+        requireKnownPart(
             member,
             TABLE_ID,
             requireString(member, TABLE_ID),
             requireString(member, SINK_REF),
-            tablesOfSink);
+            PackageMemberKind.DATASINK,
+            partsOf);
       }
     }
   }
 
-  private void requireKnownTable(
+  private void requireKnownPart(
       PackageMemberInputDTO member,
       String field,
-      String tableId,
-      Object sinkRef,
-      Map<String, Set<String>> tablesOfSink) {
+      String part,
+      Object owner,
+      PackageMemberKind kindOfOwner,
+      Map<String, Set<String>> partsOf) {
     boolean known =
-        sinkRef instanceof String sink
-            && !sink.isBlank()
-            && tablesOfSink.getOrDefault(key(sink), Set.of()).contains(tableId);
+        owner instanceof String urn
+            && !urn.isBlank()
+            && partsOf.getOrDefault(key(urn), Set.of()).contains(part);
     if (!known) {
+      String message =
+          kindOfOwner == PackageMemberKind.DATASOURCE
+              ? "Member '%s' references the API call '%s' in '%s', but its Data source has no such"
+                  + " API call."
+              : "Member '%s' references the table '%s' in '%s', but its Data sink has no such"
+                  + " table.";
       throw new InvalidInputException(
-          field,
-          member.getUrn(),
-          "Member '%s' references the table '%s' in '%s', but its Data sink has no such table."
-              .formatted(member.getUrn(), tableId, field));
+          field, member.getUrn(), message.formatted(member.getUrn(), part, field));
     }
   }
 
@@ -656,6 +680,32 @@ public class PackagePreparer {
         });
   }
 
+  /**
+   * Checks that no two API calls have the same id, and that an API call with a Data structure of
+   * its own references one of the package.
+   */
+  private void checkApiCalls(PackageMemberInputDTO member, Map<String, PackageMemberKind> kinds) {
+    Set<String> ids = new HashSet<>();
+    List<SourceApiCall> apiCalls = apiCalls(member);
+    for (int index = 0; index < apiCalls.size(); index++) {
+      SourceApiCall apiCall = apiCalls.get(index);
+      if (apiCall.id() != null && !ids.add(apiCall.id())) {
+        throw invalidField(
+            member,
+            "%s[%d].%s".formatted(API_CALLS, index, STAMPED_ID),
+            "two API calls have the id '%s'".formatted(apiCall.id()));
+      }
+      if (apiCall.element() != null) {
+        checkReference(
+            member,
+            "%s[%d].%s".formatted(API_CALLS, index, ELEMENT),
+            apiCall.element(),
+            PackageMemberKind.DATASTRUCTURE,
+            kinds);
+      }
+    }
+  }
+
   /** Checks that each table has an id of its own and references a Data structure of the package. */
   private void checkTables(PackageMemberInputDTO member, Map<String, PackageMemberKind> kinds) {
     Set<String> ids = new HashSet<>();
@@ -718,7 +768,7 @@ public class PackagePreparer {
         .ifPresent(violation -> {
           throw invalidField(member, violation.path(), violation.message());
         });
-    if (connector instanceof HttpConnectorConfiguration http) {
+    if (connector instanceof HttpConnectorConfiguration http && http.apiCalls() != null) {
       requireNoVersionInApiCalls(member, http);
     }
     return connector;
@@ -726,8 +776,9 @@ public class PackagePreparer {
 
   /**
    * An API call can name a Data structure version by its id. The id belongs to one instance, so a
-   * package cannot know it. The install must also not use it: for this route, OPA checks only the
-   * Data pool, so nobody checked that the caller can read the version.
+   * package cannot know it and names a Data structure of the package in {@code element} instead.
+   * The install must also not use the id: for this route, OPA checks only the Data pool, so nobody
+   * checked that the caller can read the version.
    */
   private static void requireNoVersionInApiCalls(
       PackageMemberInputDTO member, HttpConnectorConfiguration connector) {
